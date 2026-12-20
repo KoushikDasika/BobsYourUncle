@@ -13,9 +13,15 @@
   "id": "byu-2ef.11",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Landed d8a07ba. Decisions (alternatives in parens): (1) measured findings stored in the findings table with kind 'measured', closed when a later probe run no longer finds them (separate table: check/explain would have needed a second path). (2) hermetic: a test counts only if it passes normally AND fails in the sandbox twice (one run: flaky tests would show up as false findings). TMPDIR=/tmp inside bwrap, and the configured writable dirs are created after the normal run, only if missing. (3) the toy socket test connects to this host's own non-loopback IP through a local listener, so no traffic leaves the machine (an external host: would open an off-host socket). (4) ExUnit order: --seed shuffles only within a module and module order follows parallel loading, so the probe shuffles the file order plus the seed and tries 3 seeds per bisection step. (5) ExUnit pollution: formatter casts lag, so records carry an index into the run order and the probe bisects over mix test file:line to credit the test. (6) GdUnit4: session hook registered through override.cfg inside a scratch worktree; refuses if the project already has an override.cfg (editing project.godot: changes a tracked file). (7) Playwright: auto fixture loaded with NODE_OPTIONS --import plus a resolve hook that wraps @playwright/test, so no project test imports bbyu; storage is checked only for shared contexts (per-test contexts are isolated by design). (8) paths every single-file run writes are reported as runner output, not pollution. (9) display gives a report, not findings. (10) parallel efficiency = summed test time / (wall × suite workers). (11) Ecto row counts are written but not yet run against a live repo; checked in byu-2ef.14. Real-tool checks: ExUnit 1.19 scratch project, GdUnit4 6.2.3 on Godot 4.7.2, Playwright 1.63 ESM/CJS/TS.",
+      "timestamp": "2026-12-20T23:52:57Z"
+    }
+  ],
   "priority": 2,
   "status": "closed",
   "title": "Runtime probes: hermetic run, order dependence, pollution, display",
   "type": "feature",
-  "updated_at": "2026-12-20T23:52:46Z"
+  "updated_at": "2026-12-20T23:52:57Z"
 }
