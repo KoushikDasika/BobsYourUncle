@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
-import type { ByuConfig } from '../core/config.js'
+import type { BbyuConfig } from '../core/config.js'
 import { normalizePath } from '../core/glob.js'
 import type { Store } from '../store/db.js'
 import { killsForArm } from './kaxis.js'
@@ -30,8 +30,8 @@ export function changedSince(root: string, cwd: string, ref: string): string[] {
   return [...new Set([...fromTop, ...untracked.split('\0').filter(Boolean).map(normalizePath)])]
 }
 
-/** `byu mutate`: build or reuse the frozen set for the working tree and measure its kills. */
-export async function mutateSuite(root: string, store: Store, config: ByuConfig, suite: string, opts: { cap: number; seed: number; since?: string }): Promise<MutateReport> {
+/** `bbyu mutate`: build or reuse the frozen set for the working tree and measure its kills. */
+export async function mutateSuite(root: string, store: Store, config: BbyuConfig, suite: string, opts: { cap: number; seed: number; since?: string }): Promise<MutateReport> {
   const sc = config.suites[suite]
   const since = opts.since ? changedSince(root, sc.cwd, opts.since) : undefined
   const k = await killsForArm(root, store, suite, { label: 'A', ref: null, variant: null, tree: root, config }, { cap: opts.cap, seed: opts.seed, ...(since ? { since } : {}) })

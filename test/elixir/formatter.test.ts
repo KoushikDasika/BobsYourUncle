@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
-import { byu } from '../helpers/cli.js'
+import { bbyu } from '../helpers/cli.js'
 import { tempDir } from '../helpers/tmp.js'
 import { Store } from '../../src/store/db.js'
 
 /** A three-test Mix project with no dependencies, committed to git. */
 function mixProject(): string {
-  const root = tempDir('byu-mix-')
+  const root = tempDir('bbyu-mix-')
   const app = path.join(root, 'app')
   mkdirSync(path.join(app, 'test'), { recursive: true })
   mkdirSync(path.join(app, 'lib'), { recursive: true })
@@ -47,12 +47,12 @@ end
 end
 `,
   )
-  writeFileSync(path.join(root, '.gitignore'), '/app/_build/\n/.byu/\n')
-  writeFileSync(path.join(root, 'byu.config.yaml'), 'suites:\n  unit:\n    runner: exunit\n    cwd: app\n    timeout: 240\n')
+  writeFileSync(path.join(root, '.gitignore'), '/app/_build/\n/.bbyu/\n')
+  writeFileSync(path.join(root, 'bbyu.config.yaml'), 'suites:\n  unit:\n    runner: exunit\n    cwd: app\n    timeout: 240\n')
   const g = (...a: string[]) => execFileSync('git', a, { cwd: root, stdio: 'ignore' })
   g('init', '-q', '-b', 'main')
   g('config', 'user.email', 'test@example.invalid')
-  g('config', 'user.name', 'byu test')
+  g('config', 'user.name', 'bbyu test')
   g('config', 'commit.gpgsign', 'false')
   g('add', '-A')
   g('commit', '-q', '-m', 'sample')
@@ -62,7 +62,7 @@ end
 describe('ExUnit formatter shim', () => {
   it('writes three test cases with times and leaves the Mix project unchanged', async () => {
     const root = mixProject()
-    const r = await byu(root, 'run', 'unit')
+    const r = await bbyu(root, 'run', 'unit')
     expect(r.stdout).toMatch(/run #1 unit rep 1\/1: passed, 3 results/)
     expect(r.code).toBe(0)
 

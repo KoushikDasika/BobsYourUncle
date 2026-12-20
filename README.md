@@ -1,4 +1,4 @@
-# BobsYourUncle (`byu`)
+# BobsYourUncle (`bbyu`)
 
 A test-suite evaluator for codebases where agents write most of the code and
 the tests. It measures what each test costs and what only it catches, runs A/B
@@ -17,31 +17,31 @@ Node 22.5 or later (for `node:sqlite`) and pnpm.
 
 ```sh
 pnpm install      # also builds dist/
-node bin/byu.js --help
+node bin/bbyu.js --help
 ```
 
-State lives in `.byu/` (git-ignored; `byu init` adds it to `.git/info/exclude`).
+State lives in `.bbyu/` (git-ignored; `bbyu init` adds it to `.git/info/exclude`).
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `byu init [--local] [--force]` | Write `byu.config.yaml` (or `.byu/config.yaml` with `--local`) with detected ExUnit, GdUnit4 and Playwright suites |
-| `byu doctor` | Check Node, config, store and each suite's `cwd` |
-| `byu status` | One line: suites, tests, runs, open findings |
-| `byu ingest <report> --suite S --format F` | Store one run from a report. Formats: `junit`, `playwright-json`, `playwright-list`, `shard-times`; `stryker` and `muex` store a mutant set with its kills |
-| `byu ledger [--suite S] [--top N] [--last N] [--json]` | Measured cost per suite |
-| `byu run <suite> [--variant V] [--reps N] [--timeout S]` | Run a suite, record wall and CPU time, load, cores and commit, ingest its report |
-| `byu mutate [--suite S] [--since ref] [--cap N] [--json]` | Freeze a mutant set for the code tree and run it: killed, timed out, survived, invalid |
-| `byu ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--json]` | A/B experiment: speed-up with a 95% interval and the quality axes |
+| `bbyu init [--local] [--force]` | Write `bbyu.config.yaml` (or `.bbyu/config.yaml` with `--local`) with detected ExUnit, GdUnit4 and Playwright suites |
+| `bbyu doctor` | Check Node, config, store and each suite's `cwd` |
+| `bbyu status` | One line: suites, tests, runs, open findings |
+| `bbyu ingest <report> --suite S --format F` | Store one run from a report. Formats: `junit`, `playwright-json`, `playwright-list`, `shard-times`; `stryker` and `muex` store a mutant set with its kills |
+| `bbyu ledger [--suite S] [--top N] [--last N] [--json]` | Measured cost per suite |
+| `bbyu run <suite> [--variant V] [--reps N] [--timeout S]` | Run a suite, record wall and CPU time, load, cores and commit, ingest its report |
+| `bbyu mutate [--suite S] [--since ref] [--cap N] [--json]` | Freeze a mutant set for the code tree and run it: killed, timed out, survived, invalid |
+| `bbyu ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--json]` | A/B experiment: speed-up with a 95% interval and the quality axes |
 
 Exit codes: 0 ok, 1 a check or gate failed, 2 usage error.
 
-### `byu ab`
+### `bbyu ab`
 
 Arm A defaults to the merge-base with the default branch, arm B to the working
 tree (HEAD plus uncommitted changes). `--b @slow` is the working tree run with
-variant `slow`. Each arm runs in its own worktree under `.byu/worktrees/`: one
+variant `slow`. Each arm runs in its own worktree under `.bbyu/worktrees/`: one
 cold run each, reported apart, then `--reps` interleaved repetitions (A B B A …).
 A repetition that would start above `ab.max_load` is skipped and retried, up to
 `ab.max_retries`. The speed-up is `median(A) / median(B)` with a seeded 95%
@@ -66,10 +66,10 @@ kill lost in B is re-checked on A once; one that does not repeat is reported as
 unstable and left out. With no mutants for the suite, K stays unmeasured and the
 verdict is `inconclusive`.
 
-### `byu mutate`
+### `bbyu mutate`
 
 The set is frozen per code tree, seed and cap, so repeated runs reuse its
-mutants and stored kills. GDScript mutants come from byu's own tree-sitter
+mutants and stored kills. GDScript mutants come from bbyu's own tree-sitter
 mutator, extreme mutants (a body replaced by `pass` or the typed default)
 first, sampled round-robin across files. Any suite can give an explicit list
 with `mutants: <file>` (`[{file, start: {line, column}, end, replacement}]`,
@@ -80,7 +80,7 @@ the suite's `run_files` command with `{files}` or `{files:<fmt>}`; a file with
 no map runs the whole suite. A kill is a test that passed in the baseline run
 and fails on the mutant; a timeout counts as killed.
 
-### `byu ledger --json`
+### `bbyu ledger --json`
 
 With `--suite`, one object; without it, an array with one object per suite.
 Times are seconds. A test's time is the median over the last `--last N` runs

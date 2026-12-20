@@ -1,4 +1,4 @@
-import type { ByuConfig } from '../core/config.js'
+import type { BbyuConfig } from '../core/config.js'
 import { matchGlob } from '../core/glob.js'
 import type { TestStatus } from '../core/model.js'
 import { TITLE_SEP } from '../ingest/playwright.js'
@@ -60,7 +60,7 @@ export interface LedgerReport {
 export interface LedgerOptions {
   suite: string
   runs?: number[]
-  budgets: ByuConfig['budgets']
+  budgets: BbyuConfig['budgets']
   layers: Record<string, string>
   top: number
 }

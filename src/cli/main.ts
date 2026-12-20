@@ -17,11 +17,11 @@ import { formatMutate, mutateSuite } from '../mutate/report.js'
 import { MutateError } from '../mutate/generate.js'
 import { buildLedger, formatLedger, loadLedgerTests } from '../engine/ledger.js'
 
-export const USAGE = `byu: test-suite evaluator (prove a suite got faster at the same quality)
+export const USAGE = `bbyu: test-suite evaluator (prove a suite got faster at the same quality)
 
-Usage: byu <command> [options]
+Usage: bbyu <command> [options]
 
-  init [--local] [--force]   write a starter config and exclude .byu/ from git
+  init [--local] [--force]   write a starter config and exclude .bbyu/ from git
   doctor                     check Node, config, store and each suite's cwd
   status                     one-line summary
   ingest <report> --suite S --format junit|playwright-json|playwright-list|shard-times [--variant V]
@@ -203,11 +203,11 @@ const COMMANDS: Record<string, Command> = {
       const suites = only ? [only] : [...new Set(store.runs(undefined, 'suite').map((r) => r.suite))].sort()
       const reports = suites.map((suite) => {
         const { runs, tests } = loadLedgerTests(store, suite, last)
-        if (!runs.length) throw new UsageError(`no runs for suite ${suite}; use byu ingest or byu run first`)
+        if (!runs.length) throw new UsageError(`no runs for suite ${suite}; use bbyu ingest or bbyu run first`)
         return buildLedger(tests, { suite, runs, budgets: config.budgets, layers: config.suites[suite]?.layers ?? {}, top })
       })
       if (json) io.out(JSON.stringify(only ? reports[0] : reports, null, 2) + '\n')
-      else io.out(reports.length ? reports.map(formatLedger).join('\n') : 'no runs yet; use byu ingest or byu run\n')
+      else io.out(reports.length ? reports.map(formatLedger).join('\n') : 'no runs yet; use bbyu ingest or bbyu run\n')
     } finally {
       store.close()
     }
@@ -227,7 +227,7 @@ const COMMANDS: Record<string, Command> = {
     line(io, `wrote ${rel}`)
     for (const s of r.suites) line(io, `  suite ${s.name}: ${s.runner} in ${s.cwd}`)
     if (!r.suites.length) line(io, '  no ExUnit, GdUnit4 or Playwright project found; add suites by hand')
-    line(io, r.exclude ? `.byu/ excluded in ${path.relative(root, r.exclude)}` : 'not a git repository: add .byu/ to your ignore file')
+    line(io, r.exclude ? `.bbyu/ excluded in ${path.relative(root, r.exclude)}` : 'not a git repository: add .bbyu/ to your ignore file')
     return 0
   },
 
@@ -246,8 +246,8 @@ const COMMANDS: Record<string, Command> = {
       const suites = Object.keys(config.suites).length
       line(
         io,
-        `byu: ${suites} suite${suites === 1 ? '' : 's'} · ${store.countTests()} tests · ${store.countRuns()} runs · ${store.countOpenFindings()} open findings` +
-          (file ? '' : ' · no config (byu init)'),
+        `bbyu: ${suites} suite${suites === 1 ? '' : 's'} · ${store.countTests()} tests · ${store.countRuns()} runs · ${store.countOpenFindings()} open findings` +
+          (file ? '' : ' · no config (bbyu init)'),
       )
     } finally {
       store.close()
@@ -271,7 +271,7 @@ export async function main(argv: readonly string[], opts: { cwd?: string; io?: I
   }
   const run = COMMANDS[cmd]
   if (!run) {
-    io.err(`byu: unknown command ${JSON.stringify(cmd)}\n\n${USAGE}`)
+    io.err(`bbyu: unknown command ${JSON.stringify(cmd)}\n\n${USAGE}`)
     return 2
   }
   try {
@@ -280,15 +280,15 @@ export async function main(argv: readonly string[], opts: { cwd?: string; io?: I
     return await run({ args, root, io })
   } catch (e) {
     if (e instanceof UsageError) {
-      io.err(`byu ${cmd}: ${e.message}\n\n${USAGE}`)
+      io.err(`bbyu ${cmd}: ${e.message}\n\n${USAGE}`)
       return 2
     }
     if (e instanceof ParseError || e instanceof RunError || e instanceof AbError || e instanceof WorktreeError || e instanceof MutateError) {
-      io.err(`byu ${cmd}: ${e.message}\n`)
+      io.err(`bbyu ${cmd}: ${e.message}\n`)
       return 1
     }
     if (e instanceof ConfigError) {
-      io.err(`byu: config error: ${e.message}\n`)
+      io.err(`bbyu: config error: ${e.message}\n`)
       return 1
     }
     throw e

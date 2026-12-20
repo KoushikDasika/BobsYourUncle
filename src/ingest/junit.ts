@@ -7,7 +7,7 @@ export interface JunitOptions {
   /**
    * Extension for the GdUnit4 shape, where `package` is the directory and
    * `classname` the file stem. Defaults to `.gd`, the only producer of that shape
-   * among byu's runners.
+   * among bbyu's runners.
    */
   stemExt?: string
 }

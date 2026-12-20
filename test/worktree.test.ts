@@ -35,7 +35,7 @@ describe('worktrees', () => {
     expect(existsSync(path.join(b, 'scratch'))).toBe(false)
   })
 
-  it('refuses to remove a path outside .byu/worktrees', () => {
+  it('refuses to remove a path outside .bbyu/worktrees', () => {
     const root = toyProject()
     const outside = tempDir()
     writeFileSync(path.join(outside, 'keep'), 'x')
@@ -47,7 +47,7 @@ describe('worktrees', () => {
     expect(existsSync(path.join(root, 'src/sum.txt'))).toBe(true)
   })
 
-  it('refuses a symlink inside .byu/worktrees that points outside', () => {
+  it('refuses a symlink inside .bbyu/worktrees that points outside', () => {
     const root = toyProject()
     const outside = tempDir()
     writeFileSync(path.join(outside, 'keep'), 'x')

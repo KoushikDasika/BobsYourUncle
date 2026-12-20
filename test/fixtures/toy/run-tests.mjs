@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A fake test runner for byu's own tests. It reads tests/*.tests, "runs" each
+// A fake test runner for bbyu's own tests. It reads tests/*.tests, "runs" each
 // fake test by sleeping, and writes JUnit XML. No Elixir, Godot or browser.
 //
 // Each line of a .tests file: <case> <ms> [check:<file>=<text>] [flaky:<n>]

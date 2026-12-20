@@ -4,7 +4,7 @@ import YAML from 'yaml'
 import { REPORT_FORMATS, RUNNER_KINDS, type ReportFormat, type RunnerKind } from './model.js'
 
 /** Config files, in the order they are looked for. The first that exists wins. */
-export const CONFIG_FILES = ['byu.config.yaml', 'byu.config.yml', '.byu/config.yaml'] as const
+export const CONFIG_FILES = ['bbyu.config.yaml', 'bbyu.config.yml', '.bbyu/config.yaml'] as const
 
 export interface VariantConfig {
   run?: string
@@ -43,13 +43,13 @@ export interface SuiteConfig {
 export type RuleLevel = 'off' | 'warn' | 'error'
 export type RuleSetting = RuleLevel | [RuleLevel] | [RuleLevel, Record<string, unknown>]
 
-export interface ByuConfig {
+export interface BbyuConfig {
   suites: Record<string, SuiteConfig>
   budgets: { small_ms: number; medium_ms: number; top_percent: number; slow_factor: number }
   ab: { reps: number; max_load: number; min_gain: number; max_retries: number; seed: number }
   mutate: { cap: number; seed: number; workers: number; map: Record<string, string[]> }
   embeddings: { url: string; model: string } | null
-  /** `off` (the default) keeps byu fully deterministic: no model is ever asked. */
+  /** `off` (the default) keeps bbyu fully deterministic: no model is ever asked. */
   inference: 'off' | 'on'
   preset: 'recommended' | 'strict'
   rules: Record<string, RuleSetting>
@@ -57,7 +57,7 @@ export interface ByuConfig {
 }
 
 export interface LoadedConfig {
-  config: ByuConfig
+  config: BbyuConfig
   /** Absolute path of the file read, or null when defaults are in use. */
   file: string | null
 }
@@ -73,7 +73,7 @@ export class ConfigError extends Error {
   }
 }
 
-export function defaultConfig(): ByuConfig {
+export function defaultConfig(): BbyuConfig {
   return {
     suites: {},
     budgets: { small_ms: 100, medium_ms: 2000, top_percent: 1, slow_factor: 3 },
@@ -105,7 +105,7 @@ export function loadConfig(root: string): LoadedConfig {
 }
 
 /** Parse and validate config text. `file` is used only in error messages. */
-export function parseConfig(text: string, file = 'byu.config.yaml'): ByuConfig {
+export function parseConfig(text: string, file = 'bbyu.config.yaml'): BbyuConfig {
   let raw: unknown
   try {
     raw = YAML.parse(text)
@@ -179,7 +179,7 @@ const SUITE_KEYS = ['runner', 'cwd', 'run', 'run_files', 'mutants', 'report', 'f
 const VARIANT_KEYS = ['run', 'run_files', 'report', 'format', 'env'] as const
 const RULE_LEVELS: readonly RuleLevel[] = ['off', 'warn', 'error']
 
-function validate(raw: unknown, c: Ctx): ByuConfig {
+function validate(raw: unknown, c: Ctx): BbyuConfig {
   const top = obj(c, '', raw, TOP_KEYS)
   const cfg = defaultConfig()
 

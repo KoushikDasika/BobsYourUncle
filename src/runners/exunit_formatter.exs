@@ -1,20 +1,20 @@
-# Byu.Formatter: an ExUnit formatter that writes JUnit XML.
+# Bbyu.Formatter: an ExUnit formatter that writes JUnit XML.
 #
-# byu loads it from outside the project, so the project needs no dependency:
+# bbyu loads it from outside the project, so the project needs no dependency:
 #
-#     BYU_JUNIT_OUT=/tmp/report.xml \
+#     BBYU_JUNIT_OUT=/tmp/report.xml \
 #       elixir -r exunit_formatter.exs -S mix test \
-#       --formatter Byu.Formatter --formatter ExUnit.CLIFormatter
+#       --formatter Bbyu.Formatter --formatter ExUnit.CLIFormatter
 #
 # One <testsuite> per test module, one <testcase> per test, with the test's
 # file (relative to the project), name, status and time in seconds.
-defmodule Byu.Formatter do
+defmodule Bbyu.Formatter do
   @moduledoc false
   use GenServer
 
   @impl true
   def init(_opts) do
-    out = System.get_env("BYU_JUNIT_OUT") || Path.join(System.tmp_dir!(), "byu-exunit.xml")
+    out = System.get_env("BBYU_JUNIT_OUT") || Path.join(System.tmp_dir!(), "bbyu-exunit.xml")
     {:ok, %{out: out, cwd: File.cwd!(), tests: []}}
   end
 

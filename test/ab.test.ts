@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { existsSync, readFileSync, writeFileSync, appendFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { byu } from './helpers/cli.js'
+import { bbyu } from './helpers/cli.js'
 import { toyProject } from './helpers/toy.js'
 import { Store } from '../src/store/db.js'
 import { interleave, parseArm, runExperiment, type ExperimentRecord, type RepRunner } from '../src/engine/ab.js'
@@ -10,8 +10,8 @@ import { prng } from '../src/core/stats.js'
 import type { Axis } from '../src/engine/axes.js'
 
 async function abJson(root: string, ...args: string[]): Promise<{ code: number; record: ExperimentRecord; text: string }> {
-  const r = await byu(root, 'ab', '--suite', 'toy', '--json', ...args)
-  if (!r.stdout.startsWith('{')) throw new Error(`byu ab failed (${r.code}): ${r.stderr}`)
+  const r = await bbyu(root, 'ab', '--suite', 'toy', '--json', ...args)
+  if (!r.stdout.startsWith('{')) throw new Error(`bbyu ab failed (${r.code}): ${r.stderr}`)
   return { code: r.code, record: JSON.parse(r.stdout), text: r.stdout }
 }
 
@@ -20,10 +20,10 @@ const edit = (root: string, file: string, from: string, to: string) => {
   writeFileSync(p, readFileSync(p, 'utf8').replace(from, to))
 }
 
-describe('byu ab on the toy project', () => {
+describe('bbyu ab on the toy project', () => {
   it('reports a variant slower by a fixed amount with an interval that excludes 1 (--speed-only)', async () => {
     const root = toyProject()
-    const r = await byu(root, 'ab', '--suite', 'toy', '--a', 'HEAD@slow', '--b', 'HEAD', '--speed-only')
+    const r = await bbyu(root, 'ab', '--suite', 'toy', '--a', 'HEAD@slow', '--b', 'HEAD', '--speed-only')
     expect(r.code).toBe(3)
     expect(r.stdout).toMatch(/speed-up A\/B [\d.]+× \[95% CI ([\d.]+)–([\d.]+)/)
     const [, low] = /CI ([\d.]+)–/.exec(r.stdout)!
@@ -36,7 +36,7 @@ describe('byu ab on the toy project', () => {
 
   it('never calls two identical arms faster', async () => {
     const root = toyProject()
-    const r = await byu(root, 'ab', '--suite', 'toy')
+    const r = await bbyu(root, 'ab', '--suite', 'toy')
     expect(r.code).toBe(1)
     expect(r.stdout).toContain('K kills: ok, A kills 1 of 2 mutants; B keeps 1')
     expect(r.stdout).toMatch(/verdict: same-quality-not-faster/)
@@ -47,9 +47,9 @@ describe('byu ab on the toy project', () => {
 
   it('says K was not measured when the suite has no mutants', async () => {
     const root = toyProject()
-    edit(root, 'byu.config.yaml', '    mutants: mutants.json\n', '')
+    edit(root, 'bbyu.config.yaml', '    mutants: mutants.json\n', '')
     execFileSync('git', ['commit', '-qam', 'no mutants'], { cwd: root })
-    const r = await byu(root, 'ab', '--suite', 'toy', '--a', 'HEAD@slow', '--b', 'HEAD')
+    const r = await bbyu(root, 'ab', '--suite', 'toy', '--a', 'HEAD@slow', '--b', 'HEAD')
     expect(r.code).toBe(1)
     expect(r.stdout).toContain('K kills: NOT MEASURED')
     expect(r.stdout).toContain('verdict: inconclusive: K not measured')
@@ -72,7 +72,7 @@ describe('byu ab on the toy project', () => {
     expect(record.verdict).toBe('quality-lost')
     const k = record.axes.find((a) => a.axis === 'K')!
     expect(k.items).toHaveLength(1)
-    expect(k.items[0]).toMatch(/^src\/sum\.txt:1 sum 4 becomes 5 \[byu m[0-9a-f]{11}\]: killed in A by tests\/math\.tests › adds; survives in B$/)
+    expect(k.items[0]).toMatch(/^src\/sum\.txt:1 sum 4 becomes 5 \[bbyu m[0-9a-f]{11}\]: killed in A by tests\/math\.tests › adds; survives in B$/)
     expect(record.axes.find((a) => a.axis === 'O')!.ok).toBe(true)
   })
 
@@ -102,7 +102,7 @@ describe('byu ab on the toy project', () => {
   it('refuses arms whose non-test files differ unless --allow-code-diff', async () => {
     const root = toyProject()
     writeFileSync(path.join(root, 'src/sum.txt'), '4\n\n')
-    const r = await byu(root, 'ab', '--suite', 'toy')
+    const r = await bbyu(root, 'ab', '--suite', 'toy')
     expect(r.code).toBe(1)
     expect(r.stderr).toContain('differ in non-test files')
     expect(r.stderr).toContain('src/sum.txt')
@@ -121,7 +121,7 @@ describe('byu ab on the toy project', () => {
     expect(s.db.prepare('SELECT COUNT(*) n FROM experiment_reps WHERE experiment_id=?').get(record.id)).toEqual({ n: 6 })
     expect(s.db.prepare('SELECT COUNT(*) n FROM runs WHERE experiment_id=?').get(record.id)).toEqual({ n: 6 })
     s.close()
-    const wt = path.join(root, '.byu', 'worktrees')
+    const wt = path.join(root, '.bbyu', 'worktrees')
     expect(existsSync(wt) ? readdirSync(wt) : []).toEqual([])
     expect(record.speed.A.cold).toBeGreaterThan(0)
     expect(record.speed.A.walls).toHaveLength(2)
@@ -188,7 +188,7 @@ describe('runExperiment with an injected runner', () => {
 
   it('skips repetitions that start above ab.max_load and retries them', async () => {
     const root = toyProject()
-    writeFileSync(path.join(root, 'byu.config.yaml'), readFileSync(path.join(root, 'byu.config.yaml'), 'utf8').replace('max_load: 1000', 'max_load: 4, max_retries: 3'))
+    writeFileSync(path.join(root, 'bbyu.config.yaml'), readFileSync(path.join(root, 'bbyu.config.yaml'), 'utf8').replace('max_load: 1000', 'max_load: 4, max_retries: 3'))
     const loads = [9, 9, 1, 1, 1, 1, 1, 1]
     const slept: number[] = []
     const s = new Store(root)

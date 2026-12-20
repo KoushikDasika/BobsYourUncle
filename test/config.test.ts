@@ -56,9 +56,9 @@ describe('parseConfig', () => {
   })
 
   it('names an unknown suite key and the file', () => {
-    const e = errorOf(() => parseConfig('suites:\n  unit:\n    runner: exunit\n    reprot: x\n', 'byu.config.yaml'))
+    const e = errorOf(() => parseConfig('suites:\n  unit:\n    runner: exunit\n    reprot: x\n', 'bbyu.config.yaml'))
     expect(e.key).toBe('suites.unit.reprot')
-    expect(e.message).toMatch(/^byu\.config\.yaml: suites\.unit\.reprot: unknown key/)
+    expect(e.message).toMatch(/^bbyu\.config\.yaml: suites\.unit\.reprot: unknown key/)
   })
 
   it('names an unknown top-level key', () => {
@@ -94,15 +94,15 @@ describe('parseConfig', () => {
 })
 
 describe('loadConfig', () => {
-  it('prefers byu.config.yaml over .byu/config.yaml', () => {
+  it('prefers bbyu.config.yaml over .bbyu/config.yaml', () => {
     const root = tempDir()
-    mkdirSync(path.join(root, '.byu'))
-    writeFileSync(path.join(root, '.byu/config.yaml'), 'mutate: { cap: 5 }\n')
+    mkdirSync(path.join(root, '.bbyu'))
+    writeFileSync(path.join(root, '.bbyu/config.yaml'), 'mutate: { cap: 5 }\n')
     expect(loadConfig(root).config.mutate.cap).toBe(5)
-    writeFileSync(path.join(root, 'byu.config.yaml'), 'mutate: { cap: 7 }\n')
+    writeFileSync(path.join(root, 'bbyu.config.yaml'), 'mutate: { cap: 7 }\n')
     const l = loadConfig(root)
     expect(l.config.mutate.cap).toBe(7)
-    expect(l.file).toBe(path.join(root, 'byu.config.yaml'))
+    expect(l.file).toBe(path.join(root, 'bbyu.config.yaml'))
   })
 
   it('uses defaults with no file', () => {
@@ -111,8 +111,8 @@ describe('loadConfig', () => {
 
   it('names the file in errors', () => {
     const root = tempDir()
-    mkdirSync(path.join(root, '.byu'))
-    writeFileSync(path.join(root, '.byu/config.yaml'), 'suites:\n  a: { runner: exunit, bogus: 1 }\n')
-    expect(errorOf(() => loadConfig(root)).message).toMatch(/^\.byu\/config\.yaml: suites\.a\.bogus: unknown key/)
+    mkdirSync(path.join(root, '.bbyu'))
+    writeFileSync(path.join(root, '.bbyu/config.yaml'), 'suites:\n  a: { runner: exunit, bogus: 1 }\n')
+    expect(errorOf(() => loadConfig(root)).message).toMatch(/^\.bbyu\/config\.yaml: suites\.a\.bogus: unknown key/)
   })
 })

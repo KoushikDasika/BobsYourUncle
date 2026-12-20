@@ -1,4 +1,4 @@
-/** Shared types for byu. See docs/PLAN.md section 3 for the terms. */
+/** Shared types for bbyu. See docs/PLAN.md section 3 for the terms. */
 
 export type TestStatus = 'passed' | 'failed' | 'skipped' | 'error'
 

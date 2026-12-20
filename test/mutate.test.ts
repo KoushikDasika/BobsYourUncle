@@ -9,7 +9,7 @@ import { gdscriptTestMap, buildTestMap } from '../src/mutate/map.js'
 import { substituteFiles } from '../src/runners/run.js'
 import { parseConfig } from '../src/core/config.js'
 import { Store } from '../src/store/db.js'
-import { byu } from './helpers/cli.js'
+import { bbyu } from './helpers/cli.js'
 import { tempDir } from './helpers/tmp.js'
 import { toyProject } from './helpers/toy.js'
 
@@ -127,10 +127,10 @@ describe('static GDScript test map', () => {
   })
 })
 
-describe('byu mutate on the toy project', () => {
+describe('bbyu mutate on the toy project', () => {
   it('kills a known-killed mutant, keeps a surviving one, and drops an invalid one', async () => {
     const root = toyProject()
-    const r = await byu(root, 'mutate', '--json')
+    const r = await bbyu(root, 'mutate', '--json')
     expect(r.stderr).toBe('')
     expect(r.code).toBe(0)
     const report = JSON.parse(r.stdout)
@@ -145,11 +145,11 @@ describe('byu mutate on the toy project', () => {
 
   it('reuses stored kills for an unchanged tree', async () => {
     const root = toyProject()
-    await byu(root, 'mutate')
+    await bbyu(root, 'mutate')
     const s = new Store(root)
     const runs = s.countRuns()
     s.close()
-    const again = await byu(root, 'mutate')
+    const again = await bbyu(root, 'mutate')
     expect(again.stdout).toContain('1 killed, 0 timed out, 1 survived, 1 invalid (dropped); score 50.0%')
     const s2 = new Store(root)
     expect(s2.countRuns()).toBe(runs)

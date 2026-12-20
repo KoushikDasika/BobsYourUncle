@@ -9,7 +9,7 @@ export interface DetectedSuite {
   cwd: string
 }
 
-const SKIP = new Set(['node_modules', '.git', '_build', 'deps', '.byu', '.bmu', 'dist', 'build', '.godot', 'vendor', 'test-results'])
+const SKIP = new Set(['node_modules', '.git', '_build', 'deps', '.bbyu', '.bmu', 'dist', 'build', '.godot', 'vendor', 'test-results'])
 const PW_CONFIGS = ['playwright.config.ts', 'playwright.config.js', 'playwright.config.mjs', 'playwright.config.cjs']
 
 /** Look for ExUnit, GdUnit4 and Playwright projects up to `depth` directories down. */
@@ -63,20 +63,20 @@ export function starterConfig(suites: DetectedSuite[]): string {
     ? suites.map(suiteYaml).join('')
     : '  # example:\n  #   runner: command   # exunit | gdunit4 | playwright | command\n  #   cwd: .\n  #   run: "./run-tests.sh --junit {report_dir}/results.xml"\n  #   report: "{report_dir}/results.xml"\n  #   format: junit\n'
   return [
-    '# byu config. Reference: docs/PLAN.md section 7.3.',
+    '# bbyu config. Reference: docs/PLAN.md section 7.3.',
     suites.length ? 'suites:' : 'suites: {}',
     body.trimEnd(),
     'budgets: { small_ms: 100, medium_ms: 2000, top_percent: 1, slow_factor: 3 }',
     'ab: { reps: 5, max_load: 4.0, min_gain: 0.10 }',
     'mutate: { cap: 200, seed: 1 }',
-    '# Off keeps byu deterministic: no model is ever asked.',
+    '# Off keeps bbyu deterministic: no model is ever asked.',
     'inference: off',
     '',
   ].join('\n')
 }
 
-/** Add `.byu/` to the repo's local exclude file. Returns the file written, or null outside git. */
-export function excludeLocally(root: string, entry = '.byu/'): string | null {
+/** Add `.bbyu/` to the repo's local exclude file. Returns the file written, or null outside git. */
+export function excludeLocally(root: string, entry = '.bbyu/'): string | null {
   const rel = git(root, ['rev-parse', '--git-path', 'info/exclude'])
   if (!rel) return null
   const file = path.resolve(root, rel)
@@ -98,7 +98,7 @@ export function initProject(root: string, opts: { local?: boolean; force?: boole
   const existing = findConfigFile(root)
   const exclude = excludeLocally(root)
   if (existing && !opts.force) return { file: existing, written: false, suites: [], exclude }
-  const file = path.join(root, opts.local ? '.byu/config.yaml' : 'byu.config.yaml')
+  const file = path.join(root, opts.local ? '.bbyu/config.yaml' : 'bbyu.config.yaml')
   const suites = detectSuites(root)
   mkdirSync(path.dirname(file), { recursive: true })
   writeFileSync(file, starterConfig(suites))

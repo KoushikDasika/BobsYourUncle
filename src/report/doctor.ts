@@ -31,7 +31,7 @@ export function doctor(root: string): Check[] {
     const store = new Store(root)
     const v = store.schemaVersion()
     store.close()
-    checks.push({ name: 'store', ok: v === SCHEMA_VERSION, detail: `.byu/byu.db, schema ${v}` })
+    checks.push({ name: 'store', ok: v === SCHEMA_VERSION, detail: `.bbyu/bbyu.db, schema ${v}` })
   } catch (e) {
     checks.push({ name: 'store', ok: false, detail: (e as Error).message })
   }

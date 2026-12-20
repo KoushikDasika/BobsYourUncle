@@ -4,7 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { exunitFailure, parseMuex, parseStryker } from '../src/ingest/mutation.js'
 import { Store } from '../src/store/db.js'
-import { byu } from './helpers/cli.js'
+import { bbyu } from './helpers/cli.js'
 import { tempDir } from './helpers/tmp.js'
 
 const FIX = fileURLToPath(new URL('./fixtures/mutation', import.meta.url))
@@ -24,7 +24,7 @@ describe('Stryker mutation-testing-report-schema', () => {
 
   it('imports with its killedBy links into the store', async () => {
     const root = tempDir()
-    const r = await byu(root, 'ingest', path.join(FIX, 'stryker.json'), '--suite', 'js', '--format', 'stryker')
+    const r = await bbyu(root, 'ingest', path.join(FIX, 'stryker.json'), '--suite', 'js', '--format', 'stryker')
     expect(r.stderr).toBe('')
     expect(r.stdout).toBe('mutant set #1 (stryker): 5 mutants, 2 killed, 3 kill(s) linked to a test\n')
     const s = new Store(root)
@@ -66,11 +66,11 @@ describe('Muex JSON', () => {
     expect(set.mutants[2].waived).toBe('equivalent (muex)')
   })
 
-  it('imports through byu ingest', async () => {
+  it('imports through bbyu ingest', async () => {
     const root = tempDir()
     mkdirSync(path.join(root, 'lib'))
     copyFileSync(path.join(FIX, 'calculator.ex'), path.join(root, 'lib/calculator.ex'))
-    const r = await byu(root, 'ingest', path.join(FIX, 'muex.json'), '--suite', 'unit', '--format', 'muex')
+    const r = await bbyu(root, 'ingest', path.join(FIX, 'muex.json'), '--suite', 'unit', '--format', 'muex')
     expect(r.stdout).toBe('mutant set #1 (muex): 3 mutants, 1 killed, 1 kill(s) linked to a test\n')
   })
 })

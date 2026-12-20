@@ -212,7 +212,7 @@ export const TABLES = [
 export function migrate(db: DatabaseSync, target = SCHEMA_VERSION): number {
   db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)')
   let version = Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version)
-  if (version > SCHEMA_VERSION) throw new Error(`store schema ${version} is newer than this byu (${SCHEMA_VERSION}); upgrade byu`)
+  if (version > SCHEMA_VERSION) throw new Error(`store schema ${version} is newer than this bbyu (${SCHEMA_VERSION}); upgrade bbyu`)
   while (version < target) {
     db.exec('BEGIN')
     try {
@@ -268,14 +268,14 @@ export interface ResultRow {
   message: string | null
 }
 
-/** The SQLite store at `<root>/.byu/byu.db`. */
+/** The SQLite store at `<root>/.bbyu/bbyu.db`. */
 export class Store {
   readonly db: DatabaseSync
   readonly file: string
 
   constructor(root: string, opts: { file?: string } = {}) {
-    const dir = path.join(root, '.byu')
-    this.file = opts.file ?? path.join(dir, 'byu.db')
+    const dir = path.join(root, '.bbyu')
+    this.file = opts.file ?? path.join(dir, 'bbyu.db')
     mkdirSync(path.dirname(this.file), { recursive: true })
     this.db = new DatabaseSync(this.file)
     this.db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;')

@@ -6,9 +6,9 @@ export class WorktreeError extends Error {
   override name = 'WorktreeError'
 }
 
-/** Where byu keeps its worktrees: `<root>/.byu/worktrees`. */
+/** Where bbyu keeps its worktrees: `<root>/.bbyu/worktrees`. */
 export function worktreesDir(root: string): string {
-  return path.join(root, '.byu', 'worktrees')
+  return path.join(root, '.bbyu', 'worktrees')
 }
 
 function gitRun(cwd: string, args: string[]): string {
@@ -20,7 +20,7 @@ function gitRun(cwd: string, args: string[]): string {
   }
 }
 
-/** True when `p` resolves to a path strictly inside `<root>/.byu/worktrees`. */
+/** True when `p` resolves to a path strictly inside `<root>/.bbyu/worktrees`. */
 export function insideWorktrees(root: string, p: string): boolean {
   const base = path.resolve(worktreesDir(root))
   const real = (x: string) => {
@@ -40,7 +40,7 @@ export function insideWorktrees(root: string, p: string): boolean {
 }
 
 /**
- * Create a clean, detached worktree of `ref` at `<root>/.byu/worktrees/<name>`.
+ * Create a clean, detached worktree of `ref` at `<root>/.bbyu/worktrees/<name>`.
  * An old worktree of the same name is removed first.
  */
 export function createWorktree(root: string, ref: string, name: string): string {
@@ -52,7 +52,7 @@ export function createWorktree(root: string, ref: string, name: string): string 
   return dir
 }
 
-/** Remove a worktree byu made. Refuses any path outside `<root>/.byu/worktrees`. */
+/** Remove a worktree bbyu made. Refuses any path outside `<root>/.bbyu/worktrees`. */
 export function removeWorktree(root: string, dir: string): void {
   if (!insideWorktrees(root, dir)) throw new WorktreeError(`refusing to remove ${dir}: not inside ${worktreesDir(root)}`)
   try {

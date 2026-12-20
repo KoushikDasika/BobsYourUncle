@@ -1,5 +1,5 @@
 import path from 'node:path'
-import type { ByuConfig } from '../core/config.js'
+import type { BbyuConfig } from '../core/config.js'
 import type { Axis, AxisResult } from '../engine/axes.js'
 import { AXIS_NAMES } from '../engine/axes.js'
 import type { Store } from '../store/db.js'
@@ -13,7 +13,7 @@ export interface ArmSource {
   variant: string | null
   /** A checked-out copy of the arm, to hash and to build the mutant set from. */
   tree: string
-  config: ByuConfig
+  config: BbyuConfig
 }
 
 export interface KillsForArm {
@@ -78,7 +78,7 @@ export async function measureKillAxis(root: string, store: Store, suite: string,
   const sets: { setId: number; label: string; killedA: Map<string, KillResult>; total: number }[] = []
   const kA = await killsForArm(root, store, suite, a, opts)
   if (kA.set.mutants.length) {
-    sets.push({ setId: kA.set.id, label: 'byu', killedA: new Map([...kA.results].filter(([, r]) => isKill(r.outcome))), total: kA.set.mutants.length })
+    sets.push({ setId: kA.set.id, label: 'bbyu', killedA: new Map([...kA.results].filter(([, r]) => isKill(r.outcome))), total: kA.set.mutants.length })
   }
   for (const imp of applicableImports(store, suite, path.join(a.tree, a.config.suites[suite].cwd))) {
     const skip = waived(store, imp.setId)

@@ -1,8 +1,8 @@
-# BobsYourUncle (`byu`): research and plan (rev 1, 2026-12-20)
+# BobsYourUncle (`bbyu`): research and plan (rev 1, 2026-12-20)
 
 A test-suite evaluator for codebases where agents write most of the code and
 most of the tests. It pairs with BobsMyUncle (`bmu`): bmu reports what an edit
-did to the code, byu reports what it did to the tests.
+did to the code, bbyu reports what it did to the tests.
 
 Status: plan only. Nothing is implemented. Tickets are in beadwork (`bw ready`).
 Reading list: [READING.md](READING.md).
@@ -119,7 +119,7 @@ Arm B has the same quality as arm A when all of these hold:
   formatter, where one is configured. A faster suite that stopped being
   idiomatic is not the same quality.
 
-A missing required axis makes the verdict `inconclusive`. byu never prints
+A missing required axis makes the verdict `inconclusive`. bbyu never prints
 "same quality" on outcomes alone.
 
 ### 4.3 Speed
@@ -182,7 +182,7 @@ groups, mutation score on changed lines, dead-weight seconds (time in tests
 with no unique kill), confirmed duplicates, polluters, flake count, and the
 budget curve (kill score kept at 25%, 50% and 75% of the time).
 
-Verdict on a change (`byu diff <ref>`): seconds added per gate; whether each
+Verdict on a change (`bbyu diff <ref>`): seconds added per gate; whether each
 new test kills a mutant in the changed code that no existing test kills;
 changed lines whose mutants all survive; weakened tests; new shared state or
 real I/O; new copies of a claim held at a cheaper layer.
@@ -199,13 +199,13 @@ it may fail a gate.
 
 | Kind | Needs | Runs in | May fail a gate |
 |---|---|---|---|
-| `static` | The source file and config. Nothing else | `byu lint`, every edit hook, pre-commit, CI | Yes |
-| `measured` | A run report, a probe result or a mutant result in the store | `byu check`, turn end, nightly | Yes |
+| `static` | The source file and config. Nothing else | `bbyu lint`, every edit hook, pre-commit, CI | Yes |
+| `measured` | A run report, a probe result or a mutant result in the store | `bbyu check`, turn end, nightly | Yes |
 | `inferential` | A model, for a nomination only | Review, nightly, on request | Only after an experiment confirms it. Then it is a measured fact |
 
 Static checks are a linter in the mould of Credo, ESLint and Biome. Same input,
 same output, no model anywhere in the path. `inference: off` in config (the
-default in CI) leaves byu fully deterministic, and nothing static or measured
+default in CI) leaves bbyu fully deterministic, and nothing static or measured
 changes when it is switched on.
 
 **The static rule contract**
@@ -220,27 +220,27 @@ changes when it is switched on.
   a `fix` sentence that tells an agent what to do instead.
 - Config as in ESLint: `rules: { sleep: error, wall-clock: [warn, { allow: [...] }] }`,
   presets `recommended` and `strict`, overrides by glob.
-- Suppression in the source: `byu:allow <rule> <reason>` on the line or the
+- Suppression in the source: `bbyu:allow <rule> <reason>` on the line or the
   line above, in the language's comment syntax. The reason is required. A
   suppression that suppresses nothing is itself a diagnostic.
 - Rule tests in the RuleTester style: each rule has `valid` and `invalid`
   snippets per language with the expected rule id, line and message. Rule docs
   are generated from those cases.
-- `byu lint [paths] [--changed] [--stdin --stdin-filename F] [--format text|json|sarif|github]`.
+- `bbyu lint [paths] [--changed] [--stdin --stdin-filename F] [--format text|json|sarif|github]`.
   Exit 1 on an error-level diagnostic. It needs no store and no prior run.
 - Budget: 50 ms a file warm, a few seconds for either pilot repo.
 
-`byu scan` is `byu lint` plus the store: stable ids, baseline, ack, and "new
+`bbyu scan` is `bbyu lint` plus the store: stable ids, baseline, ack, and "new
 since baseline".
 
-**Idiomatic per ecosystem.** byu moves tests toward what a maintainer of that
+**Idiomatic per ecosystem.** bbyu moves tests toward what a maintainer of that
 ecosystem would write. A rule id is shared across stacks; everything else is
 per language.
 
 - Detection, message and `fix` are written per language. The `fix` names the
-  native construct (section 13.7), never a byu helper and never a pattern
+  native construct (section 13.7), never a bbyu helper and never a pattern
   borrowed from another stack.
-- byu adds nothing to a project's test runtime. No test imports a byu module.
+- bbyu adds nothing to a project's test runtime. No test imports a bbyu module.
   The ExUnit formatter shim and any probe helper load from outside the project
   and are never needed by a committed test.
 - Valid snippets in the rule tests are the idiomatic form, and they pass the
@@ -251,18 +251,18 @@ per language.
   emits tests is the documented way to parameterise. GdUnit4: `before()` and
   `after()` are the suite hooks.
 - A project's own conventions win over the defaults. Allow-lists and
-  `byu:allow` exist for that, and a mapped native rule replaces byu's.
+  `bbyu:allow` exist for that, and a mapped native rule replaces bbyu's.
 
 **Native linters are sources, not rivals.** Where a project already runs a
-linter, byu ingests its JSON and maps rule names to byu rule ids
-(ticket `byu-2ef.16`). A mapped native rule switches off byu's own rule for
+linter, bbyu ingests its JSON and maps rule names to bbyu rule ids
+(ticket `byu-2ef.16`). A mapped native rule switches off bbyu's own rule for
 that id and language, so nothing is reported twice.
 
 | Stack | Native source | Notes |
 |---|---|---|
 | Elixir | `mix credo --format json` | The harness's own checks, `jump_credo_checks`, Shampoo |
 | JavaScript, TypeScript | ESLint JSON, Biome's JSON reporter | `eslint-plugin-playwright` already has `no-wait-for-timeout`, `expect-expect` and `no-skipped-test`. Biome 2 takes project rules as GritQL plugins |
-| GDScript | None | gdtoolkit's `gdlint` has a fixed rule set; gdstyle and gdck keep rules in a built-in registry. byu's own rules are the only route |
+| GDScript | None | gdtoolkit's `gdlint` has a fixed rule set; gdstyle and gdck keep rules in a built-in registry. bbyu's own rules are the only route |
 
 ### 6.1 Tier 0: static, milliseconds
 
@@ -357,7 +357,7 @@ TypeScript on Node ≥ 22.5, `node:sqlite`, tree-sitter WASM, vitest, pnpm. The
 same stack as bmu, so the two read alike and could share code later. MIT.
 
 ```
-bin/byu.js
+bin/bbyu.js
 src/core/      model, config, findings, stats
 src/store/     db.ts (SQLite schema and queries)
 src/ingest/    junit.ts, playwright.ts, shard-times.ts, mutation.ts
@@ -369,13 +369,13 @@ src/claims/    claim store, embeddings, pair nomination
 src/engine/    scan, baseline, diff, ab
 src/cli/       main.ts, install.ts, hook.ts
 src/mcp/       stdio MCP server
-plugins/claude/   .claude-plugin/plugin.json, hooks/hooks.json, .mcp.json, skills/byu/SKILL.md
+plugins/claude/   .claude-plugin/plugin.json, hooks/hooks.json, .mcp.json, skills/bbyu/SKILL.md
 test/          vitest, with fixtures under test/fixtures/
 ```
 
 ### 7.2 Store
 
-One SQLite file at `.byu/byu.db`, git-ignored. Tables: `tests`, `runs`,
+One SQLite file at `.bbyu/bbyu.db`, git-ignored. Tables: `tests`, `runs`,
 `results` (test × run: status, duration, attempt), `mutant_sets`, `mutants`,
 `kills`, `replay_cases`, `resources`, `touches`, `claims` (with an `embedding`
 BLOB), `findings`, `acks`, `baselines`, `experiments`, `experiment_reps`.
@@ -390,7 +390,7 @@ falls back to token-set similarity over claims.
 
 ### 7.3 Config
 
-`byu.config.yaml` (or `.byu/config.yaml`), written by `byu init`:
+`bbyu.config.yaml` (or `.bbyu/config.yaml`), written by `bbyu init`:
 
 ```yaml
 suites:
@@ -428,14 +428,14 @@ embeddings: { url: "http://127.0.0.1:8080/v1/embeddings", model: "…" }
   and `coveredBy` per mutant, so it is also the kill-matrix interchange.
 
 ExUnit has no JUnit output without a dependency. The shim is a formatter file
-byu owns, loaded with `elixir -r <shim> -S mix test --formatter Byu.Formatter
+bbyu owns, loaded with `elixir -r <shim> -S mix test --formatter Bbyu.Formatter
 --formatter ExUnit.CLIFormatter`. No change to the project.
 
 ### 7.5 Mutation engines
 
 - Elixir: ingest Muex (`--coverage-guided`, `--since <ref>`). Do not build one.
 - JavaScript and TypeScript: ingest Stryker.
-- GDScript: none exists, so byu ships a small one. Extreme mutants first
+- GDScript: none exists, so bbyu ships a small one. Extreme mutants first
   (replace a function body with `pass` or a typed default). Use
   tree-sitter-gdscript if a WASM build is available; a line-based function
   finder is an acceptable fallback, since GDScript is indentation-scoped.
@@ -444,75 +444,75 @@ byu owns, loaded with `elixir -r <shim> -S mix test --formatter Byu.Formatter
 ### 7.6 CLI
 
 ```
-byu init | doctor | status | prime
-byu run <suite> [--variant V] [--reps N]
-byu ingest <report> --suite S --format junit|playwright-json|playwright-list|shard-times|stryker|muex
-byu ledger [--suite S] [--top N] [--json]
-byu mutate [--suite S] [--since ref] [--cap N] [--json]   (--matrix lands with byu-2ef.6)
-byu replay add <fix-commit> | list | run
-byu ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--json]
-byu lint [paths] [--changed] [--stdin] [--format text|json|sarif|github]
-byu scan | findings [--new] | explain <id> | ack <id> <reason> | baseline | check [--new]
-byu advise [--suite S] [--top N]
-byu diff [ref]
-byu probe hermetic|order|pollution|display --suite S
-byu claims pending | set | pairs
-byu hook <event> --harness <name> | install <name> | mcp
-byu selftest
+bbyu init | doctor | status | prime
+bbyu run <suite> [--variant V] [--reps N]
+bbyu ingest <report> --suite S --format junit|playwright-json|playwright-list|shard-times|stryker|muex
+bbyu ledger [--suite S] [--top N] [--json]
+bbyu mutate [--suite S] [--since ref] [--cap N] [--json]   (--matrix lands with byu-2ef.6)
+bbyu replay add <fix-commit> | list | run
+bbyu ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--json]
+bbyu lint [paths] [--changed] [--stdin] [--format text|json|sarif|github]
+bbyu scan | findings [--new] | explain <id> | ack <id> <reason> | baseline | check [--new]
+bbyu advise [--suite S] [--top N]
+bbyu diff [ref]
+bbyu probe hermetic|order|pollution|display --suite S
+bbyu claims pending | set | pairs
+bbyu hook <event> --harness <name> | install <name> | mcp
+bbyu selftest
 ```
 
 ## 8. Harnesses and the feature lifecycle
 
 ### 8.1 One contract, thin adapters
 
-`byu hook <session-start|post-tool|prompt-submit|turn-end> --harness <name>`
+`bbyu hook <session-start|post-tool|prompt-submit|turn-end> --harness <name>`
 reads the harness's JSON on stdin and prints that harness's envelope. All
-logic stays in the CLI. `byu install <name>` writes the adapter.
+logic stays in the CLI. `bbyu install <name>` writes the adapter.
 
 | Harness | Adapter | Notes |
 |---|---|---|
-| Claude Code | Plugin: `hooks/hooks.json`, `.mcp.json`, skill. Or `byu install claude` into `.claude/settings.local.json` | Same events bmu uses |
+| Claude Code | Plugin: `hooks/hooks.json`, `.mcp.json`, skill. Or `bbyu install claude` into `.claude/settings.local.json` | Same events bmu uses |
 | Codex | `.codex/hooks.json` (or `[hooks]` in `config.toml`), MCP entry, `AGENTS.md` section | Events include SessionStart, PreToolUse, PostToolUse, UserPromptSubmit, Stop. Project hooks load only once trusted (`/hooks`). Plugins may ship `hooks/hooks.json` |
-| OpenCode | V2 plugin file under `.opencode/plugins/byu/` | Copy bmu's adapter in `src/cli/install.ts` |
-| Grok Build | `.grok/hooks/byu.json`, MCP entry, rules file | Copy bmu's adapter |
-| HoorayHarness | The Claude plugin, loaded as is | `Agent.Skills.Plugins.Hooks` maps Claude-format hooks, including the exec form `"command": "byu", "args": [...]`. Add `byu check --new` to `hooray.json` `verify.commands` |
-| Anything else, and CI | `AGENTS.md` section, `byu check`, `byu mcp` | Lowest common denominator |
+| OpenCode | V2 plugin file under `.opencode/plugins/bbyu/` | Copy bmu's adapter in `src/cli/install.ts` |
+| Grok Build | `.grok/hooks/bbyu.json`, MCP entry, rules file | Copy bmu's adapter |
+| HoorayHarness | The Claude plugin, loaded as is | `Agent.Skills.Plugins.Hooks` maps Claude-format hooks, including the exec form `"command": "bbyu", "args": [...]`. Add `bbyu check --new` to `hooray.json` `verify.commands` |
+| Anything else, and CI | `AGENTS.md` section, `bbyu check`, `bbyu mcp` | Lowest common denominator |
 
 Inferential work (writing claims, judging pairs) goes through MCP tools that
-the host agent calls, so byu needs no model key of its own. A CI or nightly run
+the host agent calls, so bbyu needs no model key of its own. A CI or nightly run
 with no agent uses the configured OpenAI-compatible endpoint instead.
 
 ### 8.2 Hooks across one feature
 
-| Moment | Harness step | byu |
+| Moment | Harness step | bbyu |
 |---|---|---|
-| Ticket picked up | session start, harness `recall` | `byu prime`: suite card, budgets, and the tests that already cover the ticket's files. Baseline snapshot |
+| Ticket picked up | session start, harness `recall` | `bbyu prime`: suite card, budgets, and the tests that already cover the ticket's files. Baseline snapshot |
 | Each edit | post-tool | Tier-0 rules on changed test files and the `weakened` guard. At most 3 lines |
 | Turn end | stop | Run affected tests into the ledger in the background. Results arrive with the next prompt |
-| Verify | harness `verify`, CI | `byu check --new`: exit 1 on new high findings |
-| Review | harness `review` | `byu diff <base>`: the verdict on the change. `byu ab` when the suite itself changed |
+| Verify | harness `verify`, CI | `bbyu check --new`: exit 1 on new high findings |
+| Review | harness `review` | `bbyu diff <base>`: the verdict on the change. `bbyu ab` when the suite itself changed |
 | E2E gate | harness e2e gate | Ingest the journey report. Budget and `layer-reason` |
 | Merge, nightly | harness `finish` | Rebaseline. Nightly: kill matrix, shuffled runs, pollution, claims, budget curve |
 | Retro | | A semantic finding that keeps recurring becomes a tier-0 rule |
 
 Output rules, from what works for agents: one line per finding plus the fix,
 deduplicated, never more than a few lines in band. Report only. Blocking is for
-`byu check` in a gate.
+`bbyu check` in a gate.
 
-## 9. Evals for byu itself
+## 9. Evals for bbyu itself
 
 1. **Injected smells.** hooray-harness is the clean base. A script injects one
    fault at a time (flip a module to sync, add an `Application.put_env`, write
    outside the RAM directory, add a sleep, build data in `setup_all`, loosen an
    assertion, copy a LiveView test into a Playwright spec). Each is a labelled
    positive; the untouched suite is the negative set. Precision and recall per
-   rule. `byu selftest` runs it.
+   rule. `bbyu selftest` runs it.
 2. **Judge calibration.** One to two hundred hand-labelled items from both
    pilots: pairs marked duplicate or distinct, tests marked strong or weak.
    True-positive and true-negative rates, tracked per prompt and model.
-3. **Outcome.** Apply a plan on a branch and run `byu ab`: wall time falls, K
+3. **Outcome.** Apply a plan on a branch and run `bbyu ab`: wall time falls, K
    on held-out mutants holds, R holds.
-4. **Agents.** The same tickets with byu in the loop and without: seconds of
+4. **Agents.** The same tickets with bbyu in the loop and without: seconds of
    test time added per ticket, unique kills added, weakened-test events.
 
 Defences against gaming: mutants the agent never sees, the replay axis, the
@@ -522,14 +522,14 @@ Defences against gaming: mutants the agent never sees, the replay axis, the
 
 | Decision | Alternatives rejected | Why |
 |---|---|---|
-| New repo, own CLI `byu` | A `bmu` subcommand | bmu belongs to someone else's repo; byu can read bmu's output when present |
+| New repo, own CLI `bbyu` | A `bmu` subcommand | bmu belongs to someone else's repo; bbyu can read bmu's output when present |
 | TypeScript, `node:sqlite` | Elixir, Python, Rust | Same stack as bmu, no native build, plugin and MCP patterns already proven there |
 | SQLite with a vector column | ChromaDB | The ledger is relational. Chroma's in-process clients are Python only; its JS client needs a running server. A hook that fires after every edit cannot wait on one |
 | Mutants plus replay as the quality proxy | Coverage, assertion counts | Research backs mutants; replay covers what they miss |
 | Model nominates, experiment convicts | Trust the judge | A wrong finding costs an agent a wrong edit |
 | Static checks are a linter with no model in the path | One LLM reviewer for everything | Repeatable, free to run on every edit, and testable with valid and invalid snippets |
 | Own rule engine on tree-sitter, plus ingest of native linters | Rule packs written for Credo, ESLint and Biome only | One rule id across three stacks; GDScript has no extensible linter; existing Credo and ESLint rules still count |
-| Host agent does inferential work over MCP | byu holds a model key | Works in every harness with no key management |
+| Host agent does inferential work over MCP | bbyu holds a model key | Works in every harness with no key management |
 | Report only in session, gate in CI | Blocking hooks | bmu's rule; blocked agents route around the tool |
 | Ingest Muex and Stryker | Own mutators for every language | Only GDScript lacks one |
 | Never delete tests automatically | Auto-prune subsumed tests | Reduction studies show real failures missed |
@@ -544,13 +544,13 @@ Defences against gaming: mutants the agent never sees, the replay axis, the
   `location {file, line}`, `patch {before, after}` or null, `duration_ms`,
   `error` and `test_files`. There is no killed-by field: `test_files` is the
   set of files handed to `mix test`, and since 0.10.0 `error` holds the first
-  ExUnit failure block as text. byu reads the killing test from that block
+  ExUnit failure block as text. bbyu reads the killing test from that block
   (`N) test <name> (<Module>)` then `<file>:<line>`) and falls back to no
   link. Kill links from Muex are therefore one test per mutant at most, which
   is enough for K but understates redundancy for the kill matrix (`.6`).
 - ~~Is there a prebuilt tree-sitter-gdscript WASM that web-tree-sitter 0.27
   loads?~~ Resolved in `byu-2ef.5`: no. The npm package (6.1.0) ships only
-  native sources and the GitHub release has no assets. byu builds it once from
+  native sources and the GitHub release has no assets. bbyu builds it once from
   the 6.1.0 source with `npx tree-sitter-cli@0.26 build --wasm` (ABI 14) and
   commits `grammars/tree-sitter-gdscript.wasm`; it loads in web-tree-sitter
   0.27 and parses the fixtures without error nodes. Rebuilding needs network
@@ -579,13 +579,13 @@ Epic `byu-2ef`. `bw show byu-2ef` lists the children and what blocks what.
 | Kill matrix, unique kills, budget curve | `byu-2ef.6` |
 | Replay and the R axis | `byu-2ef.7` |
 | Tier-0 rules, findings, baseline, check | `byu-2ef.8` |
-| `byu diff` and the weakened-test guard | `byu-2ef.9` |
+| `bbyu diff` and the weakened-test guard | `byu-2ef.9` |
 | Harness adapters and MCP | `byu-2ef.10` |
 | Runtime probes | `byu-2ef.11` |
 | Claims and semantic nominations | `byu-2ef.12` |
 | Self-evals | `byu-2ef.13` |
 | Pilot report on both repos | `byu-2ef.14` |
-| `byu advise`: hot spots to strategies (section 13) | `byu-2ef.15` |
+| `bbyu advise`: hot spots to strategies (section 13) | `byu-2ef.15` |
 | Native linter ingest: Credo, ESLint, Biome | `byu-2ef.16` |
 
 Two tracks can run side by side after `.1`: the experiment track
@@ -593,10 +593,10 @@ Two tracks can run side by side after `.1`: the experiment track
 
 ## 13. Strategy playbook
 
-The strategies byu recommends, in the order to try them. Each one is an A/B
+The strategies bbyu recommends, in the order to try them. Each one is an A/B
 experiment: arm A is today, arm B applies the strategy, and it ships only on
-`same-quality-faster`. `byu advise` (ticket `byu-2ef.15`) maps ledger hot spots
-to these ids and prints the `byu ab` command for each.
+`same-quality-faster`. `bbyu advise` (ticket `byu-2ef.15`) maps ledger hot spots
+to these ids and prints the `bbyu ab` command for each.
 
 ### 13.1 Three risk classes
 
@@ -653,7 +653,7 @@ Speed decays as agents add tests. These keep it:
 - A new test must kill a mutant in the changed code that no existing test kills.
 - The `weakened` guard on every diff.
 - A size limit per test and a second budget per layer, checked at the gate.
-- `byu prime` shows the agent which tests already cover the files it is about
+- `bbyu prime` shows the agent which tests already cover the files it is about
   to touch, before it writes more.
 - New tests run without blocking until they have passed a set number of runs
   (Riot's staging set).
@@ -671,7 +671,7 @@ Speed decays as agents add tests. These keep it:
 
 ### 13.7 The idiomatic form on each stack
 
-A strategy is applied in the idiom of the stack it lands on. `byu advise` and
+A strategy is applied in the idiom of the stack it lands on. `bbyu advise` and
 every `fix` sentence draw from this table (`src/rules/idioms.ts`).
 
 | Need | ExUnit | GdUnit4 | Playwright |
@@ -685,5 +685,5 @@ every `fix` sentence draw from this table (`src/rules/idioms.ts`).
 | Compute once | `setup_all` returning immutable data into the context | `before()` filling a read-only array or dictionary | A worker-scoped fixture |
 | Parameterise | `parameterize:` on the case, or a `for` over data at compile time | `test_parameters` on the case | A loop that emits `test(...)`, or projects |
 | Start from a state | A factory with the state built in | A saved Resource loaded into the scene | `storageState`, `addInitScript` |
-| Select and reorder | `mix test --stale`, `--failed`, `--slowest` | The static `preload` graph (byu) | `--only-changed`, `--last-failed` |
+| Select and reorder | `mix test --stale`, `--failed`, `--slowest` | The static `preload` graph (bbyu) | `--only-changed`, `--last-failed` |
 | Split across machines | `--partitions` with `MIX_TEST_PARTITION` | The project's shard script | `--shard=i/n` |

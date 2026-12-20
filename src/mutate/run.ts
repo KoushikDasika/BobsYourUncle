@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import type { ByuConfig } from '../core/config.js'
+import type { BbyuConfig } from '../core/config.js'
 import type { TestStatus } from '../core/model.js'
 import { canRunFiles, runSuite, type RunOutcome } from '../runners/run.js'
 import { applyWorkingChanges, createWorktree, removeWorktree } from '../runners/worktree.js'
@@ -24,7 +24,7 @@ export const isKill = (o: KillOutcome) => o === 'killed' || o === 'timeout'
 
 export interface KillRunOptions {
   suite: string
-  config: ByuConfig
+  config: BbyuConfig
   /** The tree to mutate: a git ref, or null for the working tree. */
   ref: string | null
   variant?: string | null

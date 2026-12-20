@@ -1,7 +1,7 @@
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { findConfigFile, loadConfig, type ByuConfig, type SuiteConfig } from '../core/config.js'
+import { findConfigFile, loadConfig, type BbyuConfig, type SuiteConfig } from '../core/config.js'
 import { git } from '../core/git.js'
 import { matchAny, normalizePath } from '../core/glob.js'
 import type { RunStatus, TestStatus } from '../core/model.js'
@@ -77,8 +77,8 @@ export function codeChanges(files: string[], suite: SuiteConfig): string[] {
     const rel = normalizePath(path.relative(suite.cwd, f))
     if (matchAny(suite.tests, rel)) return false
     if (suite.code.length) return !rel.startsWith('../') && matchAny(suite.code, rel)
-    // No `code` globs: anything that is not a test file counts, except byu's own config.
-    return !/^(byu\.config\.ya?ml|\.byu\/)/.test(f)
+    // No `code` globs: anything that is not a test file counts, except bbyu's own config.
+    return !/^(bbyu\.config\.ya?ml|\.bbyu\/)/.test(f)
   })
 }
 
@@ -97,7 +97,7 @@ export interface PreparedArm {
   spec: ArmSpec
   tree: string
   commit: string | null
-  config: ByuConfig
+  config: BbyuConfig
 }
 
 export type RepRunner = (arm: PreparedArm, info: { cold: boolean; rep: number; experimentId: number }) => Promise<RepResult>
@@ -197,7 +197,7 @@ export function interleave(reps: number): { arm: ArmLabel; rep: number }[] {
   return out
 }
 
-function armConfig(root: string, tree: string): ByuConfig {
+function armConfig(root: string, tree: string): BbyuConfig {
   return findConfigFile(tree) ? loadConfig(tree).config : loadConfig(root).config
 }
 
@@ -404,7 +404,7 @@ const s2 = (x: number | null) => (x === null ? 'n/a' : `${x.toFixed(2)} s`)
 export function formatExperiment(r: ExperimentRecord): string {
   const L: string[] = []
   const sp = r.speed
-  L.push(`byu ab #${r.id} ${r.suite}: A ${r.arms.A.spec} vs B ${r.arms.B.spec}`)
+  L.push(`bbyu ab #${r.id} ${r.suite}: A ${r.arms.A.spec} vs B ${r.arms.B.spec}`)
   L.push(`  cold: A ${s2(sp.A.cold)} · B ${s2(sp.B.cold)}`)
   L.push(`  warm (${sp.A.walls.length} and ${sp.B.walls.length} reps, interleaved ABBA): median wall A ${s2(sp.A.medianWall)} · B ${s2(sp.B.medianWall)}`)
   L.push(`  per-test time (median sum): A ${s2(sp.A.medianTestSeconds)} · B ${s2(sp.B.medianTestSeconds)}; cpu: A ${s2(sp.A.medianCpu)} · B ${s2(sp.B.medianCpu)}`)

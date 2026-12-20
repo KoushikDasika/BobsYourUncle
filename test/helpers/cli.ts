@@ -7,7 +7,7 @@ export interface CliResult {
 }
 
 /** Run the CLI in-process with captured output. */
-export async function byu(cwd: string, ...argv: string[]): Promise<CliResult> {
+export async function bbyu(cwd: string, ...argv: string[]): Promise<CliResult> {
   let stdout = ''
   let stderr = ''
   const code = await main(argv, { cwd, io: { out: (s) => (stdout += s), err: (s) => (stderr += s) } })

@@ -24,7 +24,7 @@ const VALUE_TYPES = new Set([
 
 const SWAPS: Record<string, string> = { '<': '<=', '<=': '<', '>': '>=', '>=': '>', '==': '!=', '!=': '==', '+': '-', '-': '+', and: 'or', or: 'and', '&&': '||', '||': '&&' }
 
-/** Files byu never mutates: tests and addons. */
+/** Files bbyu never mutates: tests and addons. */
 export function isMutable(file: string): boolean {
   return !/(^|\/)addons\//.test(file) && !/(^|\/)tests?\//.test(file) && !/_test\.gd$/.test(file)
 }

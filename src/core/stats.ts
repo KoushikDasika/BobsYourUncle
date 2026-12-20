@@ -1,4 +1,4 @@
-/** Small, seeded statistics for byu. Pure; no clock, no Math.random. */
+/** Small, seeded statistics for bbyu. Pure; no clock, no Math.random. */
 
 export function median(xs: readonly number[]): number {
   if (!xs.length) return NaN

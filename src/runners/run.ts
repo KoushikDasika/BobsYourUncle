@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, openSync, closeSync, readFileSync } from 'node:f
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { ByuConfig, SuiteConfig } from '../core/config.js'
+import type { BbyuConfig, SuiteConfig } from '../core/config.js'
 import { gitDirty, gitHead } from '../core/git.js'
 import type { ReportFormat, RunPurpose, RunStatus } from '../core/model.js'
 import { parseReport } from '../ingest/index.js'
@@ -13,7 +13,7 @@ export class RunError extends Error {
   override name = 'RunError'
 }
 
-/** The ExUnit formatter shim, shipped with byu and loaded from outside the project. */
+/** The ExUnit formatter shim, shipped with bbyu and loaded from outside the project. */
 export const EXUNIT_SHIM = fileURLToPath(new URL('../../src/runners/exunit_formatter.exs', import.meta.url))
 
 export interface ResolvedCommand {
@@ -42,7 +42,7 @@ export function canRunFiles(suite: SuiteConfig, variant?: string): boolean {
   return !!(variant && suite.variants[variant]?.run_files) || !!suite.run_files || suite.runner === 'exunit' || suite.runner === 'playwright'
 }
 
-/** Turn a suite (and optional variant) into the command byu runs, optionally for some test files only. */
+/** Turn a suite (and optional variant) into the command bbyu runs, optionally for some test files only. */
 export function resolveCommand(name: string, suite: SuiteConfig, variant: string | undefined, reportDir: string, files?: string[]): ResolvedCommand {
   let v = {}
   if (variant) {
@@ -63,8 +63,8 @@ export function resolveCommand(name: string, suite: SuiteConfig, variant: string
       const run = merged.run ?? 'mix test'
       if (!/(^|\s)mix test(\s|$)/.test(run)) throw new RunError(`suite ${name}: an exunit run command must contain "mix test" (got ${JSON.stringify(run)})`)
       const report = merged.report ? sub(merged.report, reportDir) : path.join(reportDir, 'exunit.xml')
-      const shim = `elixir -r ${shellQuote(EXUNIT_SHIM)} -S mix test --formatter Byu.Formatter --formatter ExUnit.CLIFormatter`
-      return { command: sub(run, reportDir).replace(/(^|\s)mix test(?=\s|$)/, `$1${shim}`), report, format: 'junit', env: { ...env, BYU_JUNIT_OUT: report } }
+      const shim = `elixir -r ${shellQuote(EXUNIT_SHIM)} -S mix test --formatter Bbyu.Formatter --formatter ExUnit.CLIFormatter`
+      return { command: sub(run, reportDir).replace(/(^|\s)mix test(?=\s|$)/, `$1${shim}`), report, format: 'junit', env: { ...env, BBYU_JUNIT_OUT: report } }
     }
     case 'playwright': {
       const run = sub(merged.run ?? 'npx playwright test', reportDir)
@@ -181,14 +181,14 @@ export interface RunOutcome {
 let seq = 0
 
 /** Run one suite once, record the conditions, ingest the report. */
-export async function runSuite(root: string, config: ByuConfig, name: string, store: Store, opts: RunOptions = {}): Promise<RunOutcome> {
+export async function runSuite(root: string, config: BbyuConfig, name: string, store: Store, opts: RunOptions = {}): Promise<RunOutcome> {
   const suite = config.suites[name]
   if (!suite) throw new RunError(`no suite ${name} in config (has: ${Object.keys(config.suites).join(', ') || 'none'})`)
   const tree = opts.tree ?? root
   const cwd = path.resolve(tree, suite.cwd)
   if (!existsSync(cwd)) throw new RunError(`suite ${name}: cwd ${cwd} does not exist`)
   const stamp = `${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}-${++seq}`
-  const reportDir = path.join(root, '.byu', 'reports', name, stamp)
+  const reportDir = path.join(root, '.bbyu', 'reports', name, stamp)
   mkdirSync(reportDir, { recursive: true })
   const cmd = resolveCommand(name, suite, opts.variant, reportDir, opts.files)
   const report = path.resolve(cwd, cmd.report)

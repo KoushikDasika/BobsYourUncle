@@ -4,7 +4,7 @@ import { CONFIG_FILES } from '../core/config.js'
 import { gitToplevel } from '../core/git.js'
 
 /**
- * The project root: the nearest directory at or above `start` holding a byu
+ * The project root: the nearest directory at or above `start` holding a bbyu
  * config, else the git top level, else `start`.
  */
 export function findRoot(start: string): string {

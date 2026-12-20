@@ -8,7 +8,7 @@ process.emitWarning = function (w, ...rest) {
 }
 const [maj, min] = process.versions.node.split('.').map(Number)
 if (maj < 22 || (maj === 22 && min < 5)) {
-  process.stderr.write(`byu needs Node >= 22.5 (built-in node:sqlite); this is ${process.versions.node}\n`)
+  process.stderr.write(`bbyu needs Node >= 22.5 (built-in node:sqlite); this is ${process.versions.node}\n`)
   process.exit(1)
 }
 const { main } = await import('../dist/cli/main.js')

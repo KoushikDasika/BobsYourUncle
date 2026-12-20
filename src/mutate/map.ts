@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import type { ByuConfig, SuiteConfig } from '../core/config.js'
+import type { BbyuConfig, SuiteConfig } from '../core/config.js'
 import { matchAny, normalizePath } from '../core/glob.js'
 import { listFiles } from './generate.js'
 
@@ -72,7 +72,7 @@ export function gdscriptTestMap(cwd: string, suite: SuiteConfig): Map<string, st
 }
 
 /** `mutate.map` first, then the static GDScript map for .gd files, else the whole suite. */
-export function buildTestMap(cwd: string, suite: SuiteConfig, config: ByuConfig): TestMap {
+export function buildTestMap(cwd: string, suite: SuiteConfig, config: BbyuConfig): TestMap {
   const overrides = Object.entries(config.mutate.map)
   let gd: Map<string, string[]> | null = null
   let allTests: string[] | null = null

@@ -1,8 +1,8 @@
 # Third-party notices
 
-Parts of byu are adapted from BobsMyUncle (https://github.com/johnkabler/BobsMyUncle), used under the MIT License below.
+Parts of bbyu are adapted from BobsMyUncle (https://github.com/johnkabler/BobsMyUncle), used under the MIT License below.
 
-- bin/byu.js: the node:sqlite warning filter and Node version gate.
+- bin/bbyu.js: the node:sqlite warning filter and Node version gate.
 
 ```
 MIT License

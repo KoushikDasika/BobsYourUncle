@@ -113,7 +113,7 @@ export const flakesAxis: Axis = {
   },
 }
 
-/** An axis that byu cannot measure yet for this experiment. */
+/** An axis that bbyu cannot measure yet for this experiment. */
 export function unmeasuredAxis(id: AxisId, required: boolean, why: string): Axis {
   return { id, evaluate: () => ({ axis: id, name: AXIS_NAMES[id], required, measured: false, ok: false, summary: why, items: [] }) }
 }

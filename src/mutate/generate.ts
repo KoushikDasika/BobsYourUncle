@@ -78,7 +78,7 @@ export function listMutants(cwd: string, listFile: string): Mutant[] {
   })
 }
 
-/** Languages byu can parse, to drop a mutant that breaks the file. Others are assumed valid. */
+/** Languages bbyu can parse, to drop a mutant that breaks the file. Others are assumed valid. */
 export async function stillParses(file: string, text: string): Promise<boolean> {
   if (file.endsWith('.gd')) return gdscriptParses(text)
   if (file.endsWith('.json')) {
@@ -147,7 +147,7 @@ export async function freezeSet(store: Store, suiteName: string, cwd: string, su
   if (opts.since) files = files.filter((f) => opts.since!.includes(f))
   const listText = suite.mutants && existsSync(path.resolve(cwd, suite.mutants)) ? readFileSync(path.resolve(cwd, suite.mutants), 'utf8') : ''
   const treeHash = createHash('sha1').update(codeHash(cwd, files)).update('\0list\0').update(listText).digest('hex')
-  const engine = 'byu'
+  const engine = 'bbyu'
   const existing = store.db.prepare('SELECT id FROM mutant_sets WHERE suite=? AND tree_hash=? AND seed=? AND engine=? AND cap=?').get(suiteName, treeHash, opts.seed, engine, opts.cap) as { id: number } | undefined
   if (existing) return { id: Number(existing.id), suite: suiteName, treeHash, seed: opts.seed, cap: opts.cap, mutants: loadMutants(store, Number(existing.id)), reused: true }
   const mutants = await generateCandidates(cwd, suite, files, opts.cap, opts.seed)

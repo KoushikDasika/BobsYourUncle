@@ -3,16 +3,16 @@ import { writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { buildLedger, titleGroups, titleTokens, type LedgerReport, type LedgerTest } from '../src/engine/ledger.js'
 import { defaultConfig } from '../src/core/config.js'
-import { byu } from './helpers/cli.js'
+import { bbyu } from './helpers/cli.js'
 import { tempDir } from './helpers/tmp.js'
 
 const fixturePath = (p: string) => new URL(`./fixtures/${p}`, import.meta.url).pathname
 
 async function ledgerOf(report: string, format: string, config = ''): Promise<LedgerReport> {
   const root = tempDir()
-  if (config) writeFileSync(path.join(root, 'byu.config.yaml'), config)
-  expect((await byu(root, 'ingest', fixturePath(report), '--suite', 's', '--format', format)).code).toBe(0)
-  const r = await byu(root, 'ledger', '--suite', 's', '--json')
+  if (config) writeFileSync(path.join(root, 'bbyu.config.yaml'), config)
+  expect((await bbyu(root, 'ingest', fixturePath(report), '--suite', 's', '--format', format)).code).toBe(0)
+  const r = await bbyu(root, 'ledger', '--suite', 's', '--json')
   expect(r.code).toBe(0)
   return JSON.parse(r.stdout)
 }
@@ -71,9 +71,9 @@ describe('ledger on the harness Playwright log', () => {
 describe('ledger text output', () => {
   it('prints concentration, sizes and layers', async () => {
     const root = tempDir()
-    writeFileSync(path.join(root, 'byu.config.yaml'), ODCONFIG.replace('  s:', '  od-unit:'))
-    await byu(root, 'ingest', fixturePath('pilot/overdrive/shard_times.txt'), '--suite', 'od-unit', '--format', 'shard-times')
-    const r = await byu(root, 'ledger', '--top', '3')
+    writeFileSync(path.join(root, 'bbyu.config.yaml'), ODCONFIG.replace('  s:', '  od-unit:'))
+    await bbyu(root, 'ingest', fixturePath('pilot/overdrive/shard_times.txt'), '--suite', 'od-unit', '--format', 'shard-times')
+    const r = await bbyu(root, 'ledger', '--top', '3')
     expect(r.code).toBe(0)
     expect(r.stdout).toContain('od-unit: 895 tests, 1865.2 s')
     expect(r.stdout).toContain('22 tests make 50% of the time, 61 make 80%')
@@ -82,7 +82,7 @@ describe('ledger text output', () => {
   })
 
   it('says when a suite has no runs', async () => {
-    const r = await byu(tempDir(), 'ledger', '--suite', 'x')
+    const r = await bbyu(tempDir(), 'ledger', '--suite', 'x')
     expect(r.code).toBe(2)
     expect(r.stderr).toContain('no runs for suite x')
   })

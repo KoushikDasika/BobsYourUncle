@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { byu } from './helpers/cli.js'
+import { bbyu } from './helpers/cli.js'
 import { toyProject } from './helpers/toy.js'
 import { Store } from '../src/store/db.js'
 import { EXUNIT_SHIM, resolveCommand, runSuite } from '../src/runners/run.js'
@@ -14,10 +14,10 @@ function runs(root: string) {
   return r
 }
 
-describe('byu run on the toy project', () => {
+describe('bbyu run on the toy project', () => {
   it('stores two runs with wall time, load average, cores and commit', async () => {
     const root = toyProject()
-    const r = await byu(root, 'run', 'toy', '--reps', '2')
+    const r = await bbyu(root, 'run', 'toy', '--reps', '2')
     expect(r.stderr).toBe('')
     expect(r.code).toBe(0)
     expect(r.stdout).toMatch(/^run #1 toy rep 1\/2: passed, 5 results, [\d.]+ s wall/m)
@@ -39,7 +39,7 @@ describe('byu run on the toy project', () => {
 
   it('records CPU seconds when /usr/bin/time is present', async () => {
     const root = toyProject()
-    await byu(root, 'run', 'toy')
+    await bbyu(root, 'run', 'toy')
     const [run] = runs(root)
     if (existsSync('/usr/bin/time')) expect(run.cpu_s).toBeGreaterThan(0)
     else expect(run.cpu_s).toBeNull()
@@ -47,7 +47,7 @@ describe('byu run on the toy project', () => {
 
   it('ingests a report written before a non-zero exit and marks the run failed', async () => {
     const root = toyProject()
-    const r = await byu(root, 'run', 'toy', '--variant', 'fails')
+    const r = await bbyu(root, 'run', 'toy', '--variant', 'fails')
     expect(r.code).toBe(1)
     const [run] = runs(root)
     expect(run).toMatchObject({ status: 'failed', exit_code: 1, variant: 'fails' })
@@ -57,7 +57,7 @@ describe('byu run on the toy project', () => {
   it('records failing tests from the report', async () => {
     const root = toyProject()
     writeFileSync(path.join(root, 'src/sum.txt'), '5\n')
-    await byu(root, 'run', 'toy')
+    await bbyu(root, 'run', 'toy')
     const [run] = runs(root)
     expect(run.status).toBe('failed')
     expect(run.dirty).toBe(1)
@@ -67,7 +67,7 @@ describe('byu run on the toy project', () => {
   it('kills a command that outlives its timeout and records it as timed out', async () => {
     const root = toyProject()
     const t0 = Date.now()
-    const r = await byu(root, 'run', 'toy', '--variant', 'hangs', '--timeout', '1')
+    const r = await bbyu(root, 'run', 'toy', '--variant', 'hangs', '--timeout', '1')
     expect(Date.now() - t0).toBeLessThan(10_000)
     expect(r.code).toBe(1)
     const [run] = runs(root)
@@ -77,7 +77,7 @@ describe('byu run on the toy project', () => {
 
   it('records a run whose report is missing as an error', async () => {
     const root = toyProject()
-    const r = await byu(root, 'run', 'toy', '--variant', 'silent')
+    const r = await bbyu(root, 'run', 'toy', '--variant', 'silent')
     expect(r.code).toBe(1)
     expect(r.stdout).toContain('report: no report at')
     expect(runs(root)[0].status).toBe('error')
@@ -85,8 +85,8 @@ describe('byu run on the toy project', () => {
 
   it('runs a variant that is slower by a set amount', async () => {
     const root = toyProject()
-    await byu(root, 'run', 'toy')
-    await byu(root, 'run', 'toy', '--variant', 'slow')
+    await bbyu(root, 'run', 'toy')
+    await bbyu(root, 'run', 'toy', '--variant', 'slow')
     const [fast, slow] = runs(root)
     const sum = (rs: { seconds: number }[]) => rs.reduce((a, x) => a + x.seconds, 0)
     expect(sum(slow.results) - sum(fast.results)).toBeGreaterThan(0.2)
@@ -94,8 +94,8 @@ describe('byu run on the toy project', () => {
 
   it('rejects an unknown suite or variant', async () => {
     const root = toyProject()
-    expect((await byu(root, 'run', 'nope')).stderr).toContain('no suite nope')
-    expect((await byu(root, 'run', 'toy', '--variant', 'nope')).stderr).toContain('has no variant nope')
+    expect((await bbyu(root, 'run', 'nope')).stderr).toContain('no suite nope')
+    expect((await bbyu(root, 'run', 'toy', '--variant', 'nope')).stderr).toContain('has no variant nope')
   })
 
   it('runs inside another tree, such as a worktree', async () => {
@@ -106,7 +106,7 @@ describe('byu run on the toy project', () => {
     const r = await runSuite(root, loadConfig(root).config, 'toy', s, { tree: other })
     s.close()
     expect(r.status).toBe('failed')
-    expect(r.reportDir.startsWith(path.join(root, '.byu', 'reports'))).toBe(true)
+    expect(r.reportDir.startsWith(path.join(root, '.bbyu', 'reports'))).toBe(true)
   })
 })
 
@@ -122,12 +122,12 @@ suites:
 
   it('wraps mix test with the formatter shim and keeps the prefix and flags', () => {
     const r = resolveCommand('ex', cfg.suites.ex, undefined, '/r')
-    expect(r.command).toBe(`mise exec -- elixir -r ${EXUNIT_SHIM} -S mix test --formatter Byu.Formatter --formatter ExUnit.CLIFormatter --exclude slow`)
-    expect(r.env.BYU_JUNIT_OUT).toBe('/r/exunit.xml')
+    expect(r.command).toBe(`mise exec -- elixir -r ${EXUNIT_SHIM} -S mix test --formatter Bbyu.Formatter --formatter ExUnit.CLIFormatter --exclude slow`)
+    expect(r.env.BBYU_JUNIT_OUT).toBe('/r/exunit.xml')
     expect(r.format).toBe('junit')
-    expect(resolveCommand('ex2', cfg.suites.ex2, undefined, '/r').command).toMatch(/^elixir -r .* -S mix test --formatter Byu\.Formatter --formatter ExUnit\.CLIFormatter$/)
+    expect(resolveCommand('ex2', cfg.suites.ex2, undefined, '/r').command).toMatch(/^elixir -r .* -S mix test --formatter Bbyu\.Formatter --formatter ExUnit\.CLIFormatter$/)
     expect(existsSync(EXUNIT_SHIM)).toBe(true)
-    expect(readFileSync(EXUNIT_SHIM, 'utf8')).toContain('defmodule Byu.Formatter')
+    expect(readFileSync(EXUNIT_SHIM, 'utf8')).toContain('defmodule Bbyu.Formatter')
   })
 
   it('adds the Playwright JSON reporter only when the command names none', () => {

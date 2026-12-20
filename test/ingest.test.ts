@@ -6,7 +6,7 @@ import { parsePlaywrightJson, parsePlaywrightList } from '../src/ingest/playwrig
 import { parseShardTimes } from '../src/ingest/shard-times.js'
 import { parseReport, ParseError } from '../src/ingest/index.js'
 import { Store } from '../src/store/db.js'
-import { byu } from './helpers/cli.js'
+import { bbyu } from './helpers/cli.js'
 import { tempDir } from './helpers/tmp.js'
 
 const fixture = (p: string) => readFileSync(new URL(`./fixtures/${p}`, import.meta.url), 'utf8')
@@ -106,14 +106,14 @@ describe('playwright json', () => {
   })
 })
 
-describe('byu ingest', () => {
+describe('bbyu ingest', () => {
   it('stores a second run and no duplicate tests when the same report is ingested twice', async () => {
     const root = tempDir()
     const report = fixturePath('pilot/overdrive/shard_times.txt')
-    const a = await byu(root, 'ingest', report, '--suite', 'od-unit', '--format', 'shard-times')
+    const a = await bbyu(root, 'ingest', report, '--suite', 'od-unit', '--format', 'shard-times')
     expect(a.code).toBe(0)
     expect(a.stdout).toBe('run #1: 895 results into suite od-unit (895 tests known)\n')
-    const b = await byu(root, 'ingest', report, '--suite', 'od-unit', '--format', 'shard-times')
+    const b = await bbyu(root, 'ingest', report, '--suite', 'od-unit', '--format', 'shard-times')
     expect(b.stdout).toBe('run #2: 895 results into suite od-unit (895 tests known)\n')
     const s = new Store(root)
     expect(s.countRuns()).toBe(2)
@@ -126,15 +126,15 @@ describe('byu ingest', () => {
   it('needs --suite and a known --format', async () => {
     const root = tempDir()
     writeFileSync(path.join(root, 'r.txt'), 'a.gd:test_a 1\n')
-    expect((await byu(root, 'ingest', 'r.txt', '--format', 'shard-times')).code).toBe(2)
-    expect((await byu(root, 'ingest', 'r.txt', '--suite', 's', '--format', 'tap')).code).toBe(2)
-    expect((await byu(root, 'ingest', '--suite', 's', '--format', 'junit')).code).toBe(2)
+    expect((await bbyu(root, 'ingest', 'r.txt', '--format', 'shard-times')).code).toBe(2)
+    expect((await bbyu(root, 'ingest', 'r.txt', '--suite', 's', '--format', 'tap')).code).toBe(2)
+    expect((await bbyu(root, 'ingest', '--suite', 's', '--format', 'junit')).code).toBe(2)
   })
 
   it('exits 1 on a malformed report and stores nothing', async () => {
     const root = tempDir()
     writeFileSync(path.join(root, 'r.txt'), 'garbage\n')
-    const r = await byu(root, 'ingest', 'r.txt', '--suite', 's', '--format', 'shard-times')
+    const r = await bbyu(root, 'ingest', 'r.txt', '--suite', 's', '--format', 'shard-times')
     expect(r.code).toBe(1)
     expect(r.stderr).toContain('line 1')
     const s = new Store(root)

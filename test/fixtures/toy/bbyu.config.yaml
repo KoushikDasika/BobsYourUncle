@@ -14,5 +14,5 @@ suites:
       fails: { run: "node run-tests.mjs --out {report_dir}/junit.xml --exit 1" }
       hangs: { run: "node run-tests.mjs --hang" }
       silent: { run: "node run-tests.mjs --no-report" }
-# byu's own tests share a busy host: do not let the load gate stall them.
+# bbyu's own tests share a busy host: do not let the load gate stall them.
 ab: { reps: 3, max_load: 1000 }
