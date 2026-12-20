@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-20T20:17:18Z",
+  "description": "### Why\nThe plan's numbers came from logs read by hand. The tool is ready when it reproduces them on the two real repos, and when its first findings on real code have been checked for false positives. The output is a report and proposed experiments; this ticket changes nothing in either pilot repo.\n\n### Files\n- docs/PILOT.md (new)\n- examples/hooray-harness.byu.config.yaml (new)\n- examples/overdrive.byu.config.yaml (new)\n- docs/PLAN.md\n- Read only, no change: /home/halcyonicstorm/git/hooray-harness (tests in test/, browser specs in e2e/tests/, gate logs in tmp/gates/logs/).\n- Read only, no change: /home/halcyonicstorm/git/hooray-games/games/overdrive/game (tests/, e2e/, tests/shard_times.txt, reports/).\n\n### Action items\n1. Write a byu config for each pilot under examples/, covering the ExUnit and Playwright suites of the harness and the GdUnit4 and journey suites of Overdrive.\n2. Build the ledgers from report files that already exist. If a suite must be run, run one at a time, Godot on Xvfb, harness gates through `mise exec --`, and never while another gate runs on the machine.\n3. Run `byu scan` on both and record the count per rule. Read at least twenty findings per repo by hand and list every false positive with its cause.\n4. Run `byu probe display` on Overdrive and record which suites need a display.\n5. Record `byu ledger --value` for one Overdrive suite of balance cases, with a sampled mutant set.\n6. Write docs/PILOT.md: ledger tables for the four suites; findings per rule; false positives; and the experiments to run next, each as an A/B with its two arms named (for example: Overdrive balance cases with rides computed once against today's; harness contrast tests reduced to distinct colour pairs against today's 240). Propose them; do not implement them.\n7. Update PLAN section 2 where a measured number differs.\n\n### Verification\n- `node bin/byu.js doctor`\n- `pnpm test`\n- `git -C /home/halcyonicstorm/git/hooray-harness status --short`\n- `git -C /home/halcyonicstorm/git/hooray-games status --short`\n\n### Acceptance\n- [ ] docs/PILOT.md reproduces PLAN section 2 for all four suites, or explains each difference.\n- [ ] Every rule's count on each pilot is listed, with false positives named.\n- [ ] At least three proposed A/B experiments name both arms and the suite.\n- [ ] Neither pilot repo has a changed or new tracked file.",
+  "id": "byu-2ef.14",
+  "labels": [],
+  "parent": "byu-2ef",
+  "priority": 2,
+  "status": "open",
+  "title": "Pilot report on hooray-harness and Overdrive",
+  "type": "task",
+  "updated_at": "2026-12-20T20:17:18Z"
+}
