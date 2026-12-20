@@ -11,9 +11,15 @@
   "id": "byu-2ef.1",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Landed ba9d3ee. Decisions: (1) config keys stay snake_case as in PLAN 7.3 YAML; added inference (default off), preset, overrides, ab.max_retries, ab.seed, suite env/timeout. Alt: camelCase mapping like bmu (rejected: errors would name keys the user never wrote). (2) Schema version = PRAGMA user_version = number of migrations; migration 1 is the ledger, 2 the rest. (3) init writes byu.config.yaml (shared) by default, --local writes .byu/config.yaml; detects mix.exs/project.godot+gdUnit4/playwright.config.*. (4) CLI main() is in-process testable and returns the exit code; bin loads dist (run pnpm build). (5) LICENSE MIT; THIRD_PARTY.md carries bmu's notice for the bin warning filter.",
+      "timestamp": "2026-12-20T20:41:20Z"
+    }
+  ],
   "priority": 1,
   "status": "closed",
   "title": "Scaffold: package, config loader, SQLite store, CLI skeleton",
   "type": "task",
-  "updated_at": "2026-12-20T20:41:07Z"
+  "updated_at": "2026-12-20T20:41:20Z"
 }
