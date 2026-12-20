@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Koushik Dasika",
   "blocked_by": [
     "byu-2ef.3",
     "byu-2ef.8"
@@ -13,8 +13,8 @@
   "labels": [],
   "parent": "byu-2ef",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Runtime probes: hermetic run, order dependence, pollution, display",
   "type": "feature",
-  "updated_at": "2026-12-20T21:18:41Z"
+  "updated_at": "2026-12-20T23:16:32Z"
 }
