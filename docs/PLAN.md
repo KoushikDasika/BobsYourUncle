@@ -273,10 +273,10 @@ All of these are `static`.
 | `serial-only` | module not `async: true` | suite needs a fixed order or shard | `workers: 1`, serial mode |
 | `global-state` | `Application.put_env`, `System.put_env`, `:persistent_term`, named ETS, `Process.register`, global Mox mode | unrestored writes to autoloads, static vars, `Engine.time_scale`, `InputMap`, `ProjectSettings`; mutating a `load()`ed Resource (Godot caches and shares it) | shared `storageState`, writes outside the test's context |
 | `sleep` | `Process.sleep`, `:timer.sleep` | `create_timer`, `await_millis`, `OS.delay_*` | `waitForTimeout`, bare `setTimeout` waits |
-| `wall-clock` | `DateTime.utc_now`, `System.os_time` and friends | `Time.get_ticks_*`, `Time.get_unix_*` | `Date.now()` without `page.clock` |
+| `wall-clock` | `DateTime.utc_now`, `System.os_time` and friends (monotonic clocks are fine: they measure, they do not decide) | `Time.get_unix_*`, `Time.get_datetime_*` (ticks are monotonic and fine) | `Date.now()`, `new Date()` without `page.clock`; not inside a template string, where it only makes a unique name |
 | `unseeded-random` | `:rand`, `Enum.random` without a seed | `randi`, `randf`, RNG without a seed | `Math.random` |
 | `fs-outside-tmp` | `File.*` writes outside the test's temp helper | `user://`, `FileAccess`, `DirAccess` writes | writes outside `testInfo.outputDir` |
-| `network`, `subprocess` | HTTP clients without a stub, `System.cmd`, `Port.open` | `HTTPRequest`, `OS.execute` | requests off 127.0.0.1 |
+| `network`, `subprocess` | HTTP calls to a literal remote host, `System.cmd`, `Port.open` | `HTTPRequest`, `OS.execute` | requests to a literal host off 127.0.0.1; a computed URL is not reported, since it is almost always the local server |
 | `shared-setup` | `setup_all` that builds data, shared sandbox mode, seeds | suite-level `before()` that builds state | `beforeAll` that builds state |
 | `no-assert`, `weak-assert` | no assertion; only `assert {:ok, _} =` | no `assert_*`; print-only checks | no `expect`; screenshot only |
 | `generated-count` | parameterised cases per module | loops over stage × gun inside one case | loops that emit tests |
@@ -292,6 +292,21 @@ Also static, from the project index: `layer-import`, a config-driven list of
 modules a layer may not import (a unit test that aliases the Repo, loads a
 scene or imports the browser driver). It works like ESLint's
 `no-restricted-imports`.
+
+Two more rules guard suppressions, in every language's comment syntax:
+`bbyu:allow <rule> <reason>` on the line or the line above silences one
+diagnostic. Without a reason it silences nothing and reports `allow-reason`;
+when it silences nothing, or names no rule, it reports `unused-allow`. Each
+rule also takes an `allow` option, a list of globs where it is off.
+
+`bbyu lint` is the ESLint-shaped front end (as built in byu-2ef.8):
+
+- Presets: `recommended`, the default (levels in `docs/RULES.md`; `layer-reason` is off) and `strict`, where every rule is an error except the low-severity ones, which warn. Then come `rules:` and glob `overrides:`.
+- Inputs: paths, `--changed` (since the merge base with main, plus untracked files) and `--stdin --stdin-filename`.
+- Formats: `text`, `json` (byte-identical across runs), `sarif` 2.1.0 and `github`.
+- Exit codes: 1 on any error-level diagnostic. Lint writes nothing; `.bbyu/` is touched only by `scan` and the commands that scan first (`findings`, `check`, `baseline`).
+- Findings: a finding is one rule in one file. Its value is the number of diagnostics. An ack hides a finding until the value rises above the acked value.
+- Grammars: JavaScript and TypeScript specs parse with the vendored tree-sitter grammars.
 
 ### 6.2 Tier 1: runtime, background
 
@@ -687,3 +702,8 @@ every `fix` sentence draw from this table (`src/rules/idioms.ts`).
 | Start from a state | A factory with the state built in | A saved Resource loaded into the scene | `storageState`, `addInitScript` |
 | Select and reorder | `mix test --stale`, `--failed`, `--slowest` | The static `preload` graph (bbyu) | `--only-changed`, `--last-failed` |
 | Split across machines | `--partitions` with `MIX_TEST_PARTITION` | The project's shard script | `--shard=i/n` |
+| Replayable randomness | `:rand.seed/2` with a fixed seed (ExUnit already seeds per run) | A `RandomNumberGenerator` with a fixed `seed` | Derive values from `testInfo.testId`, or seed a generator |
+| Check the outcome | `assert`, `assert_receive`, a literal pattern match | `assert_that()` and the typed `assert_*` | `await expect(...)` |
+| Undo a global change | Mox in private mode; `on_exit` restoring env | Restore in `after_test()` | A fixture (`test.extend`) that sets up and tears down |
+| Avoid an OS process | Mox behind a behaviour for the command | `mock()` the class that shells out | `webServer` in the config starts the app once |
+| Say why a layer is costly | Integration tests under their own tag and directory | Scene tests under `tests/integration` | A `// Browser: <reason>` line near the top of the spec |

@@ -34,6 +34,13 @@ State lives in `.bbyu/` (git-ignored; `bbyu init` adds it to `.git/info/exclude`
 | `bbyu run <suite> [--variant V] [--reps N] [--timeout S]` | Run a suite, record wall and CPU time, load, cores and commit, ingest its report |
 | `bbyu mutate [--suite S] [--since ref] [--cap N] [--json]` | Freeze a mutant set for the code tree and run it: killed, timed out, survived, invalid |
 | `bbyu ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--json]` | A/B experiment: speed-up with a 95% interval and the quality axes |
+| `bbyu lint [paths] [--changed] [--stdin --stdin-filename F] [--format text\|json\|sarif\|github]` | Static rules on test files, like a linter; writes nothing. `--print-docs` prints `docs/RULES.md` |
+| `bbyu scan` | Lint every test file and record findings in the store |
+| `bbyu findings [--new] [--json]` | Open findings (scans first); `--new`: new or worse since the baseline |
+| `bbyu explain <id>` | A finding's rule, why it matters, its status and its diagnostics |
+| `bbyu ack <id> <reason>` | Hide a finding until it gets worse |
+| `bbyu baseline` | Record every open finding as known |
+| `bbyu check [--new]` | Exit 1 on (new) high or medium findings; the command for a gate |
 
 Exit codes: 0 ok, 1 a check or gate failed, 2 usage error.
 
@@ -79,6 +86,30 @@ GDScript map through `preload`, `load` and `class_name`), cheapest first, using
 the suite's `run_files` command with `{files}` or `{files:<fmt>}`; a file with
 no map runs the whole suite. A kill is a test that passed in the baseline run
 and fails on the mutant; a timeout counts as killed.
+
+### `bbyu lint`
+
+The rules, their levels and an example per stack are in
+[docs/RULES.md](docs/RULES.md). Configure them in `bbyu.config.yaml`:
+
+```yaml
+preset: recommended          # or strict
+rules:
+  layer-reason: warn
+  fs-outside-tmp: [warn, { tmp: [tmp_dir, ram_dir] }]   # names that hold a temp path
+  global-state: [error, { allow: ["test/support/**"] }] # off for matching files
+overrides:
+  - files: ["e2e/**"]
+    rules: { wall-clock: "off" }
+```
+
+Silence one diagnostic with a comment on its line or the line above, in the
+file's own comment syntax: `# bbyu:allow sleep the debounce is real time`. A
+suppression without a reason silences nothing.
+
+A finding is one rule in one file; its value is the number of diagnostics.
+`scan` records findings, `baseline` marks them known, and `check --new` fails
+only on new or worse high and medium ones.
 
 ### `bbyu ledger --json`
 

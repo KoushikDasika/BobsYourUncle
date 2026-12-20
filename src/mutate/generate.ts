@@ -16,7 +16,7 @@ export class MutateError extends Error {
 /** Files under `cwd` that git tracks or would track, relative to `cwd`. Falls back to nothing outside git. */
 export function listFiles(cwd: string): string[] {
   try {
-    const out = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z', '--', '.'], { cwd, encoding: 'utf8', maxBuffer: 1 << 28 })
+    const out = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z', '--', '.'], { cwd, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] })
     return out
       .split('\0')
       .filter(Boolean)

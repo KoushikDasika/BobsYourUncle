@@ -1,0 +1,51 @@
+import type { Lang, Level, RuleImpl, RuleMeta } from './types.js'
+import { ELIXIR_RULES } from './elixir.js'
+import { GDSCRIPT_RULES } from './gdscript.js'
+import { PLAYWRIGHT_RULES } from './playwright.js'
+
+const meta = (id: string, category: RuleMeta['category'], severity: RuleMeta['severity'], level: Level, rationale: string, needsIndex = false): RuleMeta => ({
+  id,
+  kind: 'static',
+  category,
+  severity,
+  level,
+  rationale,
+  ...(needsIndex ? { needsIndex } : {}),
+})
+
+/** Every static rule, in the order docs and output list them. */
+export const RULES: readonly RuleMeta[] = [
+  meta('serial-only', 'isolation', 'medium', 'warn', 'A test that cannot run beside others makes the whole suite wait for it.'),
+  meta('global-state', 'isolation', 'high', 'error', "One test's write to shared state is another test's flake.", true),
+  meta('sleep', 'determinism', 'high', 'error', 'A fixed sleep is too long on a fast machine and too short on a loaded one.'),
+  meta('wall-clock', 'determinism', 'medium', 'warn', 'Reading the real clock makes the result depend on when the test runs.'),
+  meta('unseeded-random', 'determinism', 'medium', 'warn', 'An unseeded random value makes a failure impossible to replay.'),
+  meta('fs-outside-tmp', 'isolation', 'medium', 'warn', 'Files written outside the test framework\'s temp directory outlive the test and collide with others.'),
+  meta('network', 'isolation', 'high', 'error', 'A real network call is slow, flaky and depends on a service the suite does not own.'),
+  meta('subprocess', 'cost', 'medium', 'warn', 'Starting an OS process costs far more than the logic under test.'),
+  meta('shared-setup', 'isolation', 'medium', 'warn', 'State built once for a whole suite and then changed couples every test to the ones before it.'),
+  meta('no-assert', 'oracle', 'high', 'error', 'A test that checks nothing passes whatever the code does.', true),
+  meta('weak-assert', 'oracle', 'low', 'warn', 'An assertion that only checks a shape passes on most wrong answers.'),
+  meta('generated-count', 'cost', 'low', 'warn', 'Literal loops multiply cases; the count says what each extra row costs.'),
+  meta('layer-reason', 'layer', 'low', 'off', 'A test in a costly layer says why it cannot run in a cheaper one.'),
+  meta('layer-import', 'layer', 'medium', 'warn', 'A test that reaches a module its layer may not use is in the wrong layer.', true),
+  meta('allow-reason', 'suppression', 'medium', 'warn', 'A suppression records why the rule does not apply.'),
+  meta('unused-allow', 'suppression', 'low', 'warn', 'A suppression that silences nothing hides the next real diagnostic.'),
+]
+
+export const META = new Map(RULES.map((r) => [r.id, r]))
+
+/** Rules the engine reports itself, about suppressions, with no per-language implementation. */
+export const ENGINE_RULES = new Set(['allow-reason', 'unused-allow'])
+
+export const IMPLS: readonly RuleImpl[] = [...ELIXIR_RULES, ...GDSCRIPT_RULES, ...PLAYWRIGHT_RULES]
+
+export function implsFor(lang: Lang): RuleImpl[] {
+  return IMPLS.filter((i) => i.lang === lang)
+}
+
+/** The level a preset gives a rule before the project's own settings. */
+export function presetLevel(preset: 'recommended' | 'strict', rule: RuleMeta): Level {
+  if (preset === 'recommended') return rule.level
+  return rule.severity === 'low' ? 'warn' : 'error'
+}

@@ -1,0 +1,131 @@
+import type { Lang } from './types.js'
+
+/**
+ * PLAN 13.7: for each need, the construct a maintainer of each stack would
+ * write, and where it is documented. Every `fix` sentence names the construct
+ * listed here for its rule and language, and nothing from another stack.
+ */
+export interface Idiom {
+  /** The exact text a fix names. */
+  construct: string
+  /** The idiomatic form, as PLAN 13.7 states it. */
+  form: string
+  docs: string
+}
+
+export type Need =
+  | 'parallel'
+  | 'data'
+  | 'tmp'
+  | 'wait'
+  | 'time'
+  | 'fake'
+  | 'once'
+  | 'params'
+  | 'seed'
+  | 'check'
+  | 'restore'
+  | 'process'
+  | 'reason'
+
+const HEX = 'https://hexdocs.pm'
+const GD = 'https://godot-gdunit-labs.github.io/gdUnit4/latest'
+const PW = 'https://playwright.dev/docs'
+
+export const IDIOMS: Record<Need, Record<Lang, Idiom>> = {
+  parallel: {
+    elixir: { construct: 'async: true', form: '`use ExUnit.Case, async: true`; `Ecto.Adapters.SQL.Sandbox` checkout in `setup`', docs: `${HEX}/ex_unit/ExUnit.Case.html` },
+    gdscript: { construct: 'before_test()', form: 'Suites independent of order: each case starts from state `before_test()` builds', docs: `${GD}/testing/hooks/` },
+    javascript: { construct: 'fullyParallel', form: '`fullyParallel`, a fresh context per test, state through fixtures (`test.extend`)', docs: `${PW}/test-parallel` },
+  },
+  data: {
+    elixir: { construct: 'ExMachina', form: 'ExMachina `build` and `insert` with sequences, in `setup` or the test', docs: `${HEX}/ex_machina/ExMachina.html` },
+    gdscript: { construct: 'before_test()', form: 'A builder function that returns fresh objects, called from `before_test()`; `auto_free()`', docs: `${GD}/testing/hooks/` },
+    javascript: { construct: 'test.extend', form: 'A test-scoped fixture (`test.extend`)', docs: `${PW}/test-fixtures` },
+  },
+  tmp: {
+    elixir: { construct: '@tag :tmp_dir', form: '`@tag :tmp_dir`, then the `tmp_dir` the context holds', docs: `${HEX}/ex_unit/ExUnit.Case.html#module-tmp_dir` },
+    gdscript: { construct: 'create_temp_dir()', form: '`create_temp_dir()`, `clean_temp_dir()`', docs: `${GD}/advanced_testing/tools/` },
+    javascript: { construct: 'testInfo.outputPath()', form: '`testInfo.outputPath()`', docs: `${PW}/api/class-testinfo` },
+  },
+  wait: {
+    elixir: { construct: 'assert_receive', form: '`assert_receive`, `start_supervised!`', docs: `${HEX}/ex_unit/ExUnit.Assertions.html#assert_receive/3` },
+    gdscript: { construct: 'await_signal_on', form: '`await_signal_on`, `simulate_frames`, the scene runner', docs: `${GD}/advanced_testing/scene_runner/signals/` },
+    javascript: { construct: 'web-first assertion', form: 'Web-first assertions (`await expect(locator)...`), `expect.poll`', docs: `${PW}/test-assertions` },
+  },
+  time: {
+    elixir: { construct: 'pass the time in', form: 'Inject the clock; pass the time in as an argument', docs: `${HEX}/elixir/DateTime.html` },
+    gdscript: { construct: 'simulate_frames', form: 'Fixed ticks through the scene runner (`simulate_frames`)', docs: `${GD}/advanced_testing/sceneRunner/` },
+    javascript: { construct: 'page.clock', form: '`page.clock`', docs: `${PW}/clock` },
+  },
+  fake: {
+    elixir: { construct: 'Mox', form: 'Mox or Hammox behind a behaviour, in private mode', docs: `${HEX}/mox/Mox.html` },
+    gdscript: { construct: 'mock()', form: '`mock()` and `spy()`; an injected store', docs: `${GD}/advanced_testing/mock/` },
+    javascript: { construct: 'page.route', form: '`page.route`', docs: `${PW}/mock` },
+  },
+  once: {
+    elixir: { construct: 'setup_all', form: '`setup_all` returning immutable data into the context', docs: `${HEX}/ex_unit/ExUnit.Callbacks.html#setup_all/1` },
+    gdscript: { construct: 'before()', form: '`before()` filling a read-only array or dictionary', docs: `${GD}/testing/hooks/` },
+    javascript: { construct: 'worker-scoped fixture', form: 'A worker-scoped fixture', docs: `${PW}/test-fixtures#worker-scoped-fixtures` },
+  },
+  params: {
+    elixir: { construct: 'parameterize:', form: '`parameterize:` on the case, or a `for` over data at compile time', docs: `${HEX}/ex_unit/ExUnit.Case.html#module-parameterized-tests` },
+    gdscript: { construct: 'test_parameters', form: '`test_parameters` on the case', docs: `${GD}/advanced_testing/paramerized_tests/` },
+    javascript: { construct: 'projects', form: 'A loop that emits `test(...)`, or projects', docs: `${PW}/test-parameterize` },
+  },
+  seed: {
+    elixir: { construct: ':rand.seed', form: '`:rand.seed/2` with a fixed seed in `setup`, or the value as data', docs: 'https://www.erlang.org/doc/apps/stdlib/rand.html' },
+    gdscript: { construct: 'RandomNumberGenerator', form: 'A `RandomNumberGenerator` with a fixed `seed`, passed in', docs: 'https://docs.godotengine.org/en/stable/classes/class_randomnumbergenerator.html' },
+    javascript: { construct: 'testInfo.testId', form: 'A fixed value, or `testInfo.testId` for a unique name', docs: `${PW}/api/class-testinfo` },
+  },
+  check: {
+    elixir: { construct: 'ExUnit.Assertions', form: '`assert` with `==` or a full pattern (`ExUnit.Assertions`)', docs: `${HEX}/ex_unit/ExUnit.Assertions.html` },
+    gdscript: { construct: 'assert_that()', form: 'A typed assert (`assert_int`, `assert_str`, `assert_that()`) on the value', docs: `${GD}/testing/assert/` },
+    javascript: { construct: 'await expect(', form: 'A web-first assertion on what the user sees (`await expect(locator)`)', docs: `${PW}/test-assertions` },
+  },
+  restore: {
+    elixir: { construct: 'Mox', form: 'Pass the dependency in; Mox or Hammox behind a behaviour, in private mode', docs: `${HEX}/mox/Mox.html` },
+    gdscript: { construct: 'after_test()', form: 'Restore what the case changed in `after_test()`; `duplicate()` a loaded Resource before changing it', docs: `${GD}/testing/hooks/` },
+    javascript: { construct: 'test.extend', form: 'State through fixtures (`test.extend`), a fresh context per test', docs: `${PW}/test-fixtures` },
+  },
+  process: {
+    elixir: { construct: 'Mox', form: 'The command behind a behaviour, faked with Mox', docs: `${HEX}/mox/Mox.html` },
+    gdscript: { construct: 'mock()', form: 'The call behind an object the test replaces with `mock()`', docs: `${GD}/advanced_testing/mock/` },
+    javascript: { construct: 'webServer', form: 'The `webServer` config, or a worker-scoped fixture that starts it once', docs: `${PW}/test-webserver` },
+  },
+  reason: {
+    elixir: { construct: 'Mox', form: 'Fake the boundary with Mox, or move the test to the layer that owns it', docs: `${HEX}/mox/Mox.html` },
+    gdscript: { construct: 'tests/integration', form: 'Scenes and the scene runner belong in `tests/integration`; a unit case builds plain objects', docs: `${GD}/testing/integration-testing/` },
+    javascript: { construct: '// Browser:', form: 'A `// Browser: <reason>` line at the top of the spec says what only a browser can check (the project convention)', docs: `${PW}/best-practices` },
+  },
+}
+
+/** Which need each rule's fix answers, per language. */
+export const RULE_NEED: Record<string, Partial<Record<Lang, Need>>> = {
+  'serial-only': { elixir: 'parallel', gdscript: 'parallel', javascript: 'parallel' },
+  'global-state': { elixir: 'restore', gdscript: 'restore', javascript: 'restore' },
+  sleep: { elixir: 'wait', gdscript: 'wait', javascript: 'wait' },
+  'wall-clock': { elixir: 'time', gdscript: 'time', javascript: 'time' },
+  'unseeded-random': { elixir: 'seed', gdscript: 'seed', javascript: 'seed' },
+  'fs-outside-tmp': { elixir: 'tmp', gdscript: 'tmp', javascript: 'tmp' },
+  network: { elixir: 'fake', gdscript: 'fake', javascript: 'fake' },
+  subprocess: { elixir: 'process', gdscript: 'process', javascript: 'process' },
+  'shared-setup': { elixir: 'data', gdscript: 'data', javascript: 'data' },
+  'no-assert': { elixir: 'check', gdscript: 'check', javascript: 'check' },
+  'weak-assert': { elixir: 'check', gdscript: 'check', javascript: 'check' },
+  'generated-count': { elixir: 'once', gdscript: 'params', javascript: 'once' },
+  'layer-reason': { gdscript: 'reason', javascript: 'reason' },
+  'layer-import': { elixir: 'reason', gdscript: 'reason', javascript: 'fake' },
+}
+
+/** The idiom a rule's fix names for a language. */
+export function idiom(rule: string, lang: Lang): Idiom {
+  const need = RULE_NEED[rule]?.[lang]
+  if (!need) throw new Error(`no idiom for ${rule} in ${lang}`)
+  return IDIOMS[need][lang]
+}
+
+/** Every construct listed for a language, in any need. */
+export function constructs(lang: Lang): Set<string> {
+  return new Set(Object.values(IDIOMS).map((row) => row[lang].construct))
+}

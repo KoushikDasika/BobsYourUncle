@@ -16,6 +16,9 @@ import { MUTATION_FORMATS, parseMuex, parseStryker, storeImported, type Mutation
 import { formatMutate, mutateSuite } from '../mutate/report.js'
 import { MutateError } from '../mutate/generate.js'
 import { buildLedger, formatLedger, loadLedgerTests } from '../engine/ledger.js'
+import { LINT_COMMANDS, LINT_USAGE } from './lint.js'
+import { LintError } from '../engine/lint.js'
+import { FindingError } from '../engine/baseline.js'
 
 export const USAGE = `bbyu: test-suite evaluator (prove a suite got faster at the same quality)
 
@@ -39,7 +42,7 @@ Usage: bbyu <command> [options]
                              build or reuse the frozen mutant set and measure the working tree's kills
   ledger [--suite S] [--top N] [--last N] [--json]
                              measured cost: concentration, slowest, layers, sizes, generated groups
-  help, --help               this text
+${LINT_USAGE}  help, --help               this text
   version, --version         print the version
 
 Global options: --root <dir>
@@ -55,6 +58,7 @@ export interface Ctx {
   args: Args
   root: string
   io: Io
+  stdin: () => Promise<string>
 }
 
 type Command = (ctx: Ctx) => Promise<number> | number
@@ -256,8 +260,14 @@ const COMMANDS: Record<string, Command> = {
   },
 }
 
+async function readStdin(): Promise<string> {
+  const chunks: Buffer[] = []
+  for await (const c of process.stdin) chunks.push(c as Buffer)
+  return Buffer.concat(chunks).toString('utf8')
+}
+
 /** Run the CLI. Returns the exit code; never calls process.exit. */
-export async function main(argv: readonly string[], opts: { cwd?: string; io?: Io } = {}): Promise<number> {
+export async function main(argv: readonly string[], opts: { cwd?: string; io?: Io; stdin?: () => Promise<string> } = {}): Promise<number> {
   const io: Io = opts.io ?? { out: (s) => process.stdout.write(s), err: (s) => process.stderr.write(s) }
   const args = new Args(argv)
   const cmd = args.shift() ?? (argv.includes('--version') ? 'version' : 'help')
@@ -269,7 +279,8 @@ export async function main(argv: readonly string[], opts: { cwd?: string; io?: I
     io.out(USAGE)
     return 0
   }
-  const run = COMMANDS[cmd]
+  const lintCmd = LINT_COMMANDS[cmd]
+  const run: Command | undefined = COMMANDS[cmd] ?? (lintCmd ? (ctx: Ctx) => lintCmd({ ...ctx, version: version() }) : undefined)
   if (!run) {
     io.err(`bbyu: unknown command ${JSON.stringify(cmd)}\n\n${USAGE}`)
     return 2
@@ -277,13 +288,13 @@ export async function main(argv: readonly string[], opts: { cwd?: string; io?: I
   try {
     const rootOpt = args.opt('--root')
     const root = rootOpt ? path.resolve(opts.cwd ?? process.cwd(), rootOpt) : findRoot(opts.cwd ?? process.cwd())
-    return await run({ args, root, io })
+    return await run({ args, root, io, stdin: opts.stdin ?? readStdin })
   } catch (e) {
     if (e instanceof UsageError) {
       io.err(`bbyu ${cmd}: ${e.message}\n\n${USAGE}`)
       return 2
     }
-    if (e instanceof ParseError || e instanceof RunError || e instanceof AbError || e instanceof WorktreeError || e instanceof MutateError) {
+    if (e instanceof ParseError || e instanceof RunError || e instanceof AbError || e instanceof WorktreeError || e instanceof MutateError || e instanceof LintError || e instanceof FindingError) {
       io.err(`bbyu ${cmd}: ${e.message}\n`)
       return 1
     }
