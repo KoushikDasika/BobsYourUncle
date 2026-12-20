@@ -1,0 +1,144 @@
+import { describe, expect, it } from 'vitest'
+import { readFileSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { parseJunit } from '../src/ingest/junit.js'
+import { parsePlaywrightJson, parsePlaywrightList } from '../src/ingest/playwright.js'
+import { parseShardTimes } from '../src/ingest/shard-times.js'
+import { parseReport, ParseError } from '../src/ingest/index.js'
+import { Store } from '../src/store/db.js'
+import { byu } from './helpers/cli.js'
+import { tempDir } from './helpers/tmp.js'
+
+const fixture = (p: string) => readFileSync(new URL(`./fixtures/${p}`, import.meta.url), 'utf8')
+const fixturePath = (p: string) => new URL(`./fixtures/${p}`, import.meta.url).pathname
+const sum = (xs: { seconds: number }[]) => xs.reduce((s, x) => s + x.seconds, 0)
+
+describe('shard-times', () => {
+  it('reads the Overdrive pilot file', () => {
+    const r = parseShardTimes(fixture('pilot/overdrive/shard_times.txt'), 'od')
+    expect(r).toHaveLength(895)
+    expect(sum(r)).toBeCloseTo(1865, -0.3)
+    expect(r[0]).toEqual({ suite: 'od', file: 'tests/integration/attract_test.gd', case: 'test_60_s_cap_and_no_restart_without_a_fresh_input', project: '', status: 'passed', seconds: 2.5, attempt: 1 })
+  })
+
+  it('names the bad line', () => {
+    expect(() => parseShardTimes('a.gd:test_x 1.0\nnot a line\n', 'od')).toThrow(/line 2/)
+  })
+})
+
+describe('junit', () => {
+  it('reads the GdUnit4 pilot sample: 36 suites, 123 cases', () => {
+    const r = parseJunit(fixture('pilot/overdrive/results.sample.xml'), { suite: 'od' })
+    expect(r.suites).toBe(36)
+    expect(r.results).toHaveLength(123)
+    expect(r.results[0]).toMatchObject({ file: 'tests/integration/attract_test.gd', case: 'test_focus_loss_and_hidden_tab_stop_and_prevent_it', seconds: 2.833, status: 'passed' })
+  })
+
+  it('reads failures, errors, skips, file attributes and dotted classnames', () => {
+    const xml = `<?xml version="1.0"?>
+<testsuites>
+  <testsuite name="A" file="test/a_test.exs">
+    <testcase name="ok &amp; fine" classname="A" time="0.010"/>
+    <testcase name="fails" classname="A" time="0.5"><failure message="expected 1">stack</failure></testcase>
+    <testcase name="errs" file="test/b_test.exs" time="0.2"><error><![CDATA[boom <here>]]></error></testcase>
+    <testcase name="skips" time="0"><skipped/></testcase>
+  </testsuite>
+  <testsuite name="py"><testcase name="t" classname="tests.test_mod.TestX" time="1"/></testsuite>
+</testsuites>`
+    const r = parseJunit(xml, { suite: 's' }).results
+    expect(r.map((x) => [x.file, x.case, x.status, x.message])).toEqual([
+      ['test/a_test.exs', 'ok & fine', 'passed', undefined],
+      ['test/a_test.exs', 'fails', 'failed', 'expected 1'],
+      ['test/b_test.exs', 'errs', 'error', 'boom <here>'],
+      ['test/a_test.exs', 'skips', 'skipped', undefined],
+      ['tests/test_mod/TestX', 't', 'passed', undefined],
+    ])
+  })
+})
+
+describe('playwright list', () => {
+  it('reads the harness pilot log: 458 run, 427 s, theme.spec.js is 256 tests and 272 s', () => {
+    const r = parsePlaywrightList(fixture('pilot/harness/e2e.list.log'), 'e2e')
+    const ran = r.filter((x) => x.status !== 'skipped')
+    expect(ran).toHaveLength(458)
+    expect(r.filter((x) => x.status === 'skipped')).toHaveLength(60)
+    expect(Math.abs(sum(ran) - 427)).toBeLessThan(2)
+    const theme = ran.filter((x) => x.file === 'tests/pages/theme.spec.js')
+    expect(theme).toHaveLength(256)
+    expect(Math.abs(sum(theme) - 272)).toBeLessThan(1)
+    expect(r[0]).toEqual({ suite: 'e2e', file: 'tests/board/board.spec.js', case: 'epic filter keeps a long title inside its box', project: 'desktop', status: 'passed', seconds: 0.846, attempt: 1 })
+  })
+
+  it('strips ANSI codes, reads retries, failures and minutes', () => {
+    const log = [
+      '\x1b[32m  ✓ \x1b[39m  1 [chromium] › a.spec.ts:3:1 › group › works (1.8m)',
+      '  ✘   2 [chromium] › a.spec.ts:9:1 › flaky one (200ms)',
+      '  ✓   3 [chromium] › a.spec.ts:9:1 › flaky one (retry #1) (300ms)',
+      '[WebServer]   ✓   9 [x] › fake.spec.ts:1:1 › not a test (1s)',
+      '  -   4 b.spec.ts:2:1 › skipped without project',
+    ].join('\n')
+    expect(parsePlaywrightList(log, 's').map((x) => [x.file, x.case, x.project, x.status, x.seconds, x.attempt])).toEqual([
+      ['a.spec.ts', 'group › works', 'chromium', 'passed', 108, 1],
+      ['a.spec.ts', 'flaky one', 'chromium', 'failed', 0.2, 1],
+      ['a.spec.ts', 'flaky one', 'chromium', 'passed', 0.3, 2],
+      ['b.spec.ts', 'skipped without project', '', 'skipped', 0, 1],
+    ])
+  })
+})
+
+describe('playwright json', () => {
+  it('reads specs, describe titles, projects and retries', () => {
+    const r = parsePlaywrightJson(fixture('reports/playwright.json'), 'e2e')
+    expect(r.map((x) => [x.case, x.project, x.status, x.seconds, x.attempt])).toEqual([
+      ['logs in', 'chromium', 'passed', 1.2, 1],
+      ['logs in', 'firefox', 'failed', 0.9, 1],
+      ['logs in', 'firefox', 'passed', 0.8, 2],
+      ['admin › sees the panel', 'chromium', 'skipped', 0, 1],
+      ['admin › times out', 'chromium', 'failed', 30, 1],
+    ])
+    expect(r[1].message).toBe('Timed out')
+    expect(new Set(r.map((x) => x.file))).toEqual(new Set(['tests/login.spec.ts']))
+  })
+
+  it('rejects something that is not the JSON reporter', () => {
+    expect(() => parseReport('{"stats":{}}', 'playwright-json', 's')).toThrow(ParseError)
+    expect(() => parseReport('nope', 'playwright-json', 's')).toThrow(ParseError)
+  })
+})
+
+describe('byu ingest', () => {
+  it('stores a second run and no duplicate tests when the same report is ingested twice', async () => {
+    const root = tempDir()
+    const report = fixturePath('pilot/overdrive/shard_times.txt')
+    const a = await byu(root, 'ingest', report, '--suite', 'od-unit', '--format', 'shard-times')
+    expect(a.code).toBe(0)
+    expect(a.stdout).toBe('run #1: 895 results into suite od-unit (895 tests known)\n')
+    const b = await byu(root, 'ingest', report, '--suite', 'od-unit', '--format', 'shard-times')
+    expect(b.stdout).toBe('run #2: 895 results into suite od-unit (895 tests known)\n')
+    const s = new Store(root)
+    expect(s.countRuns()).toBe(2)
+    expect(s.countTests()).toBe(895)
+    expect(s.results(2)).toHaveLength(895)
+    expect(s.getRun(2)).toMatchObject({ status: 'ingested', format: 'shard-times', suite: 'od-unit' })
+    s.close()
+  })
+
+  it('needs --suite and a known --format', async () => {
+    const root = tempDir()
+    writeFileSync(path.join(root, 'r.txt'), 'a.gd:test_a 1\n')
+    expect((await byu(root, 'ingest', 'r.txt', '--format', 'shard-times')).code).toBe(2)
+    expect((await byu(root, 'ingest', 'r.txt', '--suite', 's', '--format', 'tap')).code).toBe(2)
+    expect((await byu(root, 'ingest', '--suite', 's', '--format', 'junit')).code).toBe(2)
+  })
+
+  it('exits 1 on a malformed report and stores nothing', async () => {
+    const root = tempDir()
+    writeFileSync(path.join(root, 'r.txt'), 'garbage\n')
+    const r = await byu(root, 'ingest', 'r.txt', '--suite', 's', '--format', 'shard-times')
+    expect(r.code).toBe(1)
+    expect(r.stderr).toContain('line 1')
+    const s = new Store(root)
+    expect(s.countRuns()).toBe(0)
+    s.close()
+  })
+})

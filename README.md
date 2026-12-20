@@ -6,9 +6,72 @@ experiments that show a faster suite kept the same quality, and gives coding
 agents guards against slow, shared or weakened tests. It pairs with
 [BobsMyUncle](https://github.com/johnkabler/BobsMyUncle).
 
-Status: plan only, nothing implemented yet.
-
 - [docs/PLAN.md](docs/PLAN.md): research, design, decisions and phases.
 - [docs/READING.md](docs/READING.md): the reading list behind the design.
 - `test/fixtures/pilot/`: sample report files from the two pilot repos.
 - Tickets: beadwork. Run `bw ready`.
+
+## Install and run
+
+Node 22.5 or later (for `node:sqlite`) and pnpm.
+
+```sh
+pnpm install      # also builds dist/
+node bin/byu.js --help
+```
+
+State lives in `.byu/` (git-ignored; `byu init` adds it to `.git/info/exclude`).
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `byu init [--local] [--force]` | Write `byu.config.yaml` (or `.byu/config.yaml` with `--local`) with detected ExUnit, GdUnit4 and Playwright suites |
+| `byu doctor` | Check Node, config, store and each suite's `cwd` |
+| `byu status` | One line: suites, tests, runs, open findings |
+| `byu ingest <report> --suite S --format F` | Store one run from a report. Formats: `junit`, `playwright-json`, `playwright-list`, `shard-times` |
+| `byu ledger [--suite S] [--top N] [--last N] [--json]` | Measured cost per suite |
+
+Exit codes: 0 ok, 1 a check or gate failed, 2 usage error.
+
+### `byu ledger --json`
+
+With `--suite`, one object; without it, an array with one object per suite.
+Times are seconds. A test's time is the median over the last `--last N` runs
+(default 1) it appears in, attempts summed within a run. Skipped tests count
+only in `skipped`.
+
+```jsonc
+{
+  "suite": "od-unit",
+  "runs": [1],                       // run ids read
+  "tests": 895,                      // tests that ran (not skipped)
+  "skipped": 0,
+  "failed": 0,                       // failed or errored
+  "seconds": 1865.2,                 // total test time
+  "mean": 2.084,
+  "concentration": {
+    "n50": 22,                       // slowest tests that make 50% of the time
+    "n80": 61,
+    "top1": { "tests": 9, "seconds": 502.5, "share": 0.2694 },   // slowest 1% of tests
+    "top5": { "tests": 45, "seconds": 1328.5, "share": 0.7123 }
+  },
+  "slowest": [{ "file": "…", "case": "…", "project": "", "seconds": 81.5, "layer": "unit" }],
+  "slowestFiles": [{ "file": "tests/unit/backup_test.gd", "tests": 27, "seconds": 335.5 }],
+  "layers": [{ "layer": "unit", "tests": 658, "seconds": 1575.9, "mean": 2.395 }],  // from the suite's `layers` globs; "(none)" when unmatched
+  "sizes": {
+    "limits": { "small_ms": 100, "medium_ms": 2000 },
+    "small":  { "tests": 610, "seconds": 9.9, "share": 0.0053 },  // ≤ small_ms
+    "medium": { "tests": 160, "seconds": 93.7, "share": 0.0502 }, // ≤ medium_ms
+    "large":  { "tests": 125, "seconds": 1761.6, "share": 0.9445 }
+  },
+  "groups": {
+    // tests in one file whose titles differ in one or two tokens (a describe segment is one token)
+    "titles": [{ "file": "tests/pages/theme.spec.js", "pattern": "* * passes color contrast", "titles": 240, "tests": 240, "seconds": 184.4 }],
+    // titles repeated across Playwright projects, per file
+    "projects": [{ "file": "tests/layout/pages.spec.js", "projects": ["iphone18promax", "…"], "titles": 15, "tests": 72, "seconds": 26.7 }]
+  },
+  // misfiled-size candidates: declared layer `unit`, measured above medium_ms
+  "misfiled": [{ "file": "…", "case": "…", "project": "", "seconds": 81.5, "layer": "unit" }]
+}
+```

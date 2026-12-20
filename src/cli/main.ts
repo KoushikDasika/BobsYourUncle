@@ -6,6 +6,10 @@ import { initProject } from '../engine/init.js'
 import { doctor } from '../report/doctor.js'
 import { Store } from '../store/db.js'
 import { Args, UsageError } from './args.js'
+import { readFileSync as readText } from 'node:fs'
+import { REPORT_FORMATS, type ReportFormat } from '../core/model.js'
+import { parseReport, ParseError } from '../ingest/index.js'
+import { buildLedger, formatLedger, loadLedgerTests } from '../engine/ledger.js'
 
 export const USAGE = `byu: test-suite evaluator (prove a suite got faster at the same quality)
 
@@ -14,6 +18,10 @@ Usage: byu <command> [options]
   init [--local] [--force]   write a starter config and exclude .byu/ from git
   doctor                     check Node, config, store and each suite's cwd
   status                     one-line summary
+  ingest <report> --suite S --format junit|playwright-json|playwright-list|shard-times [--variant V]
+                             store one run and its results
+  ledger [--suite S] [--top N] [--last N] [--json]
+                             measured cost: concentration, slowest, layers, sizes, generated groups
   help, --help               this text
   version, --version         print the version
 
@@ -42,6 +50,51 @@ function version(): string {
 }
 
 const COMMANDS: Record<string, Command> = {
+  ingest({ args, root, io }) {
+    const suite = args.opt('--suite')
+    const format = args.opt('--format')
+    const variant = args.opt('--variant')
+    const [report, ...extra] = args.positionals()
+    if (!report || extra.length) throw new UsageError('ingest takes exactly one report file')
+    if (!suite) throw new UsageError('ingest needs --suite')
+    if (!format || !REPORT_FORMATS.includes(format as ReportFormat)) throw new UsageError(`--format must be one of: ${REPORT_FORMATS.join(', ')}`)
+    loadConfig(root)
+    const file = path.resolve(root, report)
+    const results = parseReport(readText(file, 'utf8'), format as ReportFormat, suite)
+    const store = new Store(root)
+    try {
+      const now = Date.now()
+      const id = store.recordRun({ suite, variant: variant ?? null, startedAt: now, finishedAt: now, status: 'ingested', source: path.relative(root, file), format: format as ReportFormat }, results)
+      line(io, `run #${id}: ${results.length} results into suite ${suite} (${store.countTests(suite)} tests known)`)
+    } finally {
+      store.close()
+    }
+    return 0
+  },
+
+  ledger({ args, root, io }) {
+    const only = args.opt('--suite')
+    const top = args.int('--top', 10, 1)
+    const last = args.int('--last', 1, 1)
+    const json = args.flag('--json')
+    args.done()
+    const { config } = loadConfig(root)
+    const store = new Store(root)
+    try {
+      const suites = only ? [only] : [...new Set(store.runs().map((r) => r.suite))].sort()
+      const reports = suites.map((suite) => {
+        const { runs, tests } = loadLedgerTests(store, suite, last)
+        if (!runs.length) throw new UsageError(`no runs for suite ${suite}; use byu ingest or byu run first`)
+        return buildLedger(tests, { suite, runs, budgets: config.budgets, layers: config.suites[suite]?.layers ?? {}, top })
+      })
+      if (json) io.out(JSON.stringify(only ? reports[0] : reports, null, 2) + '\n')
+      else io.out(reports.length ? reports.map(formatLedger).join('\n') : 'no runs yet; use byu ingest or byu run\n')
+    } finally {
+      store.close()
+    }
+    return 0
+  },
+
   init({ args, root, io }) {
     const local = args.flag('--local')
     const force = args.flag('--force')
@@ -110,6 +163,10 @@ export async function main(argv: readonly string[], opts: { cwd?: string; io?: I
     if (e instanceof UsageError) {
       io.err(`byu ${cmd}: ${e.message}\n\n${USAGE}`)
       return 2
+    }
+    if (e instanceof ParseError) {
+      io.err(`byu ${cmd}: ${e.message}\n`)
+      return 1
     }
     if (e instanceof ConfigError) {
       io.err(`byu: config error: ${e.message}\n`)
