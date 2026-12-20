@@ -431,18 +431,26 @@ Defences against gaming: mutants the agent never sees, the replay axis, the
   Hooray Godot tests on Xvfb; the probe measures it per suite.
 - How to snapshot Godot global state cheaply between cases.
 
-## 12. Phases
+## 12. Phases and tickets
 
-1. Scaffold, store, config.
-2. Ledger: ingest and report.
-3. Suite runner.
-4. A/B experiment, speed and outcome axes.
-5. Mutants and the K axis.
-6. Replay and the R axis.
-7. Tier-0 rules, findings, baseline, check.
-8. `byu diff` and the weakened-test guard.
-9. Harness adapters and MCP.
-10. Runtime probes.
-11. Claims and semantic nominations.
-12. Self-evals.
-13. Pilot report on both repos.
+Epic `byu-2ef`. `bw show byu-2ef` lists the children and what blocks what.
+
+| Phase | Ticket |
+|---|---|
+| Scaffold, store, config | `byu-2ef.1` |
+| Ledger: ingest and report | `byu-2ef.2` |
+| Suite runner | `byu-2ef.3` |
+| A/B experiment, speed and outcome axes | `byu-2ef.4` |
+| Mutants and the K axis | `byu-2ef.5` |
+| Kill matrix, unique kills, budget curve | `byu-2ef.6` |
+| Replay and the R axis | `byu-2ef.7` |
+| Tier-0 rules, findings, baseline, check | `byu-2ef.8` |
+| `byu diff` and the weakened-test guard | `byu-2ef.9` |
+| Harness adapters and MCP | `byu-2ef.10` |
+| Runtime probes | `byu-2ef.11` |
+| Claims and semantic nominations | `byu-2ef.12` |
+| Self-evals | `byu-2ef.13` |
+| Pilot report on both repos | `byu-2ef.14` |
+
+Two tracks can run side by side after `.1`: the experiment track
+(`.2` → `.3` → `.4` → `.5`) and the guard track (`.8` → `.9`, `.10`).
