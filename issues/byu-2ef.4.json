@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Koushik Dasika",
   "blocked_by": [
     "byu-2ef.3"
   ],
@@ -15,8 +15,8 @@
   "labels": [],
   "parent": "byu-2ef",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "A/B experiment: interleaved arms, bootstrap speed-up, outcome and flake axes, verdict",
   "type": "feature",
-  "updated_at": "2026-12-20T20:33:16Z"
+  "updated_at": "2026-12-20T20:55:10Z"
 }
