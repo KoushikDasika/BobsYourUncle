@@ -7,14 +7,15 @@
     "byu-2ef.11",
     "byu-2ef.4"
   ],
+  "closed_at": "2026-12-20T20:54:02Z",
   "created": "2026-12-20T20:17:18Z",
   "description": "### Why\nThe A/B experiment and the runtime probes need byu to run a suite itself and to record the conditions it ran under. ExUnit writes no machine-readable report without a dependency, so byu supplies one from outside the project.\n\n### Files\n- src/runners/run.ts (new)\n- src/runners/worktree.ts (new)\n- src/runners/exunit_formatter.exs (new)\n- src/cli/main.ts\n- test/run.test.ts (new)\n- test/worktree.test.ts (new)\n- test/elixir/formatter.test.ts (new)\n- test/fixtures/toy/ (new)\n- package.json\n- Read docs/PLAN.md sections 7.3 and 7.4.\n\n### Action items\n1. `byu run \u003csuite\u003e [--variant V] [--reps N]`: resolve the suite or variant command, substitute `{report_dir}`, run it in the suite's `cwd` under a timeout, and record exit code, wall time, CPU seconds (through `/usr/bin/time` when present), 1-minute load average before and after, core count, git commit and dirty flag. Ingest the report. A non-zero exit with a readable report is still ingested.\n2. Runner kinds: `command` (anything that writes a report), `gdunit4`, `playwright` (adds the JSON reporter through `PLAYWRIGHT_JSON_OUTPUT_NAME` when the configured command names no JSON output) and `exunit`.\n3. ExUnit: `exunit_formatter.exs` defines `Byu.Formatter`, an ExUnit formatter that writes JUnit XML with file, test name, status and time per test. The runner loads it with `elixir -r \u003cshim\u003e -S mix test --formatter Byu.Formatter --formatter ExUnit.CLIFormatter`. The project is not changed.\n4. `worktree.ts`: create a clean git worktree at a ref under `.byu/worktrees/`, and remove it. Removal never touches a path outside `.byu/worktrees/`.\n5. `test/fixtures/toy/`: a small git-initialised-at-test-time project whose `command` suite is a script that reads a list of fake tests and writes JUnit XML, so byu's own tests need no Elixir, Godot or browser. It supports a variant that runs slower by a set amount.\n6. The formatter's own test builds a three-test Mix project in a temp directory and runs it. It lives behind `pnpm test:elixir`, a separate script. It is not a skipped test in the default run.\n\n### Verification\n- `pnpm test test/run.test.ts test/worktree.test.ts`\n- `pnpm test:elixir`\n- `pnpm typecheck`\n\n### Acceptance\n- [ ] `byu run toy --reps 2` stores two runs with wall time, load average, cores and commit.\n- [ ] A suite command that exits 1 after writing a report is ingested and the run is marked failed.\n- [ ] A command that outlives its timeout is killed and recorded as timed out.\n- [ ] `pnpm test:elixir` shows the shim producing three test cases with times, with no change to the Mix project's files.\n- [ ] Worktree removal refuses a path outside `.byu/worktrees/`.",
   "id": "byu-2ef.3",
   "labels": [],
   "parent": "byu-2ef",
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Suite runner: byu run, variants, worktrees, ExUnit formatter shim",
   "type": "feature",
-  "updated_at": "2026-12-20T20:48:55Z"
+  "updated_at": "2026-12-20T20:54:02Z"
 }
