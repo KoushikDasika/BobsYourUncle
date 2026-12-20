@@ -13,6 +13,12 @@
   "id": "byu-2ef.3",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Landed. Decisions: (1) report dirs live under the main root's .byu/reports/\u003csuite\u003e/\u003cstamp\u003e even when the tree is a worktree, so reports survive worktree removal. (2) run status: timeout \u003e error (no readable report) \u003e passed/failed by exit code. (3) Playwright: if the command has no --reporter naming json, append --reporter=list,json; always set PLAYWRIGHT_JSON_OUTPUT_NAME. (4) exunit run must contain 'mix test'; it is replaced in place so prefixes like 'mise exec --' survive. (5) CPU via /usr/bin/time -f '%U %S'; null when absent or timed out. (6) toy fixture: run-tests.mjs reads tests/*.tests with check:/flaky: flags for later A/B tests.",
+      "timestamp": "2026-12-20T20:54:02Z"
+    }
+  ],
   "priority": 1,
   "status": "closed",
   "title": "Suite runner: byu run, variants, worktrees, ExUnit formatter shim",
