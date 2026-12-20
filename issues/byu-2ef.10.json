@@ -17,11 +17,15 @@
     {
       "text": "Order: byu-2ef.9 now blocks .10. The post-tool hook runs 'the weakened guard against the baseline' and the MCP server exposes bbyu_diff; both come from .9 (alt: ship .10 with a stub guard and fill it later, which a closed ticket may not hold).",
       "timestamp": "2026-12-20T22:05:56Z"
+    },
+    {
+      "text": "Decisions: (1) Baseline = working-tree snapshot commit via a scratch index (git add -A + write-tree + commit-tree --no-gpg-sign), no ref written; guard diffs snapshot to snapshot because git diff \u003ccommit\u003e lists still-untracked snapshot files as deleted (alt: HEAD + stash create, which misses untracked files). (2) 2 s budget = deadline checked between guard steps; past it a detached 'bbyu hook guard' finishes and prompt-submit delivers (alt: setTimeout/AbortSignal, which never fires during sync work). (3) Notes deduped by key (kind/file/test/before/after; rule/file/message), capped at 3 lines with '(and N more: run bbyu diff)'. (4) OpenCode: docs lack the plugin API (build guide 404); used the @opencode-ai/plugin 1.18 {id, server} hooks (tool.execute.after, chat.message, event, experimental.chat.system.transform), checked in the opencode 1.18.32 binary; bmu's setup(ctx)/ctx.tool.hook V2 shape is absent there, so not copied. Ticket said 'V2 plugin file' — PLAN 8.1 and 11 updated to say why. (5) Codex payload verified against schemas built into codex-cli 0.179.0; apply_patch files parsed from patch headers; Stop prints nothing (JSON-only). (6) Grok Terminal UI documents no context field: Claude envelope printed best effort; rules file + MCP carry guidance; claude-harness copy stands down under GROK_HOOK_EVENT when grok's own hooks exist. (7) Claude local install: settings.local.json exec-form hooks + .mcp.json + enabledMcpjsonServers + .claude/rules/bbyu.md (all documented); tracked files skipped unless --shared. (8) Uninstall uses a manifest (.bbyu/install.json: created/touched per harness); shared sections stay until the last harness using them is uninstalled. (9) Added 'bbyu ab --last' for bbyu_ab_last. (10) MCP: newline JSON-RPC, protocol versions 2025-11-25/2025-06-18/2025-03-26/2024-11-05, echo client's when known. (11) Prime omits top_percent/slow_factor: nothing in the code defines them. Checked on a hooray-harness scratch clone: session-start 0.15 s, post-tool 0.31 s, correct assert-removed note.",
+      "timestamp": "2026-12-20T23:00:34Z"
     }
   ],
   "priority": 1,
   "status": "in_progress",
   "title": "Harness adapters: hook contract, install for Claude, Codex, OpenCode, Grok and HoorayHarness, MCP server",
   "type": "feature",
-  "updated_at": "2026-12-20T22:36:53Z"
+  "updated_at": "2026-12-20T23:00:34Z"
 }
