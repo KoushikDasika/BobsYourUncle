@@ -451,6 +451,85 @@ Epic `byu-2ef`. `bw show byu-2ef` lists the children and what blocks what.
 | Claims and semantic nominations | `byu-2ef.12` |
 | Self-evals | `byu-2ef.13` |
 | Pilot report on both repos | `byu-2ef.14` |
+| `byu advise`: hot spots to strategies (section 13) | `byu-2ef.15` |
 
 Two tracks can run side by side after `.1`: the experiment track
 (`.2` → `.3` → `.4` → `.5`) and the guard track (`.8` → `.9`, `.10`).
+
+## 13. Strategy playbook
+
+The strategies byu recommends, in the order to try them. Each one is an A/B
+experiment: arm A is today, arm B applies the strategy, and it ships only on
+`same-quality-faster`. `byu advise` (ticket `byu-2ef.15`) maps ledger hot spots
+to these ids and prints the `byu ab` command for each.
+
+### 13.1 Three risk classes
+
+| Class | What changes | What could be lost | Proof needed |
+|---|---|---|---|
+| 1. Same tests, cheaper execution | How and where the tests run | Nothing by construction. Hidden order dependence may surface | O, F and P |
+| 2. Same claims, fewer executions | Tests are memoised, merged, moved down a layer or cut from a matrix | A bug only the removed execution caught | K and R as well |
+| 3. Fewer tests per run | The suite is intact; a run picks a subset | A failing test that was not picked | Miss rate against the full run, which stays at merge |
+
+Work down the classes. Class 1 costs no quality and usually unlocks the rest.
+Before any of it, read the ledger: time is concentrated (2% of Overdrive's
+cases take half its time), so the first fixes are a handful of tests.
+
+### 13.2 Class 1: same tests, cheaper execution
+
+| Id | Strategy | Pilot target |
+|---|---|---|
+| `isolate-parallel` | Each test owns its state: a transaction per test, unique factory data, a tmp dir per test, no globals. Then raise workers to the core count and remove serial-only configs | 4 of 5 game Playwright configs run `workers: 1`. The harness is already there |
+| `in-memory` | tmpfs for files. An injected in-memory store in place of `user://`. Postgres for tests on tmpfs or with `fsync`, `synchronous_commit` and `full_page_writes` off. Fakes at the network boundary | `user://` and `FileAccess` in 14 GdUnit files; every shard needs its own XDG directory because of them |
+| `no-wait` | Replace sleeps and wall-clock waits with an awaited signal or a stepped clock. Games advance fixed ticks | pixel-fill: 8 `waitForTimeout`, timeouts of 600 and 900 s |
+| `lean-process` | Start only what the test needs: no scene tree or app boot for pure logic, no Xvfb for suites that pass under `--headless`, one browser with a new context per test, one web export per run | Every GdUnit shard starts an Xvfb today |
+| `shard-by-time` | Balance shards on measured time, longest first. Split a file that outgrows a shard | Overdrive already does this. Planned 267 s a shard, measured 394 s wall: untimed cases or contention |
+| `warm-ci` | Cache compile output, dependencies, Godot's import cache and browsers. Report cold and warm time apart | Not measured yet |
+
+### 13.3 Class 2: same claims, fewer executions
+
+| Id | Strategy | Pilot target |
+|---|---|---|
+| `compute-once` | A deterministic, expensive result is computed once per distinct input and shared read-only. Each case asserts one property against it | 22 Overdrive cases replay whole rides and take half the suite. `backup_test.gd`: 27 cases, 336 s |
+| `snapshot-start` | Start from a seeded state instead of replaying to it: a saved game, a savepoint at the boss gate, a factory-built record | Overdrive journey 2 replays two full stages |
+| `collapse-matrix` | Replace a full cross product with its distinct equivalence classes, or a pairwise cover | Harness theme × page contrast: 240 tests, 43% of e2e time. Layout × 5 screens: 24% |
+| `push-down` | Hold each claim at the cheapest layer that can observe it. The dearer layer keeps only what it alone can see | Overdrive journeys against `attract_test.gd`, `resume_test.gd`, `touch_controls_test.gd`. Scene-loading simulations filed under `tests/unit` |
+| `thin-setup` | Build structs, not rows, where the database is not the subject. No association cascades. The smallest input that shows the behaviour | Count rows inserted per test in the harness (30 files use factories) |
+| `drop-dead-weight` | A test with no unique kill and no replay catch is proposed for merge or deletion. A person approves | Needs the kill matrix |
+
+`compute-once` is not shared state. The value is immutable and keyed by its
+inputs: plain data on the BEAM, `make_read_only()` arrays and dictionaries in
+Godot 4. A `setup_all` that computes a value is fine; one that inserts rows or
+writes ETS is the `shared-setup` finding.
+
+### 13.4 Class 3: fewer tests per run
+
+| Id | Strategy | Notes |
+|---|---|---|
+| `select` | Run the tests a change can affect | `mix test --stale`; Playwright `--only-changed`; for GDScript the static `preload` graph. Full suite at merge and nightly. Track every miss |
+| `result-cache` | Key a hermetic test's result by the hash of the files it loads, and skip on a hit | Only for tests the hermetic probe has cleared. Overdrive's balance cases depend on `scripts/core` and the balance tables |
+| `order` | Last-failed first, then highest kills per second. Stop at the first failure in the inner loop | Scored by time to first failure and APFD on the replay cases |
+| `budget-tier` | A budget in seconds per gate. Small tests in the inner loop, medium at the pull request, large and soak tests nightly. Tests move by measured size | Budget seconds and claims. A cap on count was met by growing one spec to 1,921 lines |
+
+### 13.5 Holding the gain
+
+Speed decays as agents add tests. These keep it:
+
+- A new test must kill a mutant in the changed code that no existing test kills.
+- The `weakened` guard on every diff.
+- A size limit per test and a second budget per layer, checked at the gate.
+- `byu prime` shows the agent which tests already cover the files it is about
+  to touch, before it writes more.
+- New tests run without blocking until they have passed a set number of runs
+  (Riot's staging set).
+- No retries. A retry hides the flake that the F axis should count.
+
+### 13.6 What not to do
+
+- Retries or longer timeouts to get a green run.
+- Deleting tests because coverage overlaps. Use kills and replay.
+- Mocking the database for speed. A real database inside a rolled-back
+  transaction is fast enough and keeps fidelity (about 4,900 Go tests in about
+  23 s in Brandur Leach's write-up).
+- Shared mutable fixtures for speed. Share immutable results instead.
+- A cap on the number of tests or files. Cap seconds.
