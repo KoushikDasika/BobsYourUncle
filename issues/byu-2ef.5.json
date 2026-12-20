@@ -13,9 +13,15 @@
   "id": "byu-2ef.5",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Decisions: (1) kill-run timeout = max(5s, 3x(recorded+overhead)); a timeout counts as killed (alt: count as unknown; rejected, a hang is a detected bug). (2) A mutant run with no report and non-zero exit counts as killed (crash on load). (3) Static GDScript map is transitive through code (preload/load res:// + class_name refs); mutate.map overrides; non-.gd files run the whole suite. (4) A mutant no mapped test reaches survives with 'no test reaches this file' instead of running the whole suite. (5) K axis: B re-runs only A's kills; a lost kill is re-checked on A once; non-repeating kills are reported as unstable and excluded (alt: majority of 3 reruns; too slow). (6) Explicit mutant lists are checked for validity by parsing (.gd tree-sitter, .json JSON.parse); a range mismatch is invalid. (7) Imported Stryker/Muex sets apply to an arm only when the files they reference hash the same in that arm. (8) runs.purpose column (suite|experiment|mutant|baseline); the ledger reads suite runs only. (9) Muex killing test parsed from the ExUnit failure block in 'error'; Stryker killedBy resolved through testFiles. Open questions resolved in PLAN 11: Muex JSON contents; GDScript WASM built from 6.1.0 source (no prebuilt).",
+      "timestamp": "2026-12-20T21:17:09Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Mutants: frozen sets, GDScript mutator, Muex and Stryker ingest, kill axis in byu ab",
   "type": "feature",
-  "updated_at": "2026-12-20T21:02:25Z"
+  "updated_at": "2026-12-20T21:17:09Z"
 }
