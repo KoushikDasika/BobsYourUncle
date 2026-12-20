@@ -8,14 +8,15 @@
     "byu-2ef.3",
     "byu-2ef.9"
   ],
+  "closed_at": "2026-12-20T20:48:13Z",
   "created": "2026-12-20T20:17:18Z",
   "description": "### Why\nA ledger of measured per-test cost is what exposed both pilots' hot spots: 22 Overdrive cases take half that suite's time, and one generated loop is 43% of the harness's browser time. No static rule finds either. Every later feature reads the ledger.\n\n### Files\n- src/ingest/junit.ts (new)\n- src/ingest/playwright.ts (new)\n- src/ingest/shard-times.ts (new)\n- src/engine/ledger.ts (new)\n- src/cli/main.ts\n- test/ingest.test.ts (new)\n- test/ledger.test.ts (new)\n- README.md\n- Read test/fixtures/pilot/README.md and the three fixture files beside it. Read docs/PLAN.md sections 2, 3 and 7.4.\n\n### Action items\n1. Write parsers that all yield `{suite, file, case, project?, status, seconds, attempt}`: JUnit XML (GdUnit4's shape: `package` is the directory, `classname` the suite file stem, `name` the case), Playwright's JSON reporter, Playwright's `list` reporter log (strip ANSI, ignore `[WebServer]` lines, read `✓ n [project] › file:line:col › title (345ms|1.2s|1.8m)`), and `shard_times.txt` (`\u003csuite path\u003e:\u003ccase\u003e \u003cseconds\u003e`).\n2. `byu ingest \u003creport\u003e --suite S --format junit|playwright-json|playwright-list|shard-times` stores one run and its results. A test's identity is suite, file, case and project, and is stable across runs.\n3. `byu ledger [--suite S] [--top N] [--json]` prints: total and mean time; concentration (how many cases make 50% and 80% of the time, and the share held by the slowest 1% and 5%); slowest cases and slowest files; time and mean per declared layer, from the suite's `layers` globs; count and seconds within the small and medium limits; generated-test groups.\n4. Generated-test groups: tests in one file whose titles differ in one or two tokens, and one title repeated across Playwright projects. Report count and seconds per group.\n5. Mark `misfiled-size` candidates: declared `unit`, measured above the medium limit.\n6. Document the `--json` shape in README.md.\n\n### Verification\n- `pnpm test test/ingest.test.ts test/ledger.test.ts`\n- `pnpm typecheck`\n- `node bin/byu.js ingest test/fixtures/pilot/overdrive/shard_times.txt --suite od-unit --format shard-times`\n- `node bin/byu.js ledger --suite od-unit --json`\n\n### Acceptance\n- [ ] `shard_times.txt`: 895 cases, 1,865 s within 1 s, 22 cases reach 50% of the time, 61 reach 80%, 610 cases are at or under 0.1 s.\n- [ ] With layers set by path, `tests/unit` means 2.39 s a case and `tests/integration` 1.22 s.\n- [ ] `e2e.list.log`: 458 tests and 427 s within 2 s; `tests/pages/theme.spec.js` is 256 tests and 272 s; one generated group holds 240 \"passes color contrast\" tests and 184 s within 2 s.\n- [ ] `results.sample.xml`: 36 suites and 123 cases.\n- [ ] Ingesting the same report twice adds a second run and no duplicate tests.",
   "id": "byu-2ef.2",
   "labels": [],
   "parent": "byu-2ef",
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Ledger: ingest JUnit, Playwright and shard-times reports; byu ledger",
   "type": "feature",
-  "updated_at": "2026-12-20T20:41:20Z"
+  "updated_at": "2026-12-20T20:48:13Z"
 }
