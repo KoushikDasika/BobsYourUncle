@@ -3,12 +3,12 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-20T20:17:18Z",
-  "description": "BobsYourUncle (`byu`) v0: a CLI, agent-harness adapters and an MCP server that prove a test suite got faster at the same quality, and that guard new tests in the agent's loop.\n\nDesign, decisions and measurements: docs/PLAN.md. Reading: docs/READING.md. Fixtures from the two pilots: test/fixtures/pilot/.\n\nDone when:\n- `byu ledger` reproduces the pilot numbers in PLAN §2 from the fixtures.\n- `byu ab` returns `same-quality-faster` or `quality-lost` with the K (kills), R (replay), O (outcomes) and F (flakes) axes measured, on a toy project and on one pilot suite.\n- Tier-0 rules fire in band in Claude Code, Codex, OpenCode, Grok Build and HoorayHarness, report only.\n- `byu selftest` reports precision and recall per rule.\n\nHouse rules for every child ticket: TypeScript strict, Node \u003e= 22.5, `node:sqlite`, vitest, pnpm. No test may be skipped, loosened or deleted to get green. No network in tests. Tests write only under a temp directory they own.",
+  "description": "BobsYourUncle (`bbyu`) v0: a CLI, agent-harness adapters and an MCP server that prove a test suite got faster at the same quality, and that guard new tests in the agent's loop.\n\nDesign, decisions and measurements: docs/PLAN.md. Reading: docs/READING.md. Fixtures from the two pilots: test/fixtures/pilot/.\n\nDone when:\n- `bbyu ledger` reproduces the pilot numbers in PLAN §2 from the fixtures.\n- `bbyu ab` returns `same-quality-faster` or `quality-lost` with the K (kills), R (replay), O (outcomes) and F (flakes) axes measured, on a toy project and on one pilot suite.\n- Tier-0 rules fire in band in Claude Code, Codex, OpenCode, Grok Build and HoorayHarness, report only.\n- `bbyu selftest` reports precision and recall per rule.\n\nHouse rules for every child ticket: TypeScript strict, Node \u003e= 22.5, `node:sqlite`, vitest, pnpm. No test may be skipped, loosened or deleted to get green. No network in tests. Tests write only under a temp directory they own.",
   "id": "byu-2ef",
   "labels": [],
   "priority": 1,
   "status": "open",
   "title": "BobsYourUncle v0: prove a suite got faster at the same quality, and guard new tests",
   "type": "epic",
-  "updated_at": "2026-12-20T20:17:18Z"
+  "updated_at": "2026-12-20T21:18:41Z"
 }
