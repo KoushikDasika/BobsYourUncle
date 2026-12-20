@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "byu-2ef.4"
+  ],
   "blocks": [],
   "created": "2026-12-20T20:17:18Z",
   "description": "### Why\nMutants miss some real failures: studies of reduced suites found more missed failed builds than mutant metrics predicted. Past bug fixes are the check on that. A suite that still fails when a real fix is reverted has kept that protection.\n\n### Files\n- src/engine/replay.ts (new)\n- src/engine/ab.ts\n- src/cli/main.ts\n- test/replay.test.ts (new)\n- test/fixtures/toy/\n- README.md\n- Read docs/PLAN.md sections 4.1 to 4.4.\n\n### Action items\n1. `byu replay add \u003cfix-commit\u003e [--paths …]` records a case: the non-test part of that commit's diff, stored as a reverse patch, with the commit id and subject.\n2. `byu replay suggest` lists candidate commits for a person to confirm: commits that touch both test and non-test files and whose subject matches fix, bug or regress. It adds nothing by itself.\n3. `byu replay run --suite S`: for each case, apply the reverse patch in a scratch worktree of the current tree and run the mapped tests. The case is `caught` if the suite fails, `missed` if it passes, `stale` if the patch no longer applies. Stale cases are reported, never dropped silently.\n4. R axis in `byu ab`: arm B must catch every case arm A catches.\n5. Report time to first failure and APFD over the replay cases for each arm.\n\n### Verification\n- `pnpm test test/replay.test.ts test/ab.test.ts`\n- `pnpm typecheck`\n\n### Acceptance\n- [ ] On a toy repo with two recorded fixes, `byu replay run` reports both caught.\n- [ ] An arm B without the test that catches one case returns `quality-lost` and names the case.\n- [ ] A case whose patch no longer applies is listed as stale with its commit.\n- [ ] `byu replay suggest` changes nothing in the store.\n- [ ] APFD on a fixture with a known order equals the hand-computed value.",
