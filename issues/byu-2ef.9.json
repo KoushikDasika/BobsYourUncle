@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-20T20:17:18Z",
+  "description": "### Why\nAgents under pressure to reach green remove assertions, skip tests and raise timeouts. Published studies and Kent Beck's own reports describe it. The guard reads the diff, because the weakening is invisible in the final file. The same command gives a reviewer the verdict on what a change did to the suite.\n\n### Files\n- src/engine/diff.ts (new)\n- src/rules/weakened.ts (new)\n- src/cli/main.ts\n- test/diff.test.ts (new)\n- test/fixtures/diffs/ (new)\n- README.md\n- Read docs/PLAN.md sections 5 and 6.1 (the `weakened` row).\n\n### Action items\n1. Parse `git diff \u003cref\u003e` for test files in ExUnit, GdUnit4 and Playwright.\n2. Detect, per language: an assertion removed with no replacement in the same test; a matcher loosened (exact match to pattern or truthiness, an `is_between` range widened, `toEqual` to `toBeTruthy` or `toBeDefined`, `is_equal` to `is_not_null`); a skip, only or exclude tag added; a timeout or retry count raised; a test deleted while every non-test file it maps to remains; an expected literal changed in the same diff as the non-test code it maps to (medium severity, for review).\n3. `byu diff [ref]` (default: merge-base with the default branch) prints the verdict on the change: seconds added per suite, from the ledger, for new and changed tests that have run; new tier-0 findings; weakened events; and, when a mutant set exists, whether each new test kills a mutant in the changed code that no existing test kills.\n4. `--json` output. Each event has a `fix` sentence.\n\n### Verification\n- `pnpm test test/diff.test.ts`\n- `pnpm typecheck`\n\n### Acceptance\n- [ ] Each weakening pattern has a diff fixture per language that fires, and a refactor fixture (assertion moved, renamed or replaced by a stricter one) that stays silent.\n- [ ] A test deleted together with the code it maps to is not reported.\n- [ ] `byu diff` on a fixture repo lists seconds added for a new test that has a ledger entry.\n- [ ] The JSON output validates against the shape documented in README.md.",
+  "id": "byu-2ef.9",
+  "labels": [],
+  "parent": "byu-2ef",
+  "priority": 2,
+  "status": "open",
+  "title": "byu diff: verdict on a change and the weakened-test guard",
+  "type": "feature",
+  "updated_at": "2026-12-20T20:17:18Z"
+}
