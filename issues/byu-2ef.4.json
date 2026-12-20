@@ -15,6 +15,12 @@
   "id": "byu-2ef.4",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Landed. Decisions: (1) --speed-only exits 3 when B is faster, 1 otherwise, so exit 0 stays reserved for same-quality-faster (alt: exit 0 when faster; rejected, a gate could misread it as quality). (2) quality-lost outranks inconclusive: a measured loss is reported even when K is missing. (3) O ignores tests flaky in either arm (F owns them); any change of a stable shared test's status, either direction, breaks O. Added/removed tests are listed, not failures (K catches removals). (4) F rule is |F_B| \u003c= |F_A|, listing tests flaky only in B. (5) Repetitions that time out or yield no report make the verdict inconclusive. (6) Arm config is read from the arm's tree when it holds a config file, else the root's. (7) Code-diff check: with suite code globs, only those count; without, every non-test file counts except byu config. (8) 'identical arms include 1' is asserted with an injected seeded runner, because a real 95% CI excludes the truth ~5% of the time; the real-toy test asserts never-faster. (9) added @vitest/coverage-v8 (dev) so bmu can measure coverage.",
+      "timestamp": "2026-12-20T21:00:55Z"
+    }
+  ],
   "priority": 1,
   "status": "closed",
   "title": "A/B experiment: interleaved arms, bootstrap speed-up, outcome and flake axes, verdict",
