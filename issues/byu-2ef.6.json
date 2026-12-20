@@ -11,9 +11,15 @@
   "id": "byu-2ef.6",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Decisions: (1) Matrix kills live under context matrix:\u003ctree\u003e@\u003cvariant\u003e, apart from early-stop tree: kills (those only record the first killer). (2) Kills with no test to credit (timeout, suite failed with no report) count in the raw score but stay out of subsumption, unique kills and the curve. (3) Subsuming score = subsuming classes / (classes + survivors); each survivor counts once, since no kill set links survivors. Alternative: count survivors as one class, rejected because it hides weak coverage. (4) Greedy tie rule: more new kills, then fewer seconds, then label. The budget curve is the longest greedy prefix that fits the budget, not a fractional fill. (5) Dead weight = tests with zero marginal kills once the cover is done (the ticket's 'add no kill'). PLAN 5 said 'no unique kill'; I aligned PLAN with the ticket, because a no-unique test can still be needed in the cover. (6) Invalid mutants are dropped before --sample draws, so N means N runnable mutants. (7) Per-test seconds = median over the latest 3 suite and baseline runs. Dead weight is not stored in the findings table (kind is static-only today). It is printed as an advisory dead-weight line in mutate --matrix and ledger --value.",
+      "timestamp": "2026-12-20T23:11:30Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Kill matrix: unique kills per second, subsuming mutants, budget curve",
   "type": "feature",
-  "updated_at": "2026-12-20T23:00:56Z"
+  "updated_at": "2026-12-20T23:11:30Z"
 }
