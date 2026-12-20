@@ -214,7 +214,7 @@ recheck any figure before quoting it.
 
 ## Linters to copy and to ingest
 
-- ESLint, custom rules and RuleTester. https://eslint.org/docs/latest/extend/custom-rules
+- ESLint, custom rules and RuleTester. https://eslint.org/docs/latest/extend/custom-rules (from memory; not fetched on the day)
 - eslint-plugin-playwright (`no-wait-for-timeout`, `expect-expect`, `no-skipped-test`). https://github.com/playwright-community/eslint-plugin-playwright
 - Biome linter plugins (GritQL). https://biomejs.dev/linter/plugins/ ; examples https://biomejs.dev/recipes/gritql-plugins
 - gdtoolkit (`gdlint`, fixed rule set). https://github.com/Scony/godot-gdscript-toolkit
