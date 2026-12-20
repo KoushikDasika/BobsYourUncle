@@ -8,6 +8,7 @@
     "byu-2ef.11",
     "byu-2ef.13",
     "byu-2ef.14",
+    "byu-2ef.15",
     "byu-2ef.9"
   ],
   "created": "2026-12-20T20:17:18Z",
@@ -19,5 +20,5 @@
   "status": "open",
   "title": "Tier-0 rules for ExUnit, GdUnit4 and Playwright; findings, baseline, ack, byu check",
   "type": "feature",
-  "updated_at": "2026-12-20T20:17:18Z"
+  "updated_at": "2026-12-20T20:22:18Z"
 }
