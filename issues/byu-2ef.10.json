@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Koushik Dasika",
   "blocked_by": [
     "byu-2ef.8",
     "byu-2ef.9"
@@ -20,8 +20,8 @@
     }
   ],
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Harness adapters: hook contract, install for Claude, Codex, OpenCode, Grok and HoorayHarness, MCP server",
   "type": "feature",
-  "updated_at": "2026-12-20T22:05:56Z"
+  "updated_at": "2026-12-20T22:36:53Z"
 }
