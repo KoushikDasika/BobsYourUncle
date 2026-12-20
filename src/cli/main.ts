@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import type { Readable, Writable } from 'node:stream'
 import path from 'node:path'
 import { ConfigError, loadConfig } from '../core/config.js'
 import { findRoot } from '../engine/project.js'
@@ -10,7 +11,7 @@ import { readFileSync as readText } from 'node:fs'
 import { REPORT_FORMATS, type ReportFormat } from '../core/model.js'
 import { parseReport, ParseError } from '../ingest/index.js'
 import { runSuite, RunError } from '../runners/run.js'
-import { AbError, defaultBaseRef, formatExperiment, parseArm, runExperiment } from '../engine/ab.js'
+import { AbError, defaultBaseRef, formatExperiment, lastExperiment, parseArm, runExperiment } from '../engine/ab.js'
 import { WorktreeError } from '../runners/worktree.js'
 import { MUTATION_FORMATS, parseMuex, parseStryker, storeImported, type MutationFormat } from '../ingest/mutation.js'
 import { formatMutate, mutateSuite } from '../mutate/report.js'
@@ -20,6 +21,11 @@ import { LINT_COMMANDS, LINT_USAGE } from './lint.js'
 import { LintError } from '../engine/lint.js'
 import { FindingError } from '../engine/baseline.js'
 import { diffReport, DiffError, formatDiff } from '../engine/diff.js'
+import { existsSync } from 'node:fs'
+import { HARNESSES, runHook, type Harness } from './hook.js'
+import { install, uninstall } from './install.js'
+import { prime } from './prime.js'
+import { serve } from '../mcp/server.js'
 
 export const USAGE = `bbyu: test-suite evaluator (prove a suite got faster at the same quality)
 
@@ -39,12 +45,24 @@ Usage: bbyu <command> [options]
                              A/B experiment: speed-up with a 95% CI and the quality axes.
                              A defaults to the merge-base with the default branch, B to the
                              working tree. Exit 0 only for same-quality-faster.
+  ab --last [--suite S] [--json]
+                             print the last finished experiment
   mutate [--suite S] [--since ref] [--cap N] [--json]
                              build or reuse the frozen mutant set and measure the working tree's kills
   ledger [--suite S] [--top N] [--last N] [--json]
                              measured cost: concentration, slowest, layers, sizes, generated groups
   diff [ref] [--json]        verdict on a change against ref (default: the merge base): seconds added,
                              new findings, weakened tests, and what new tests kill
+  prime [--files a b ...]    start-of-task brief: suite cost, budgets, rules, top findings,
+                             and the tests that already reach the named files
+  hook <session-start|post-tool|prompt-submit|turn-end> --harness claude|codex|opencode|grok|hooray
+                             read the harness's hook JSON on stdin, print its envelope; never blocks
+  install <harness> [--shared] [--write]
+                             wire bbyu into a harness (local by default: files go into .git/info/exclude);
+                             --write lets the hooray install add \`bbyu check --new\` to hooray.json
+  uninstall <harness>        take out what install wrote
+  mcp                        MCP server over stdio (bbyu_prime, bbyu_status, bbyu_findings, bbyu_explain,
+                             bbyu_ack, bbyu_ledger, bbyu_diff, bbyu_ab_last)
 ${LINT_USAGE}  help, --help               this text
   version, --version         print the version
 
@@ -62,6 +80,8 @@ export interface Ctx {
   root: string
   io: Io
   stdin: () => Promise<string>
+  /** The raw streams `bbyu mcp` serves on; process stdin and stdout by default. */
+  streams?: { stdin: Readable; stdout: Writable }
 }
 
 type Command = (ctx: Ctx) => Promise<number> | number
@@ -145,7 +165,19 @@ const COMMANDS: Record<string, Command> = {
     const allowCodeDiff = args.flag('--allow-code-diff')
     const keepWorktrees = args.flag('--keep')
     const json = args.flag('--json')
+    const last = args.flag('--last')
     args.done()
+    if (last) {
+      const store = new Store(root)
+      try {
+        const record = lastExperiment(store, suite)
+        if (!record) line(io, `no finished experiment${suite ? ` for suite ${suite}` : ''} yet; run bbyu ab`)
+        else io.out(json ? JSON.stringify(record, null, 2) + '\n' : formatExperiment(record))
+        return 0
+      } finally {
+        store.close()
+      }
+    }
     if (!suite) throw new UsageError('ab needs --suite')
     const whole = (name: string, v: string | undefined, min: number) => {
       if (v === undefined) return undefined
@@ -205,6 +237,59 @@ const COMMANDS: Record<string, Command> = {
     const { config } = loadConfig(root)
     const r = await diffReport(root, config, ref)
     io.out(json ? JSON.stringify(r, null, 2) + '\n' : formatDiff(r))
+    return 0
+  },
+
+  prime({ args, root, io }) {
+    const withFiles = args.flag('--files')
+    const files = args.positionals()
+    if (files.length && !withFiles) throw new UsageError('name the files after --files')
+    const { config } = loadConfig(root)
+    io.out(prime(root, config, { files }))
+    return 0
+  },
+
+  async hook({ args, root, io, stdin }) {
+    // Report only: whatever goes wrong, the hook prints nothing and exits 0.
+    try {
+      const event = args.shift() ?? ''
+      const harness = (args.opt('--harness') ?? 'claude') as Harness
+      if (!HARNESSES.includes(harness)) return 0
+      // Grok also runs Claude-format hooks; when grok has its own bbyu hooks, the Claude copy stands down.
+      if (harness === 'claude' && process.env.GROK_HOOK_EVENT && existsSync(path.join(root, '.grok', 'hooks', 'bbyu.json'))) return 0
+      const raw = event === 'guard' ? '' : await stdin().catch(() => '')
+      io.out(await runHook(root, event, harness, raw))
+    } catch {
+      /* never block the agent */
+    }
+    return 0
+  },
+
+  install({ args, root, io }) {
+    const shared = args.flag('--shared')
+    const write = args.flag('--write')
+    const [harness, ...extra] = args.positionals()
+    if (!harness || extra.length || !HARNESSES.includes(harness as Harness)) throw new UsageError(`install takes one harness: ${HARNESSES.join(', ')}`)
+    for (const l of install(root, harness as Harness, { shared, write }).lines) line(io, l)
+    return 0
+  },
+
+  uninstall({ args, root, io }) {
+    const [harness, ...extra] = args.positionals()
+    if (!harness || extra.length || !HARNESSES.includes(harness as Harness)) throw new UsageError(`uninstall takes one harness: ${HARNESSES.join(', ')}`)
+    for (const l of uninstall(root, harness as Harness).lines) line(io, l)
+    return 0
+  },
+
+  async mcp({ args, root, streams }) {
+    args.done()
+    const run = async (argv: string[]) => {
+      let out = ''
+      let err = ''
+      const code = await main(argv, { cwd: root, io: { out: (s) => (out += s), err: (s) => (err += s) }, stdin: async () => '' })
+      return { code, out, err }
+    }
+    await serve(streams?.stdin ?? process.stdin, streams?.stdout ?? process.stdout, run, version())
     return 0
   },
 
@@ -283,7 +368,7 @@ async function readStdin(): Promise<string> {
 const REPORTED = [ParseError, RunError, AbError, WorktreeError, MutateError, LintError, FindingError, DiffError]
 
 /** Run the CLI. Returns the exit code; never calls process.exit. */
-export async function main(argv: readonly string[], opts: { cwd?: string; io?: Io; stdin?: () => Promise<string> } = {}): Promise<number> {
+export async function main(argv: readonly string[], opts: { cwd?: string; io?: Io; stdin?: () => Promise<string>; streams?: Ctx['streams'] } = {}): Promise<number> {
   const io: Io = opts.io ?? { out: (s) => process.stdout.write(s), err: (s) => process.stderr.write(s) }
   const args = new Args(argv)
   const cmd = args.shift() ?? (argv.includes('--version') ? 'version' : 'help')
@@ -304,7 +389,7 @@ export async function main(argv: readonly string[], opts: { cwd?: string; io?: I
   try {
     const rootOpt = args.opt('--root')
     const root = rootOpt ? path.resolve(opts.cwd ?? process.cwd(), rootOpt) : findRoot(opts.cwd ?? process.cwd())
-    return await run({ args, root, io, stdin: opts.stdin ?? readStdin })
+    return await run({ args, root, io, stdin: opts.stdin ?? readStdin, ...(opts.streams ? { streams: opts.streams } : {}) })
   } catch (e) {
     if (e instanceof UsageError) {
       io.err(`bbyu ${cmd}: ${e.message}\n\n${USAGE}`)

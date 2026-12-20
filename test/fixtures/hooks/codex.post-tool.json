@@ -1,0 +1,13 @@
+{
+  "session_id": "019a2b3c-4d5e-7f60-8a9b-0c1d2e3f4a5b",
+  "transcript_path": "/home/user/.codex/sessions/2026/12/20/rollout.jsonl",
+  "cwd": "{{root}}",
+  "hook_event_name": "PostToolUse",
+  "model": "example-model",
+  "turn_id": "turn_3",
+  "permission_mode": "default",
+  "tool_name": "apply_patch",
+  "tool_use_id": "call_9xQ",
+  "tool_input": { "command": "*** Begin Patch\n*** Update File: {{file}}\n@@\n     cart = Cart.new() |> Cart.add(:tea, 3) |> Cart.add(:cake, 4)\n     assert Cart.total(cart) == 7\n-    assert Cart.count(cart) == 2\n   end\n*** End Patch\n" },
+  "tool_response": "Success. Updated the following files:\nM {{file}}\n"
+}

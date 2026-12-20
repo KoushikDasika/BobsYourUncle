@@ -42,6 +42,12 @@ State lives in `.bbyu/` (git-ignored; `bbyu init` adds it to `.git/info/exclude`
 | `bbyu ack <id> <reason>` | Hide a finding until it gets worse |
 | `bbyu baseline` | Record every open finding as known |
 | `bbyu check [--new]` | Exit 1 on (new) high or medium findings; the command for a gate |
+| `bbyu ab --last [--suite S] [--json]` | The last finished A/B experiment |
+| `bbyu prime [--files a b …]` | Start-of-task brief: each suite's measured cost, budgets, active rules, top findings, and the tests that already reach the named files |
+| `bbyu hook <event> --harness H` | The hook contract: reads the harness's JSON on stdin, prints its envelope, never blocks, always exits 0 |
+| `bbyu install <harness> [--shared] [--write]` | Wire bbyu into Claude Code, Codex, OpenCode, Grok Build or HoorayHarness. Local by default |
+| `bbyu uninstall <harness>` | Take out exactly what install wrote |
+| `bbyu mcp` | MCP server over stdio: `bbyu_prime`, `bbyu_status`, `bbyu_findings`, `bbyu_explain`, `bbyu_ack`, `bbyu_ledger`, `bbyu_diff`, `bbyu_ab_last` |
 
 Exit codes: 0 ok, 1 a check or gate failed, 2 usage error.
 
@@ -231,6 +237,37 @@ blocking is `bbyu check`'s job.
   }
 }
 ```
+
+### Harnesses: hooks, install and MCP
+
+bbyu runs where the agents run. `bbyu install <harness>` writes a thin adapter.
+Every adapter calls the same contract,
+`bbyu hook <session-start|post-tool|prompt-submit|turn-end> --harness <name>`:
+
+| Event | What bbyu does |
+|---|---|
+| session-start | Snapshots the working tree as the baseline and gives the agent the `bbyu prime` brief |
+| post-tool | When the edit touched a test or test-support file: new tier-0 findings and weakened tests against the baseline, at most three lines, each with its fix, never repeated. Past 2 s the guard finishes in the background and its notes come with the next prompt |
+| prompt-submit | Delivers what the background guard found |
+| turn-end | Snapshots the working tree; says nothing |
+
+The hook is report-only and always exits 0. Blocking belongs to `bbyu check --new` in a gate.
+
+| Harness | `bbyu install …` writes |
+|---|---|
+| `claude` | `.claude/settings.local.json` hooks (exec form), a `.mcp.json` entry, `.claude/rules/bbyu.md`. Or install the plugin: `claude plugin marketplace add <bbyu dir>`, then `/plugin install bbyu@bobsyouruncle` |
+| `codex` | `.codex/hooks.json`, the MCP server in `.codex/config.toml`, an `AGENTS.md` section. Trust the hooks once with `/hooks` |
+| `opencode` | A plugin under `.opencode/plugins/bbyu/` |
+| `grok` | `.grok/hooks/bbyu.json`, `.grok/rules/bbyu.md`, the MCP server in `.grok/config.toml`. Trust the folder with `/hooks-trust` |
+| `hooray` | Nothing by default. It prints how to enable the Claude plugin in HoorayHarness and the `bbyu check --new` line for `hooray.json` `verify.commands`; `--write` adds that line |
+
+A local install (the default) adds its files to `.git/info/exclude` and never
+edits a file git tracks. `--shared` writes the team files instead: for
+example `.claude/settings.json` and a `CLAUDE.md` section. Installing twice
+leaves the same files. `bbyu uninstall <harness>` takes out only what install
+wrote, and a section two harnesses share stays until the last of them is
+uninstalled. The payloads and envelopes, and the date each was checked against
+the harness's documentation, are in `docs/HARNESSES.md`.
 
 ### `bbyu ledger --json`
 

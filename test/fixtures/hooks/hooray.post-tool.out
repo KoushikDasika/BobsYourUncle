@@ -1,0 +1,1 @@
+{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"bbyu weakened assert-removed test/my_app/cart_test.exs:6: Test `test totals the items` lost `assert Cart.count(cart) == 2` with nothing in its place. Fix: Restore the assertion, or replace it with one at least as strict; if the behaviour changed on purpose, assert the new behaviour."}}

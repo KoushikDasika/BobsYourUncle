@@ -401,6 +401,14 @@ function decide(axes: AxisResult[], speed: SpeedReport, noise: string | null, sp
 
 const s2 = (x: number | null) => (x === null ? 'n/a' : `${x.toFixed(2)} s`)
 
+/** The last finished experiment, for one suite or any. */
+export function lastExperiment(store: Store, suite?: string): ExperimentRecord | null {
+  const row = (suite
+    ? store.db.prepare('SELECT record FROM experiments WHERE record IS NOT NULL AND suite = ? ORDER BY id DESC LIMIT 1').get(suite)
+    : store.db.prepare('SELECT record FROM experiments WHERE record IS NOT NULL ORDER BY id DESC LIMIT 1').get()) as { record: string } | undefined
+  return row ? (JSON.parse(row.record) as ExperimentRecord) : null
+}
+
 export function formatExperiment(r: ExperimentRecord): string {
   const L: string[] = []
   const sp = r.speed

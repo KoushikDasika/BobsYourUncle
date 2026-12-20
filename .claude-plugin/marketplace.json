@@ -1,0 +1,5 @@
+{
+  "name": "bobsyouruncle",
+  "owner": { "name": "BobsYourUncle" },
+  "plugins": [{ "name": "bbyu", "source": "./plugins/claude", "description": "Test-suite guard for Claude Code and HoorayHarness: tier-0 test rules, the weakened-test guard and MCP tools. Report only." }]
+}

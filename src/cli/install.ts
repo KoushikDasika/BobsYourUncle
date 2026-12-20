@@ -1,0 +1,475 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { git } from '../core/git.js'
+import { excludeLocally } from '../engine/init.js'
+import type { Harness } from './hook.js'
+
+/**
+ * `bbyu install <harness> [--shared]` and `bbyu uninstall <harness>`.
+ *
+ * Local by default: files go into `.git/info/exclude`, and a file git tracks is
+ * never edited (that needs `--shared`). Every file is written so a second
+ * install leaves the same bytes, and uninstall takes out only what install put
+ * in: JSON entries that run bbyu, the marked blocks in text files, and the files
+ * install created once nothing else is left in them.
+ */
+
+export const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+export const BIN = path.join(PKG_ROOT, 'bin', 'bbyu.js')
+export const PLUGIN_DIR = path.join(PKG_ROOT, 'plugins', 'claude')
+export const MARKETPLACE = 'bobsyouruncle'
+export const VERIFY_LINE = 'bbyu check --new'
+
+export interface InstallOptions {
+  shared?: boolean
+  /** hooray only: add the verify line to hooray.json. */
+  write?: boolean
+  /** The argv that runs bbyu; defaults to `bbyu` when it is on PATH, else this install's node and bin. */
+  argv?: string[]
+}
+
+export interface InstallResult {
+  lines: string[]
+}
+
+/** Per harness: the files install created, every file it wrote to, and whether it added the hooray verify line. */
+interface Manifest {
+  [harness: string]: { created: string[]; touched: string[]; verify?: boolean }
+}
+
+// ---------------------------------------------------------------- text the harnesses read
+
+const MD_BEGIN = '<!-- bbyu:begin -->'
+const MD_END = '<!-- bbyu:end -->'
+const HASH_BEGIN = '# bbyu:begin'
+const HASH_END = '# bbyu:end'
+
+export const AGENTS_SECTION = `${MD_BEGIN}
+## bbyu (BobsYourUncle): the test-suite guard
+
+This repo's tests are measured and guarded by \`bbyu\`. It reports, never blocks.
+
+- At the start of a task run \`bbyu prime --files <the files you will change>\` (or the \`bbyu_prime\` tool) to see what the suite costs, the rules new tests meet and the tests that already reach those files.
+- After you edit a test, bbyu may add up to three lines: a new tier-0 finding or a weakened test (assertion removed or loosened, skip added, timeout raised, test deleted while its code stays). Fix it, or record why with \`bbyu ack <id> "<reason>"\` for a finding.
+- Never weaken or delete a test to get green. A deletion needs a kill matrix behind it.
+- Before you finish: \`bbyu check --new\` must pass. \`bbyu diff\` gives the verdict on your change.
+${MD_END}
+`
+
+// ---------------------------------------------------------------- small file helpers
+
+function isTracked(root: string, rel: string): boolean {
+  return git(root, ['ls-files', '--error-unmatch', '--', rel]) !== null
+}
+
+function readJson(file: string): Record<string, unknown> {
+  try {
+    const v = JSON.parse(readFileSync(file, 'utf8')) as unknown
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
+  } catch {
+    return {}
+  }
+}
+
+const json = (v: unknown) => JSON.stringify(v, null, 2) + '\n'
+
+/** Replace the marked block in `text`, or append it; `block` null removes it. */
+export function setBlock(text: string, begin: string, end: string, block: string | null): string {
+  const i = text.indexOf(begin)
+  const j = i < 0 ? -1 : text.indexOf(end, i)
+  let rest = text
+  if (i >= 0 && j >= 0) {
+    const after = text.slice(j + end.length).replace(/^\n+/, '')
+    rest = (text.slice(0, i).replace(/\n+$/, '') + (text.slice(0, i).trim() && after.trim() ? '\n\n' : '') + after).replace(/^\n+/, '')
+    if (rest && !rest.endsWith('\n')) rest += '\n'
+  }
+  if (block === null) return rest
+  return rest ? `${rest.replace(/\n*$/, '\n\n')}${block}` : block
+}
+
+function hookArgv(argv: string[], event: string, harness: Harness): string[] {
+  return [...argv, 'hook', event, '--harness', harness]
+}
+
+const shellQuote = (a: string) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`)
+const commandLine = (argv: string[]) => argv.map(shellQuote).join(' ')
+
+/** Is this hook entry one of ours? It runs `bbyu … hook` in exec or shell form. */
+export function isBbyuHook(h: unknown): boolean {
+  const o = h as { command?: unknown; args?: unknown }
+  const text = [o?.command, ...(Array.isArray(o?.args) ? o.args : [])].filter((x) => typeof x === 'string').join(' ')
+  return /(^|[\s/'"])bbyu(\.js)?['"]?\s/.test(text) && /\shook\s/.test(` ${text} `)
+}
+
+type HookGroups = Record<string, { matcher?: string; hooks: Record<string, unknown>[] }[]>
+
+/** Take bbyu's entries out of a settings-shaped `{ hooks: … }` object, keeping everything else. */
+function withoutOurHooks(settings: Record<string, unknown>): Record<string, unknown> {
+  const out = structuredClone(settings)
+  const hooks = (out.hooks && typeof out.hooks === 'object' ? out.hooks : null) as HookGroups | null
+  if (!hooks) return out
+  for (const [event, groups] of Object.entries(hooks)) {
+    if (!Array.isArray(groups)) continue
+    const kept = groups.map((g) => ({ ...g, hooks: (g.hooks ?? []).filter((h) => !isBbyuHook(h)) })).filter((g) => g.hooks.length)
+    if (kept.length) hooks[event] = kept
+    else delete hooks[event]
+  }
+  if (!Object.keys(hooks).length) delete out.hooks
+  return out
+}
+
+function withOurHooks(settings: Record<string, unknown>, ours: HookGroups): Record<string, unknown> {
+  const out = withoutOurHooks(settings)
+  const hooks = ((out.hooks as HookGroups | undefined) ?? {}) as HookGroups
+  for (const [event, groups] of Object.entries(ours)) hooks[event] = [...(hooks[event] ?? []), ...groups]
+  out.hooks = hooks
+  return out
+}
+
+// ---------------------------------------------------------------- the per-harness pieces
+
+type Event = 'session-start' | 'post-tool' | 'prompt-submit' | 'turn-end'
+
+/** Claude-format events: name, matcher, bbyu event and timeout in seconds. */
+const CLAUDE_EVENTS: [string, string | undefined, Event, number][] = [
+  ['SessionStart', 'startup|resume|clear|compact', 'session-start', 60],
+  ['PostToolUse', 'Edit|Write|MultiEdit|NotebookEdit|Bash', 'post-tool', 30],
+  ['UserPromptSubmit', undefined, 'prompt-submit', 20],
+  ['Stop', undefined, 'turn-end', 30],
+]
+
+/** Claude Code and HoorayHarness hooks, in exec form (`command` plus `args`). */
+export function claudeHooks(argv: string[], harness: Harness = 'claude'): HookGroups {
+  const [command, ...rest] = argv
+  return Object.fromEntries(
+    CLAUDE_EVENTS.map(([name, matcher, event, timeout]) => [name, [{ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command, args: [...rest, 'hook', event, '--harness', harness], timeout }] }]]),
+  )
+}
+
+/** Codex hooks: shell-form commands in `.codex/hooks.json`. */
+export function codexHooks(argv: string[]): HookGroups {
+  const events: [string, string | undefined, Event, number][] = [
+    ['SessionStart', 'startup|resume|clear|compact', 'session-start', 60],
+    ['PostToolUse', 'apply_patch|Edit|Write|Bash', 'post-tool', 30],
+    ['UserPromptSubmit', undefined, 'prompt-submit', 20],
+    ['Stop', undefined, 'turn-end', 30],
+  ]
+  return Object.fromEntries(events.map(([name, matcher, event, timeout]) => [name, [{ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command: commandLine(hookArgv(argv, event, 'codex')), timeout }] }]]))
+}
+
+/** Grok Build hooks: shell-form commands in `.grok/hooks/bbyu.json`. */
+export function grokHooks(argv: string[]): HookGroups {
+  const events: [string, string | undefined, Event, number][] = [
+    ['SessionStart', undefined, 'session-start', 60],
+    ['PostToolUse', 'Edit|Write|MultiEdit|Bash|edit|write|search_replace|run_terminal_command', 'post-tool', 30],
+    ['UserPromptSubmit', undefined, 'prompt-submit', 20],
+    ['Stop', undefined, 'turn-end', 30],
+  ]
+  return Object.fromEntries(events.map(([name, matcher, event, timeout]) => [name, [{ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command: commandLine(hookArgv(argv, event, 'grok')), timeout }] }]]))
+}
+
+function tomlMcpBlock(argv: string[]): string {
+  const [command, ...rest] = argv
+  return `${HASH_BEGIN}\n[mcp_servers.bbyu]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify([...rest, 'mcp'])}\n${HASH_END}\n`
+}
+
+/** The OpenCode plugin: runs `bbyu hook` on its events and hands the notes to the model. */
+export function opencodePlugin(argv: string[]): string {
+  return `// bbyu (BobsYourUncle) OpenCode plugin, written by \`bbyu install opencode\`. Report only; never blocks.
+import { execFile } from "node:child_process"
+
+const ARGV = ${JSON.stringify(argv)}
+const EDIT_TOOL = /(^|_)(edit|write|patch|apply_patch|multiedit|bash|shell)$/i
+
+function bbyu(cwd, event, payload) {
+  return new Promise((resolve) => {
+    const child = execFile(ARGV[0], [...ARGV.slice(1), "hook", event, "--harness", "opencode"], { cwd, timeout: 60000 }, (err, stdout) => resolve(err ? "" : String(stdout || "").trim()))
+    child.stdin?.end(JSON.stringify(payload ?? {}))
+  })
+}
+
+export default {
+  id: "bbyu",
+  server: async ({ directory }) => {
+    let brief = await bbyu(directory, "session-start", {})
+    let pending = ""
+    return {
+      event: async ({ event }) => {
+        if (event?.type === "session.created" && !event?.properties?.info?.parentID) brief = await bbyu(directory, "session-start", {})
+        else if (event?.type === "session.idle") await bbyu(directory, "turn-end", {})
+      },
+      "chat.message": async () => {
+        const note = await bbyu(directory, "prompt-submit", {})
+        if (note) pending = note
+      },
+      "tool.execute.after": async (input, output) => {
+        if (!EDIT_TOOL.test(input.tool)) return
+        const note = await bbyu(directory, "post-tool", { tool: input.tool, args: input.args })
+        if (note) output.output = (output.output ? output.output + "\\n\\n" : "") + note
+      },
+      "experimental.chat.system.transform": async (_input, output) => {
+        if (brief) output.system.push(brief)
+        if (pending) {
+          output.system.push(pending)
+          pending = ""
+        }
+      },
+    }
+  },
+}
+`
+}
+
+// ---------------------------------------------------------------- the installer
+
+class Writer {
+  readonly lines: string[] = []
+  readonly created: string[] = []
+  readonly touched: string[] = []
+  readonly excluded: string[] = []
+  constructor(
+    readonly root: string,
+    readonly shared: boolean,
+  ) {}
+
+  /** Can install touch `rel`? A local install leaves tracked files alone. */
+  allowed(rel: string, why: string): boolean {
+    if (this.shared || !isTracked(this.root, rel)) return true
+    this.lines.push(`skipped ${rel}: git tracks it and a local install never edits a team file (${why}; use --shared)`)
+    return false
+  }
+
+  write(rel: string, text: string): void {
+    const file = path.join(this.root, rel)
+    if (!existsSync(file)) {
+      this.created.push(rel)
+      mkdirSync(path.dirname(file), { recursive: true })
+    }
+    writeFileSync(file, text)
+    this.touched.push(rel)
+    if (!this.shared && !isTracked(this.root, rel)) this.excluded.push(rel)
+  }
+
+  read(rel: string): string {
+    const file = path.join(this.root, rel)
+    return existsSync(file) ? readFileSync(file, 'utf8') : ''
+  }
+}
+
+function defaultArgv(): string[] {
+  try {
+    execFileSync('sh', ['-c', 'command -v bbyu'], { stdio: 'ignore' })
+    return ['bbyu']
+  } catch {
+    return [process.execPath, BIN]
+  }
+}
+
+const manifestFile = (root: string) => path.join(root, '.bbyu', 'install.json')
+
+function readManifest(root: string): Manifest {
+  return readJson(manifestFile(root)) as Manifest
+}
+
+function writeManifest(root: string, m: Manifest): void {
+  mkdirSync(path.dirname(manifestFile(root)), { recursive: true })
+  writeFileSync(manifestFile(root), json(m))
+}
+
+function excludeBlock(root: string, harness: string, entries: string[]): void {
+  const rel = git(root, ['rev-parse', '--git-path', 'info/exclude'])
+  if (!rel) return
+  const file = path.resolve(root, rel)
+  const text = existsSync(file) ? readFileSync(file, 'utf8') : ''
+  const begin = `${HASH_BEGIN} ${harness}`
+  const end = `${HASH_END} ${harness}`
+  const next = setBlock(text, begin, end, entries.length ? `${begin}\n${[...new Set(entries)].sort().join('\n')}\n${end}\n` : null)
+  if (next === text) return
+  mkdirSync(path.dirname(file), { recursive: true })
+  writeFileSync(file, next)
+}
+
+function agentsSection(w: Writer, names: string[]): void {
+  const rel = names.find((n) => existsSync(path.join(w.root, n))) ?? names[0]!
+  if (!w.allowed(rel, 'agent instructions')) return
+  w.write(rel, setBlock(w.read(rel), MD_BEGIN, MD_END, AGENTS_SECTION))
+  w.lines.push(`added the bbyu section to ${rel}`)
+}
+
+function installClaude(w: Writer, argv: string[]): void {
+  const rel = w.shared ? '.claude/settings.json' : '.claude/settings.local.json'
+  if (w.allowed(rel, 'hooks')) {
+    const settings = withOurHooks(readJson(path.join(w.root, rel)), claudeHooks(argv))
+    const enabled = Array.isArray(settings.enabledMcpjsonServers) ? (settings.enabledMcpjsonServers as unknown[]) : []
+    settings.enabledMcpjsonServers = [...enabled.filter((x) => x !== 'bbyu'), 'bbyu']
+    w.write(rel, json(settings))
+    w.lines.push(`wrote bbyu hooks to ${rel} (SessionStart brief, PostToolUse guard, UserPromptSubmit catch-up, Stop snapshot)`)
+  }
+  if (w.allowed('.mcp.json', 'MCP server')) {
+    const mcp = readJson(path.join(w.root, '.mcp.json'))
+    const [command, ...rest] = argv
+    mcp.mcpServers = { ...((mcp.mcpServers as object | undefined) ?? {}), bbyu: { command, args: [...rest, 'mcp'] } }
+    w.write('.mcp.json', json(mcp))
+    w.lines.push('added the bbyu MCP server to .mcp.json')
+  }
+  if (w.shared) agentsSection(w, ['CLAUDE.md', 'AGENTS.md'])
+  else {
+    w.write('.claude/rules/bbyu.md', AGENTS_SECTION)
+    w.lines.push('wrote .claude/rules/bbyu.md (agent instructions)')
+  }
+  w.lines.push(`or use the plugin instead: claude plugin marketplace add ${PKG_ROOT}, then /plugin install bbyu@${MARKETPLACE}`)
+  w.lines.push('restart claude here and accept the workspace trust prompt so the hooks run')
+}
+
+function installCodex(w: Writer, argv: string[]): void {
+  if (w.allowed('.codex/hooks.json', 'hooks')) {
+    w.write('.codex/hooks.json', json(withOurHooks(readJson(path.join(w.root, '.codex/hooks.json')), codexHooks(argv))))
+    w.lines.push('wrote bbyu hooks to .codex/hooks.json')
+  }
+  if (w.allowed('.codex/config.toml', 'MCP server')) {
+    w.write('.codex/config.toml', setBlock(w.read('.codex/config.toml'), HASH_BEGIN, HASH_END, tomlMcpBlock(argv)))
+    w.lines.push('added the bbyu MCP server to .codex/config.toml')
+  }
+  agentsSection(w, ['AGENTS.md'])
+  w.lines.push('codex loads project hooks only once you trust them: run /hooks in codex and trust the bbyu entries')
+}
+
+function installOpencode(w: Writer, argv: string[]): void {
+  w.write('.opencode/plugins/bbyu/index.js', opencodePlugin(argv))
+  w.write('.opencode/plugins/bbyu/package.json', json({ name: 'bbyu-opencode', private: true, type: 'module', main: 'index.js' }))
+  w.lines.push('wrote .opencode/plugins/bbyu/ (loaded by OpenCode from .opencode/plugins/)')
+  if (w.shared) agentsSection(w, ['AGENTS.md'])
+  w.lines.push('restart opencode here to load the plugin')
+}
+
+function installGrok(w: Writer, argv: string[]): void {
+  w.write('.grok/hooks/bbyu.json', json({ hooks: grokHooks(argv) }))
+  w.lines.push('wrote .grok/hooks/bbyu.json')
+  w.write('.grok/rules/bbyu.md', AGENTS_SECTION)
+  w.lines.push('wrote .grok/rules/bbyu.md (agent instructions)')
+  if (w.allowed('.grok/config.toml', 'MCP server')) {
+    w.write('.grok/config.toml', setBlock(w.read('.grok/config.toml'), HASH_BEGIN, HASH_END, tomlMcpBlock(argv)))
+    w.lines.push('added the bbyu MCP server to .grok/config.toml')
+  }
+  w.lines.push('grok runs project hooks only in a trusted folder: run /hooks-trust once (or start grok with --trust)')
+}
+
+function installHooray(w: Writer, opts: InstallOptions, manifest: Manifest): void {
+  w.lines.push(`HoorayHarness loads the Claude plugin at ${PLUGIN_DIR}:`)
+  w.lines.push(`  mix hooray.plugin marketplace add ${PKG_ROOT}`)
+  w.lines.push(`  mix hooray.plugin install bbyu@${MARKETPLACE} --yes`)
+  const rel = 'hooray.json'
+  const cfg = readJson(path.join(w.root, rel))
+  const verify = (cfg.verify && typeof cfg.verify === 'object' ? cfg.verify : {}) as { commands?: unknown }
+  const commands = Array.isArray(verify.commands) ? (verify.commands as unknown[]) : []
+  if (commands.includes(VERIFY_LINE)) {
+    w.lines.push(`hooray.json verify.commands already runs \`${VERIFY_LINE}\``)
+    return
+  }
+  if (!opts.write) {
+    w.lines.push(`add \`${VERIFY_LINE}\` to hooray.json verify.commands (or re-run with --write)`)
+    return
+  }
+  cfg.verify = { ...verify, commands: [...commands, VERIFY_LINE] }
+  const existed = existsSync(path.join(w.root, rel))
+  writeFileSync(path.join(w.root, rel), json(cfg))
+  if (!existed) w.created.push(rel)
+  w.touched.push(rel)
+  manifest.hooray = { created: [], touched: [], verify: true }
+  w.lines.push(`added \`${VERIFY_LINE}\` to hooray.json verify.commands`)
+}
+
+export function install(root: string, harness: Harness, opts: InstallOptions = {}): InstallResult {
+  const argv = opts.argv ?? defaultArgv()
+  const w = new Writer(root, !!opts.shared)
+  const manifest = readManifest(root)
+  const before = manifest[harness]
+  if (harness === 'claude') installClaude(w, argv)
+  else if (harness === 'codex') installCodex(w, argv)
+  else if (harness === 'opencode') installOpencode(w, argv)
+  else if (harness === 'grok') installGrok(w, argv)
+  else installHooray(w, opts, manifest)
+  const merged = (a: string[] = [], b: string[]) => [...new Set([...a, ...b])].sort()
+  manifest[harness] = { ...manifest[harness], created: merged(before?.created, w.created), touched: merged(before?.touched, w.touched) }
+  if (!manifest[harness]!.touched.length) delete manifest[harness]
+  writeManifest(root, manifest)
+  excludeLocally(root)
+  if (!w.shared && harness !== 'hooray') {
+    excludeBlock(root, harness, w.excluded)
+    if (w.excluded.length) w.lines.push(`added ${w.excluded.length} file(s) to .git/info/exclude (local only; teammates unaffected)`)
+  }
+  return { lines: w.lines }
+}
+
+// ---------------------------------------------------------------- the uninstaller
+
+/** What is left of `rel` once bbyu's part is taken out; null when nothing is. */
+function stripped(root: string, rel: string, manifest: Manifest, harness: Harness): string | null {
+  const file = path.join(root, rel)
+  const text = readFileSync(file, 'utf8')
+  if (rel.endsWith('.md')) return setBlock(text, MD_BEGIN, MD_END, null).trim() ? setBlock(text, MD_BEGIN, MD_END, null) : null
+  if (rel.endsWith('.toml')) return setBlock(text, HASH_BEGIN, HASH_END, null).trim() ? setBlock(text, HASH_BEGIN, HASH_END, null) : null
+  if (rel.endsWith('.js') || rel.endsWith('/package.json')) return null
+  const data = withoutOurHooks(readJson(file))
+  if (rel === '.mcp.json' && data.mcpServers && typeof data.mcpServers === 'object') {
+    const servers = { ...(data.mcpServers as Record<string, unknown>) }
+    delete servers.bbyu
+    if (Object.keys(servers).length) data.mcpServers = servers
+    else delete data.mcpServers
+  }
+  if (Array.isArray(data.enabledMcpjsonServers)) {
+    const kept = (data.enabledMcpjsonServers as unknown[]).filter((x) => x !== 'bbyu')
+    if (kept.length) data.enabledMcpjsonServers = kept
+    else delete data.enabledMcpjsonServers
+  }
+  if (rel === 'hooray.json' && manifest[harness]?.verify) {
+    const verify = data.verify as { commands?: unknown[] } | undefined
+    if (Array.isArray(verify?.commands)) verify.commands = verify.commands.filter((c) => c !== VERIFY_LINE)
+  }
+  return Object.keys(data).length ? json(data) : null
+}
+
+function pruneDirs(root: string, rel: string): void {
+  for (let d = path.dirname(rel); d !== '.' && d !== ''; d = path.dirname(d)) {
+    const abs = path.join(root, d)
+    if (!existsSync(abs) || readdirSync(abs).length) return
+    rmdirSync(abs)
+  }
+}
+
+export function uninstall(root: string, harness: Harness): InstallResult {
+  const manifest = readManifest(root)
+  const mine = manifest[harness]
+  if (!mine) return { lines: [`bbyu was not installed for ${harness} here`] }
+  // A file another harness's install also wrote to keeps bbyu's part until that one is uninstalled too.
+  const others = new Set(Object.entries(manifest).flatMap(([h, m]) => (h === harness ? [] : m.touched)))
+  const created = new Set(mine.created)
+  const lines: string[] = []
+  for (const rel of mine.touched) {
+    const file = path.join(root, rel)
+    if (!existsSync(file)) continue
+    if (others.has(rel)) {
+      // The last install to use a file bbyu created removes it.
+      if (created.has(rel)) for (const m of Object.values(manifest)) if (m !== mine && m.touched.includes(rel)) m.created = [...new Set([...m.created, rel])].sort()
+      lines.push(`kept ${rel}: another harness's bbyu install uses it`)
+      continue
+    }
+    const before = readFileSync(file, 'utf8')
+    const rest = stripped(root, rel, manifest, harness)
+    if (rest === null && created.has(rel)) {
+      rmSync(file)
+      pruneDirs(root, rel)
+      lines.push(`removed ${rel}`)
+    } else if ((rest ?? '') !== before) {
+      writeFileSync(file, rest ?? '')
+      lines.push(`took bbyu out of ${rel}`)
+    }
+  }
+  delete manifest[harness]
+  if (Object.keys(manifest).length) writeManifest(root, manifest)
+  else rmSync(manifestFile(root), { force: true })
+  excludeBlock(root, harness, [])
+  return { lines }
+}

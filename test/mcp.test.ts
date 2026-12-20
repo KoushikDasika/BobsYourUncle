@@ -1,0 +1,115 @@
+import { describe, expect, it } from 'vitest'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { PassThrough } from 'node:stream'
+import { main } from '../src/cli/main.js'
+import { handle, PROTOCOL_VERSIONS, TOOLS, type Run } from '../src/mcp/server.js'
+import { tempRepo } from './helpers/tmp.js'
+
+/** Start `bbyu mcp` on a pair of streams; send lines, read the replies. */
+function server(root: string) {
+  const stdin = new PassThrough()
+  const stdout = new PassThrough()
+  const done = main(['mcp'], { cwd: root, io: { out: () => {}, err: () => {} }, stdin: async () => '', streams: { stdin, stdout } })
+  let buffer = ''
+  const waiting: ((line: string) => void)[] = []
+  const lines: string[] = []
+  stdout.on('data', (chunk: Buffer) => {
+    buffer += chunk.toString('utf8')
+    for (let i = buffer.indexOf('\n'); i >= 0; i = buffer.indexOf('\n')) {
+      const line = buffer.slice(0, i)
+      buffer = buffer.slice(i + 1)
+      const w = waiting.shift()
+      if (w) w(line)
+      else lines.push(line)
+    }
+  })
+  const next = () => new Promise<string>((resolve) => (lines.length ? resolve(lines.shift()!) : waiting.push(resolve)))
+  return {
+    async call(msg: object): Promise<Record<string, unknown>> {
+      stdin.write(JSON.stringify(msg) + '\n')
+      return JSON.parse(await next()) as Record<string, unknown>
+    },
+    async raw(line: string): Promise<Record<string, unknown>> {
+      stdin.write(line + '\n')
+      return JSON.parse(await next()) as Record<string, unknown>
+    },
+    notify(msg: object) {
+      stdin.write(JSON.stringify(msg) + '\n')
+    },
+    async close(): Promise<number> {
+      stdin.end()
+      return done
+    },
+  }
+}
+
+function project(): string {
+  const root = tempRepo()
+  mkdirSync(path.join(root, 'test'), { recursive: true })
+  writeFileSync(path.join(root, 'bbyu.config.yaml'), 'suites:\n  unit:\n    runner: exunit\n    tests: ["test/**/*_test.exs"]\n')
+  return root
+}
+
+describe('bbyu mcp', () => {
+  it('initializes, lists its tools and answers bbyu_status over stdio', async () => {
+    const s = server(project())
+    const init = await s.call({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } } })
+    expect(init).toMatchObject({ jsonrpc: '2.0', id: 1, result: { protocolVersion: '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'bbyu' } } })
+    s.notify({ jsonrpc: '2.0', method: 'notifications/initialized' })
+    const list = (await s.call({ jsonrpc: '2.0', id: 2, method: 'tools/list' })) as { result: { tools: { name: string; inputSchema: object }[] } }
+    expect(list.result.tools.map((t) => t.name)).toEqual(['bbyu_prime', 'bbyu_status', 'bbyu_findings', 'bbyu_explain', 'bbyu_ack', 'bbyu_ledger', 'bbyu_diff', 'bbyu_ab_last'])
+    expect(list.result.tools.every((t) => (t.inputSchema as { type: string }).type === 'object')).toBe(true)
+    const status = await s.call({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'bbyu_status', arguments: {} } })
+    expect(status).toEqual({ jsonrpc: '2.0', id: 3, result: { content: [{ type: 'text', text: 'bbyu: 1 suite · 0 tests · 0 runs · 0 open findings' }], isError: false } })
+    const last = await s.call({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'bbyu_ab_last', arguments: {} } })
+    expect(last).toMatchObject({ result: { content: [{ type: 'text', text: 'no finished experiment yet; run bbyu ab' }], isError: false } })
+    expect(await s.close()).toBe(0)
+  })
+
+  it('reports errors the JSON-RPC way: bad JSON, an unknown method, an unknown tool, a missing argument, a failing command', async () => {
+    const s = server(project())
+    s.notify({})
+    expect(await s.raw('{not json')).toEqual({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } })
+    expect(await s.call({ jsonrpc: '2.0', id: 1, method: 'nope' })).toEqual({ jsonrpc: '2.0', id: 1, error: { code: -32601, message: 'method not found: nope' } })
+    expect(await s.call({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'bbyu_nope' } })).toEqual({ jsonrpc: '2.0', id: 2, error: { code: -32602, message: 'unknown tool: bbyu_nope' } })
+    expect(await s.call({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'bbyu_ack', arguments: { id: 'bbyu-00000' } } })).toEqual({ jsonrpc: '2.0', id: 3, result: { content: [{ type: 'text', text: 'missing argument: reason' }], isError: true } })
+    const ack = (await s.call({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'bbyu_ack', arguments: { id: 'bbyu-00000', reason: 'r' } } })) as { result: { isError: boolean; content: { text: string }[] } }
+    expect(ack.result.isError).toBe(true)
+    expect(ack.result.content[0]!.text).toContain('bbyu-00000')
+    expect(await s.call({ jsonrpc: '2.0', id: 5, method: 'ping' })).toEqual({ jsonrpc: '2.0', id: 5, result: {} })
+    expect(await s.close()).toBe(0)
+  })
+
+  it('maps each tool to its command line', async () => {
+    const seen: string[][] = []
+    const run: Run = async (argv) => (seen.push(argv), { code: 0, out: 'ok\n', err: '' })
+    const call = (name: string, args: object) => handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, run, '0.0.0')
+    await call('bbyu_prime', { files: ['lib/a.ex', 'lib/b.ex'] })
+    await call('bbyu_prime', {})
+    await call('bbyu_findings', { new: true })
+    await call('bbyu_explain', { target: 'sleep' })
+    await call('bbyu_ack', { id: 'bbyu-12345', reason: 'on purpose' })
+    await call('bbyu_ledger', { suite: 'unit', top: 3 })
+    await call('bbyu_diff', { ref: 'main' })
+    await call('bbyu_ab_last', { suite: 'unit' })
+    expect(seen).toEqual([
+      ['prime', '--files', 'lib/a.ex', 'lib/b.ex'],
+      ['prime'],
+      ['findings', '--new'],
+      ['explain', 'sleep'],
+      ['ack', 'bbyu-12345', 'on purpose'],
+      ['ledger', '--suite', 'unit', '--top', '3'],
+      ['diff', 'main'],
+      ['ab', '--last', '--suite', 'unit'],
+    ])
+    expect(TOOLS).toHaveLength(8)
+    const init = (await handle({ jsonrpc: '2.0', id: 9, method: 'initialize', params: { protocolVersion: '1999-01-01' } }, run, '0.0.0')) as { result: { protocolVersion: string } }
+    expect(init.result.protocolVersion).toBe(PROTOCOL_VERSIONS[0])
+    expect(await handle({ jsonrpc: '2.0', method: 'notifications/initialized' }, run, '0.0.0')).toBeNull()
+    const broken: Run = async () => {
+      throw new Error('store is locked')
+    }
+    expect(await handle({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'bbyu_status' } }, broken, '0.0.0')).toEqual({ jsonrpc: '2.0', id: 2, result: { content: [{ type: 'text', text: 'store is locked' }], isError: true } })
+  })
+})

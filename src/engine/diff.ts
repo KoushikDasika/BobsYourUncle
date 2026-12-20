@@ -84,8 +84,9 @@ function gitOrThrow(root: string, args: string[]): string {
 }
 
 /** Files that differ between `commit` and the working tree, renames paired, untracked files included. */
-function changedFiles(root: string, commit: string): Entry[] {
-  const raw = gitOrThrow(root, ['diff', '--name-status', '-z', '-M', '--no-ext-diff', commit, '--']).split('\0')
+/** Files changed from `commit` to the working tree, or to commit `to` (a snapshot of it). */
+function changedFiles(root: string, commit: string, to?: string): Entry[] {
+  const raw = gitOrThrow(root, ['diff', '--name-status', '-z', '-M', '--no-ext-diff', commit, ...(to ? [to] : []), '--']).split('\0')
   const out: Entry[] = []
   for (let i = 0; i < raw.length && raw[i]; ) {
     const st = raw[i++]!
@@ -98,7 +99,7 @@ function changedFiles(root: string, commit: string): Entry[] {
     const f = raw[i++]!
     out.push(st === 'A' ? { status: 'A', before: null, after: f } : st === 'D' ? { status: 'D', before: f, after: null } : { status: 'M', before: f, after: f })
   }
-  for (const f of (git(root, ['ls-files', '--others', '--exclude-standard', '-z']) ?? '').split('\0').filter(Boolean)) out.push({ status: 'A', before: null, after: f })
+  if (!to) for (const f of (git(root, ['ls-files', '--others', '--exclude-standard', '-z']) ?? '').split('\0').filter(Boolean)) out.push({ status: 'A', before: null, after: f })
   // bbyu's own state is never part of the change.
   return out.filter((e) => !/^\.bbyu\//.test((e.after ?? e.before)!))
 }
@@ -244,11 +245,15 @@ interface Split {
   index: CodeIndex
 }
 
-function split(root: string, config: BbyuConfig, commit: string): Split {
-  const entries = changedFiles(root, commit)
-  const isTest = (f: string) => testFiles([f], config).length > 0 || isTestPath(f)
-  // Helpers beside the specs (`e2e/serve.js`) support the tests; they are not the code under test.
-  const isSupport = (f: string) => isTest(f) || (languageOf(f)?.lang === 'javascript' && /(^|\/)(e2e|tests?|__tests__)\//.test(f))
+export const isTestFile = (f: string, config: BbyuConfig) => testFiles([f], config).length > 0 || isTestPath(f)
+
+/** A test file, or a helper beside the specs (`e2e/serve.js`): it supports the tests and is not the code under test. */
+export const isSupportFile = (f: string, config: BbyuConfig) => isTestFile(f, config) || (languageOf(f)?.lang === 'javascript' && /(^|\/)(e2e|tests?|__tests__)\//.test(f))
+
+function split(root: string, config: BbyuConfig, commit: string, to?: string): Split {
+  const entries = changedFiles(root, commit, to)
+  const isTest = (f: string) => isTestFile(f, config)
+  const isSupport = (f: string) => isSupportFile(f, config)
   const tests = entries.filter((e) => isTest(pathOf(e)) && languageOf(pathOf(e)))
   const code = entries.filter((e) => !isTest(pathOf(e)))
   const working = new Set(listFiles(root))
@@ -264,9 +269,10 @@ function split(root: string, config: BbyuConfig, commit: string): Split {
 }
 
 /** Each changed test file at both ends, with the code it maps to. */
-async function testChanges(root: string, commit: string, s: Split): Promise<TestFileChange[]> {
+async function testChanges(root: string, commit: string, s: Split, due: () => void = () => {}): Promise<TestFileChange[]> {
   const out: TestFileChange[] = []
   for (const e of s.tests) {
+    due()
     const beforeText = e.before ? showAt(root, commit, e.before) : null
     const afterText = e.after ? readFileSync(path.join(root, e.after), 'utf8') : null
     const before = beforeText !== null ? await parseSource(e.before!, beforeText) : null
@@ -301,6 +307,46 @@ export async function diffReport(root: string, config: BbyuConfig, ref?: string)
   } finally {
     store?.close()
   }
+}
+
+export interface GuardResult {
+  findings: DiffFinding[]
+  weakened: WeakenedEvent[]
+}
+
+/**
+ * The part of the verdict an agent needs after each edit: new tier-0 findings
+ * and weakened tests from `commit` to the working tree, whose snapshot `to`
+ * is when given. Throws GuardTimeout at the next step once `deadline` passes.
+ */
+export async function guard(root: string, config: BbyuConfig, commit: string, opts: { to?: string; deadline?: number } = {}): Promise<GuardResult> {
+  const { to, deadline } = opts
+  const due = () => {
+    if (deadline !== undefined && Date.now() >= deadline) throw new GuardTimeout()
+  }
+  due()
+  const s = split(root, config, commit, to)
+  const changes = await testChanges(root, commit, s, due)
+  due()
+  const events = weakened(changes, await suiteExcludes(root, config))
+  due()
+  return { findings: await newFindings(root, config, changes), weakened: events }
+}
+
+/** The guard ran past its deadline; the caller hands it to the background. */
+export class GuardTimeout extends Error {}
+
+/** For each of `files`, the test files in the working tree that reach it. */
+export function testsFor(root: string, config: BbyuConfig, files: string[]): Map<string, string[]> {
+  const working = new Set(listFiles(root))
+  const read = (f: string) => (working.has(f) ? readFileSync(path.join(root, f), 'utf8') : null)
+  const index = new CodeIndex(root, working, read, (f) => isSupportFile(f, config))
+  const wanted = new Set(files.map(normalizePath))
+  const out = new Map([...wanted].map((f) => [f, [] as string[]]))
+  for (const t of [...working].filter((f) => isTestFile(f, config) && languageOf(f)).sort()) {
+    for (const hit of index.map(t, read(t) ?? '')) out.get(hit)?.push(t)
+  }
+  return out
 }
 
 function helpersFor(file: ParsedFile | null): Set<string> {

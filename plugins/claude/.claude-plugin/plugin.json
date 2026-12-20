@@ -1,0 +1,8 @@
+{
+  "name": "bbyu",
+  "displayName": "bbyu (BobsYourUncle)",
+  "version": "0.1.0",
+  "description": "Test-suite guard: a start-of-task brief, tier-0 test rules and the weakened-test guard after each edit, and MCP tools for the ledger, the diff verdict and A/B results. Report only; never blocks.",
+  "license": "MIT",
+  "keywords": ["testing", "test-quality", "mutation-testing", "exunit", "gdunit4", "playwright"]
+}

@@ -1,0 +1,8 @@
+{
+  "hookEventName": "PostToolUse",
+  "sessionId": "c2a1f0e4",
+  "cwd": "{{root}}",
+  "workspaceRoot": "{{root}}",
+  "toolName": "search_replace",
+  "toolInput": { "file_path": "{{root}}/{{file}}", "old_string": "    assert Cart.count(cart) == 2\n", "new_string": "" }
+}

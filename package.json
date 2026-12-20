@@ -39,7 +39,9 @@
     "THIRD_PARTY.md",
     "src/runners/*.exs",
     "grammars",
-    "licenses"
+    "licenses",
+    "plugins",
+    ".claude-plugin"
   ],
   "packageManager": "pnpm@12.26.0"
 }

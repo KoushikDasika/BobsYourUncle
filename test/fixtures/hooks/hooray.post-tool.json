@@ -1,0 +1,8 @@
+{
+  "session_id": "sess_7f3a",
+  "cwd": "{{root}}",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Edit",
+  "tool_input": { "file_path": "{{root}}/{{file}}", "old_string": "    assert Cart.count(cart) == 2\n", "new_string": "" },
+  "tool_response": { "output": "edited {{file}}" }
+}

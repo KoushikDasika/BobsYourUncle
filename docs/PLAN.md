@@ -510,10 +510,18 @@ logic stays in the CLI. `bbyu install <name>` writes the adapter.
 |---|---|---|
 | Claude Code | Plugin: `hooks/hooks.json`, `.mcp.json`, skill. Or `bbyu install claude` into `.claude/settings.local.json` | Same events bmu uses |
 | Codex | `.codex/hooks.json` (or `[hooks]` in `config.toml`), MCP entry, `AGENTS.md` section | Events include SessionStart, PreToolUse, PostToolUse, UserPromptSubmit, Stop. Project hooks load only once trusted (`/hooks`). Plugins may ship `hooks/hooks.json` |
-| OpenCode | V2 plugin file under `.opencode/plugins/bbyu/` | Copy bmu's adapter in `src/cli/install.ts` |
-| Grok Build | `.grok/hooks/bbyu.json`, MCP entry, rules file | Copy bmu's adapter |
+| OpenCode | Plugin package under `.opencode/plugins/bbyu/` (`{ id, server }` with `tool.execute.after` and the system transform) | Not bmu's `setup(ctx)` shape, which the current release lacks; see §11 |
+| Grok Build | `.grok/hooks/bbyu.json`, MCP entry, rules file | No documented context field; the rules file and MCP carry the guidance |
 | HoorayHarness | The Claude plugin, loaded as is | `Agent.Skills.Plugins.Hooks` maps Claude-format hooks, including the exec form `"command": "bbyu", "args": [...]`. Add `bbyu check --new` to `hooray.json` `verify.commands` |
 | Anything else, and CI | `AGENTS.md` section, `bbyu check`, `bbyu mcp` | Lowest common denominator |
+
+As built in byu-2ef.10: session-start snapshots the working tree as a commit
+object built through a scratch index (HEAD, the index and refs are untouched)
+and prints the prime brief. post-tool runs only when the call changed a test or
+support file, guards against that snapshot and prints at most three new notes.
+When the guard passes 2 s, a detached `bbyu hook guard` finishes it and
+prompt-submit delivers the notes. turn-end only snapshots. `docs/HARNESSES.md`
+records each harness's payload and envelope.
 
 Inferential work (writing claims, judging pairs) goes through MCP tools that
 the host agent calls, so bbyu needs no model key of its own. A CI or nightly run
@@ -593,9 +601,22 @@ Defences against gaming: mutants the agent never sees, the replay axis, the
   0.27 and parses the fixtures without error nodes. Rebuilding needs network
   for wasi-sdk, not a native toolchain, so the package still has no native
   build step.
-- Exact stdin payloads and context-injection envelopes for Codex and OpenCode.
-  bmu's `src/cli/install.ts` and `main.ts` hold the working Claude, Grok and
-  OpenCode versions.
+- ~~Exact stdin payloads and context-injection envelopes for Codex and
+  OpenCode.~~ Resolved in `byu-2ef.10` (2026-12-20); `docs/HARNESSES.md` has
+  the per-harness record. Codex (docs, plus the JSON schemas built into
+  codex-cli 0.179.0): snake_case stdin with `tool_name`, `tool_input` and
+  `tool_response`; file edits arrive as `apply_patch` with the patch text in
+  `tool_input.command`; context goes in `hookSpecificOutput.additionalContext`
+  on PostToolUse, SessionStart and UserPromptSubmit; Stop takes JSON only, so
+  bbyu prints nothing there. OpenCode: the docs pages do not describe the
+  plugin API, so the shape comes from the `@opencode-ai/plugin` 1.18 type
+  definitions, and the opencode 1.18.32 binary was checked to trigger the same
+  hooks: a module `{ id, server }` whose hooks include `tool.execute.after`
+  (append the note to the tool's output) and
+  `experimental.chat.system.transform`. bmu's `setup(ctx)` shape with
+  `ctx.tool.hook` is not in that release, so bbyu does not copy it. Grok's
+  Terminal UI docs give camelCase stdin (`toolName`, `toolInput`) but document
+  no context field, so in-band delivery to Grok is best effort.
 - Per-test coverage on the BEAM with async tests: function-level call tracing
   per test process is the likely route. Not needed before the kill matrix.
 - Which GdUnit4 suites pass under `--headless`. The existing note says to run

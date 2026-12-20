@@ -1,0 +1,11 @@
+{
+  "session_id": "0b9f6f3e-5a51-4c7e-9a8e-2f0d3c1b7a10",
+  "transcript_path": "/home/user/.claude/projects/app/0b9f6f3e.jsonl",
+  "cwd": "{{root}}",
+  "permission_mode": "default",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Edit",
+  "tool_input": { "file_path": "{{root}}/{{file}}", "old_string": "    assert Cart.count(cart) == 2\n", "new_string": "", "replace_all": false },
+  "tool_response": { "filePath": "{{root}}/{{file}}", "success": true },
+  "tool_use_id": "toolu_01ABCDEF"
+}
