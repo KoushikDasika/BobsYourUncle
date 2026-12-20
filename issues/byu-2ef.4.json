@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-20T20:17:18Z",
+  "description": "### Why\nThe product's claim is \"much faster at the same quality\". This ticket builds the experiment that tests the first half and the frame for the second: two arms, same conditions, a speed-up with a confidence interval, and quality axes that plug in. Outcomes and flakes are measured here; kills and replay arrive in later tickets.\n\n### Files\n- src/engine/ab.ts (new)\n- src/core/stats.ts (new)\n- src/cli/main.ts\n- test/ab.test.ts (new)\n- test/stats.test.ts (new)\n- test/fixtures/toy/\n- README.md\n- Read docs/PLAN.md section 4 in full.\n\n### Action items\n1. `byu ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--json]`. Defaults: A is the merge-base with the default branch, B is the working tree. Each arm runs in its own worktree; the working-tree arm is a worktree at HEAD with the uncommitted diff applied.\n2. Protocol from PLAN 4.3: one cold run per arm, reported apart; then interleaved repetitions (A B B A …); a repetition that starts above `ab.max_load` is skipped and retried, a bounded number of times, after which the verdict is `inconclusive`.\n3. `stats.ts`: median, and a 95% bootstrap interval for the ratio of medians over paired repetitions. Seeded, so results are reproducible.\n4. An axis interface with two implementations: O (every test present in both arms has the same status; list tests added and removed) and F (tests with mixed outcomes across one arm's repetitions).\n5. Refuse arms whose non-test files differ, unless `--allow-code-diff`.\n6. Verdicts from PLAN 4.4. With K not measured the verdict is `inconclusive: K not measured`. `--speed-only` prints the speed report and never prints the words \"same quality\".\n7. Store the experiment and every repetition. `--json` prints the full record. Exit 0 only for `same-quality-faster`.\n\n### Verification\n- `pnpm test test/ab.test.ts test/stats.test.ts`\n- `pnpm typecheck`\n\n### Acceptance\n- [ ] On the toy project, a variant that is slower by a fixed amount yields a speed-up whose interval excludes 1, and `--speed-only` reports it.\n- [ ] Two identical arms yield an interval that includes 1 and the verdict `same-quality-not-faster` or `inconclusive`, never `same-quality-faster`.\n- [ ] An arm in which one shared test changes from pass to fail yields `quality-lost` and names the test.\n- [ ] A test that passes in one repetition and fails in another is listed under F.\n- [ ] Without `--speed-only` and without a K axis the output says K was not measured.\n- [ ] Bootstrap output is identical across two runs with the same seed.",
+  "id": "byu-2ef.4",
+  "labels": [],
+  "parent": "byu-2ef",
+  "priority": 1,
+  "status": "open",
+  "title": "A/B experiment: interleaved arms, bootstrap speed-up, outcome and flake axes, verdict",
+  "type": "feature",
+  "updated_at": "2026-12-20T20:17:18Z"
+}
