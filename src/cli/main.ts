@@ -9,6 +9,7 @@ import { Args, UsageError } from './args.js'
 import { readFileSync as readText } from 'node:fs'
 import { REPORT_FORMATS, type ReportFormat } from '../core/model.js'
 import { parseReport, ParseError } from '../ingest/index.js'
+import { runSuite, RunError } from '../runners/run.js'
 import { buildLedger, formatLedger, loadLedgerTests } from '../engine/ledger.js'
 
 export const USAGE = `byu: test-suite evaluator (prove a suite got faster at the same quality)
@@ -20,6 +21,8 @@ Usage: byu <command> [options]
   status                     one-line summary
   ingest <report> --suite S --format junit|playwright-json|playwright-list|shard-times [--variant V]
                              store one run and its results
+  run <suite> [--variant V] [--reps N] [--timeout S]
+                             run a suite, record its conditions and ingest its report
   ledger [--suite S] [--top N] [--last N] [--json]
                              measured cost: concentration, slowest, layers, sizes, generated groups
   help, --help               this text
@@ -70,6 +73,31 @@ const COMMANDS: Record<string, Command> = {
       store.close()
     }
     return 0
+  },
+
+  async run({ args, root, io }) {
+    const variant = args.opt('--variant')
+    const reps = args.int('--reps', 1, 1)
+    const timeout = args.opt('--timeout')
+    const [suite, ...extra] = args.positionals()
+    if (!suite || extra.length) throw new UsageError('run takes exactly one suite name')
+    const timeoutSeconds = timeout === undefined ? undefined : Number(timeout)
+    if (timeoutSeconds !== undefined && !(timeoutSeconds > 0)) throw new UsageError('--timeout expects seconds above 0')
+    const { config } = loadConfig(root)
+    const store = new Store(root)
+    let worst = 0
+    try {
+      for (let i = 1; i <= reps; i++) {
+        const r = await runSuite(root, config, suite, store, { variant, timeoutSeconds })
+        const cpu = r.cpuSeconds === null ? '' : `, cpu ${r.cpuSeconds.toFixed(1)} s`
+        line(io, `run #${r.runId} ${suite}${variant ? `@${variant}` : ''} rep ${i}/${reps}: ${r.status}, ${r.results} results, ${r.wallSeconds.toFixed(2)} s wall${cpu}, load ${r.loadBefore.toFixed(2)}`)
+        if (r.reportError) line(io, `  report: ${r.reportError} (output in ${path.relative(root, r.reportDir)}/output.log)`)
+        if (r.status !== 'passed') worst = 1
+      }
+    } finally {
+      store.close()
+    }
+    return worst
   },
 
   ledger({ args, root, io }) {
@@ -164,7 +192,7 @@ export async function main(argv: readonly string[], opts: { cwd?: string; io?: I
       io.err(`byu ${cmd}: ${e.message}\n\n${USAGE}`)
       return 2
     }
-    if (e instanceof ParseError) {
+    if (e instanceof ParseError || e instanceof RunError) {
       io.err(`byu ${cmd}: ${e.message}\n`)
       return 1
     }

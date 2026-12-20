@@ -1,0 +1,14 @@
+suites:
+  toy:
+    runner: command
+    run: "node run-tests.mjs --out {report_dir}/junit.xml"
+    report: "{report_dir}/junit.xml"
+    format: junit
+    tests: ["tests/**/*.tests"]
+    code: ["src/**"]
+    timeout: 60
+    variants:
+      slow: { run: "node run-tests.mjs --out {report_dir}/junit.xml --extra-ms 60" }
+      fails: { run: "node run-tests.mjs --out {report_dir}/junit.xml --exit 1" }
+      hangs: { run: "node run-tests.mjs --hang" }
+      silent: { run: "node run-tests.mjs --no-report" }

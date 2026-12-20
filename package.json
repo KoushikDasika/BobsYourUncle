@@ -14,7 +14,8 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "test": "vitest run",
-    "prepare": "tsc -p tsconfig.json"
+    "prepare": "tsc -p tsconfig.json",
+    "test:elixir": "vitest run --config vitest.elixir.config.ts"
   },
   "dependencies": {
     "yaml": "^2.9.1"
@@ -28,7 +29,8 @@
     "bin",
     "dist",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "src/runners/*.exs"
   ],
   "packageManager": "pnpm@12.26.0"
 }

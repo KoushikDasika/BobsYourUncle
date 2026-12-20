@@ -1,0 +1,146 @@
+import { describe, expect, it } from 'vitest'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { byu } from './helpers/cli.js'
+import { toyProject } from './helpers/toy.js'
+import { Store } from '../src/store/db.js'
+import { EXUNIT_SHIM, resolveCommand, runSuite } from '../src/runners/run.js'
+import { loadConfig, parseConfig } from '../src/core/config.js'
+
+function runs(root: string) {
+  const s = new Store(root)
+  const r = s.runs().map((run) => ({ ...run, results: s.results(run.id) }))
+  s.close()
+  return r
+}
+
+describe('byu run on the toy project', () => {
+  it('stores two runs with wall time, load average, cores and commit', async () => {
+    const root = toyProject()
+    const r = await byu(root, 'run', 'toy', '--reps', '2')
+    expect(r.stderr).toBe('')
+    expect(r.code).toBe(0)
+    expect(r.stdout).toMatch(/^run #1 toy rep 1\/2: passed, 5 results, [\d.]+ s wall/m)
+    expect(r.stdout).toMatch(/^run #2 toy rep 2\/2: passed, 5 results/m)
+    const all = runs(root)
+    expect(all).toHaveLength(2)
+    for (const run of all) {
+      expect(run.status).toBe('passed')
+      expect(run.exit_code).toBe(0)
+      expect(run.wall_s).toBeGreaterThan(0.1)
+      expect(run.load_before).toBeTypeOf('number')
+      expect(run.load_after).toBeTypeOf('number')
+      expect(run.cores).toBeGreaterThan(0)
+      expect(run.commit_sha).toMatch(/^[0-9a-f]{40}$/)
+      expect(run.dirty).toBe(0)
+      expect(run.results).toHaveLength(5)
+    }
+  })
+
+  it('records CPU seconds when /usr/bin/time is present', async () => {
+    const root = toyProject()
+    await byu(root, 'run', 'toy')
+    const [run] = runs(root)
+    if (existsSync('/usr/bin/time')) expect(run.cpu_s).toBeGreaterThan(0)
+    else expect(run.cpu_s).toBeNull()
+  })
+
+  it('ingests a report written before a non-zero exit and marks the run failed', async () => {
+    const root = toyProject()
+    const r = await byu(root, 'run', 'toy', '--variant', 'fails')
+    expect(r.code).toBe(1)
+    const [run] = runs(root)
+    expect(run).toMatchObject({ status: 'failed', exit_code: 1, variant: 'fails' })
+    expect(run.results).toHaveLength(5)
+  })
+
+  it('records failing tests from the report', async () => {
+    const root = toyProject()
+    writeFileSync(path.join(root, 'src/sum.txt'), '5\n')
+    await byu(root, 'run', 'toy')
+    const [run] = runs(root)
+    expect(run.status).toBe('failed')
+    expect(run.dirty).toBe(1)
+    expect(run.results.filter((x) => x.status === 'failed').map((x) => x.message)).toEqual(['expected src/sum.txt to hold 4, got 5'])
+  })
+
+  it('kills a command that outlives its timeout and records it as timed out', async () => {
+    const root = toyProject()
+    const t0 = Date.now()
+    const r = await byu(root, 'run', 'toy', '--variant', 'hangs', '--timeout', '1')
+    expect(Date.now() - t0).toBeLessThan(10_000)
+    expect(r.code).toBe(1)
+    const [run] = runs(root)
+    expect(run.status).toBe('timeout')
+    expect(run.results).toHaveLength(0)
+  })
+
+  it('records a run whose report is missing as an error', async () => {
+    const root = toyProject()
+    const r = await byu(root, 'run', 'toy', '--variant', 'silent')
+    expect(r.code).toBe(1)
+    expect(r.stdout).toContain('report: no report at')
+    expect(runs(root)[0].status).toBe('error')
+  })
+
+  it('runs a variant that is slower by a set amount', async () => {
+    const root = toyProject()
+    await byu(root, 'run', 'toy')
+    await byu(root, 'run', 'toy', '--variant', 'slow')
+    const [fast, slow] = runs(root)
+    const sum = (rs: { seconds: number }[]) => rs.reduce((a, x) => a + x.seconds, 0)
+    expect(sum(slow.results) - sum(fast.results)).toBeGreaterThan(0.2)
+  })
+
+  it('rejects an unknown suite or variant', async () => {
+    const root = toyProject()
+    expect((await byu(root, 'run', 'nope')).stderr).toContain('no suite nope')
+    expect((await byu(root, 'run', 'toy', '--variant', 'nope')).stderr).toContain('has no variant nope')
+  })
+
+  it('runs inside another tree, such as a worktree', async () => {
+    const root = toyProject()
+    const other = toyProject()
+    writeFileSync(path.join(other, 'src/sum.txt'), '9\n')
+    const s = new Store(root)
+    const r = await runSuite(root, loadConfig(root).config, 'toy', s, { tree: other })
+    s.close()
+    expect(r.status).toBe('failed')
+    expect(r.reportDir.startsWith(path.join(root, '.byu', 'reports'))).toBe(true)
+  })
+})
+
+describe('resolveCommand', () => {
+  const cfg = parseConfig(`
+suites:
+  ex: { runner: exunit, run: "mise exec -- mix test --exclude slow" }
+  ex2: { runner: exunit }
+  pw: { runner: playwright, run: "npx playwright test --config e2e/pw.config.js" }
+  pwj: { runner: playwright, run: "npx playwright test --reporter=json" }
+  gd: { runner: gdunit4, run: "tests/run.sh -r {report_dir}", report: "{report_dir}/results.xml", variants: { headless: { run: "tests/run.sh --headless -r {report_dir}" } } }
+`)
+
+  it('wraps mix test with the formatter shim and keeps the prefix and flags', () => {
+    const r = resolveCommand('ex', cfg.suites.ex, undefined, '/r')
+    expect(r.command).toBe(`mise exec -- elixir -r ${EXUNIT_SHIM} -S mix test --formatter Byu.Formatter --formatter ExUnit.CLIFormatter --exclude slow`)
+    expect(r.env.BYU_JUNIT_OUT).toBe('/r/exunit.xml')
+    expect(r.format).toBe('junit')
+    expect(resolveCommand('ex2', cfg.suites.ex2, undefined, '/r').command).toMatch(/^elixir -r .* -S mix test --formatter Byu\.Formatter --formatter ExUnit\.CLIFormatter$/)
+    expect(existsSync(EXUNIT_SHIM)).toBe(true)
+    expect(readFileSync(EXUNIT_SHIM, 'utf8')).toContain('defmodule Byu.Formatter')
+  })
+
+  it('adds the Playwright JSON reporter only when the command names none', () => {
+    const a = resolveCommand('pw', cfg.suites.pw, undefined, '/r')
+    expect(a.command).toBe('npx playwright test --config e2e/pw.config.js --reporter=list,json')
+    expect(a.env.PLAYWRIGHT_JSON_OUTPUT_NAME).toBe('/r/playwright.json')
+    const b = resolveCommand('pwj', cfg.suites.pwj, undefined, '/r')
+    expect(b.command).toBe('npx playwright test --reporter=json')
+    expect(b.env.PLAYWRIGHT_JSON_OUTPUT_NAME).toBe('/r/playwright.json')
+    expect(b.report).toBe('/r/playwright.json')
+  })
+
+  it('substitutes {report_dir} and applies variants', () => {
+    expect(resolveCommand('gd', cfg.suites.gd, 'headless', '/r')).toEqual({ command: 'tests/run.sh --headless -r /r', report: '/r/results.xml', format: 'junit', env: {} })
+  })
+})

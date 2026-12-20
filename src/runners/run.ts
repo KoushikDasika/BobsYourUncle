@@ -1,0 +1,218 @@
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, openSync, closeSync, readFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import type { ByuConfig, SuiteConfig } from '../core/config.js'
+import { gitDirty, gitHead } from '../core/git.js'
+import type { ReportFormat, RunStatus } from '../core/model.js'
+import { parseReport } from '../ingest/index.js'
+import type { Store } from '../store/db.js'
+
+export class RunError extends Error {
+  override name = 'RunError'
+}
+
+/** The ExUnit formatter shim, shipped with byu and loaded from outside the project. */
+export const EXUNIT_SHIM = fileURLToPath(new URL('../../src/runners/exunit_formatter.exs', import.meta.url))
+
+export interface ResolvedCommand {
+  /** Shell command with `{report_dir}` substituted. */
+  command: string
+  /** Report file to read afterwards. */
+  report: string
+  format: ReportFormat
+  env: Record<string, string>
+}
+
+const sub = (s: string, reportDir: string) => s.split('{report_dir}').join(reportDir)
+
+/** Quote for /bin/sh. */
+export function shellQuote(s: string): string {
+  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`
+}
+
+/** Turn a suite (and optional variant) into the command byu runs. */
+export function resolveCommand(name: string, suite: SuiteConfig, variant: string | undefined, reportDir: string): ResolvedCommand {
+  let v = {}
+  if (variant) {
+    if (!suite.variants[variant]) throw new RunError(`suite ${name} has no variant ${variant} (has: ${Object.keys(suite.variants).join(', ') || 'none'})`)
+    v = suite.variants[variant]
+  }
+  const merged = { ...suite, ...v, env: { ...suite.env, ...(v as { env?: Record<string, string> }).env } }
+  const env: Record<string, string> = {}
+  for (const [k, x] of Object.entries(merged.env)) env[k] = sub(x, reportDir)
+
+  switch (suite.runner) {
+    case 'exunit': {
+      const run = merged.run ?? 'mix test'
+      if (!/(^|\s)mix test(\s|$)/.test(run)) throw new RunError(`suite ${name}: an exunit run command must contain "mix test" (got ${JSON.stringify(run)})`)
+      const report = merged.report ? sub(merged.report, reportDir) : path.join(reportDir, 'exunit.xml')
+      const shim = `elixir -r ${shellQuote(EXUNIT_SHIM)} -S mix test --formatter Byu.Formatter --formatter ExUnit.CLIFormatter`
+      return { command: sub(run, reportDir).replace(/(^|\s)mix test(?=\s|$)/, `$1${shim}`), report, format: 'junit', env: { ...env, BYU_JUNIT_OUT: report } }
+    }
+    case 'playwright': {
+      const run = sub(merged.run ?? 'npx playwright test', reportDir)
+      const format = merged.format ?? 'playwright-json'
+      if (format !== 'playwright-json' || merged.report) return { command: run, report: requireReport(name, merged.report, reportDir), format, env }
+      const report = path.join(reportDir, 'playwright.json')
+      const namesJson = /--reporter[= ](\S*json\S*)/.test(run)
+      return {
+        command: namesJson ? run : `${run} --reporter=list,json`,
+        report,
+        format,
+        env: { PLAYWRIGHT_JSON_OUTPUT_NAME: report, ...env },
+      }
+    }
+    case 'gdunit4':
+    case 'command': {
+      if (!merged.run) throw new RunError(`suite ${name}: needs a run command`)
+      return { command: sub(merged.run, reportDir), report: requireReport(name, merged.report, reportDir), format: merged.format ?? 'junit', env }
+    }
+  }
+}
+
+function requireReport(name: string, report: string | undefined, reportDir: string): string {
+  if (!report) throw new RunError(`suite ${name}: needs a report path`)
+  return sub(report, reportDir)
+}
+
+export interface ExecResult {
+  exitCode: number | null
+  signal: string | null
+  timedOut: boolean
+  wallSeconds: number
+  cpuSeconds: number | null
+}
+
+const TIME = '/usr/bin/time'
+
+/**
+ * Run a shell command in its own process group with a timeout. Output goes to
+ * `logFile`. CPU seconds come from /usr/bin/time when it is present.
+ */
+export function execCommand(command: string, opts: { cwd: string; env: Record<string, string>; timeoutSeconds: number; logFile: string }): Promise<ExecResult> {
+  const timeFile = opts.logFile + '.time'
+  const useTime = existsSync(TIME)
+  const argv = useTime ? [TIME, '-f', '%U %S', '-o', timeFile, '/bin/sh', '-c', command] : ['/bin/sh', '-c', command]
+  const fd = openSync(opts.logFile, 'a')
+  const started = process.hrtime.bigint()
+  return new Promise((resolve, reject) => {
+    const child = spawn(argv[0], argv.slice(1), { cwd: opts.cwd, env: { ...process.env, ...opts.env }, stdio: ['ignore', fd, fd], detached: true })
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      killGroup(child.pid, 'SIGTERM')
+      setTimeout(() => killGroup(child.pid, 'SIGKILL'), 2000).unref()
+    }, opts.timeoutSeconds * 1000)
+    child.on('error', (e) => {
+      clearTimeout(timer)
+      closeSync(fd)
+      reject(e)
+    })
+    child.on('close', (code, signal) => {
+      clearTimeout(timer)
+      if (timedOut) killGroup(child.pid, 'SIGKILL')
+      closeSync(fd)
+      const wallSeconds = Number(process.hrtime.bigint() - started) / 1e9
+      resolve({ exitCode: code, signal, timedOut, wallSeconds, cpuSeconds: useTime && !timedOut ? readCpu(timeFile) : null })
+    })
+  })
+}
+
+function killGroup(pid: number | undefined, sig: NodeJS.Signals) {
+  if (!pid) return
+  try {
+    process.kill(-pid, sig)
+  } catch {
+    /* already gone */
+  }
+}
+
+function readCpu(file: string): number | null {
+  try {
+    const last = readFileSync(file, 'utf8').trim().split('\n').at(-1) ?? ''
+    const m = /^(\d+(?:\.\d+)?) (\d+(?:\.\d+)?)$/.exec(last)
+    return m ? Number(m[1]) + Number(m[2]) : null
+  } catch {
+    return null
+  }
+}
+
+export interface RunOptions {
+  variant?: string
+  /** Directory standing in for the project root, e.g. a worktree. Defaults to `root`. */
+  tree?: string
+  experimentId?: number
+  timeoutSeconds?: number
+}
+
+export interface RunOutcome {
+  runId: number
+  status: RunStatus
+  exitCode: number | null
+  wallSeconds: number
+  cpuSeconds: number | null
+  results: number
+  reportDir: string
+  loadBefore: number
+  /** Why the report could not be read, when it could not. */
+  reportError?: string
+}
+
+let seq = 0
+
+/** Run one suite once, record the conditions, ingest the report. */
+export async function runSuite(root: string, config: ByuConfig, name: string, store: Store, opts: RunOptions = {}): Promise<RunOutcome> {
+  const suite = config.suites[name]
+  if (!suite) throw new RunError(`no suite ${name} in config (has: ${Object.keys(config.suites).join(', ') || 'none'})`)
+  const tree = opts.tree ?? root
+  const cwd = path.resolve(tree, suite.cwd)
+  if (!existsSync(cwd)) throw new RunError(`suite ${name}: cwd ${cwd} does not exist`)
+  const stamp = `${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}-${++seq}`
+  const reportDir = path.join(root, '.byu', 'reports', name, stamp)
+  mkdirSync(reportDir, { recursive: true })
+  const cmd = resolveCommand(name, suite, opts.variant, reportDir)
+  const report = path.resolve(cwd, cmd.report)
+
+  const loadBefore = os.loadavg()[0]
+  const startedAt = Date.now()
+  const exec = await execCommand(cmd.command, { cwd, env: cmd.env, timeoutSeconds: opts.timeoutSeconds ?? suite.timeout, logFile: path.join(reportDir, 'output.log') })
+  const loadAfter = os.loadavg()[0]
+
+  let results: ReturnType<typeof parseReport> = []
+  let reportError: string | undefined
+  if (existsSync(report)) {
+    try {
+      results = parseReport(readFileSync(report, 'utf8'), cmd.format, name)
+    } catch (e) {
+      reportError = (e as Error).message
+    }
+  } else reportError = `no report at ${report}`
+
+  const status: RunStatus = exec.timedOut ? 'timeout' : reportError ? 'error' : exec.exitCode === 0 ? 'passed' : 'failed'
+  const runId = store.recordRun(
+    {
+      suite: name,
+      variant: opts.variant ?? null,
+      startedAt,
+      finishedAt: Date.now(),
+      wallSeconds: exec.wallSeconds,
+      cpuSeconds: exec.cpuSeconds,
+      exitCode: exec.exitCode,
+      status,
+      loadBefore,
+      loadAfter,
+      cores: os.availableParallelism(),
+      commit: gitHead(tree),
+      dirty: gitDirty(tree),
+      source: path.relative(root, report),
+      format: cmd.format,
+      command: cmd.command,
+      cwd: path.relative(root, cwd) || '.',
+      experimentId: opts.experimentId ?? null,
+    },
+    results,
+  )
+  return { runId, status, exitCode: exec.exitCode, wallSeconds: exec.wallSeconds, cpuSeconds: exec.cpuSeconds, results: results.length, reportDir, loadBefore, ...(reportError ? { reportError } : {}) }
+}
