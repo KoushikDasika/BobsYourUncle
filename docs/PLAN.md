@@ -188,7 +188,61 @@ real I/O; new copies of a claim held at a cheaper layer.
 A guard is a rule with a fix instruction. Findings have stable ids, a baseline
 and an ack, exactly as in bmu. Only what got worse is reported.
 
+### 6.0 Three kinds of check, and where inference stops
+
+Every check declares its kind. The kind decides where it may run and whether
+it may fail a gate.
+
+| Kind | Needs | Runs in | May fail a gate |
+|---|---|---|---|
+| `static` | The source file and config. Nothing else | `byu lint`, every edit hook, pre-commit, CI | Yes |
+| `measured` | A run report, a probe result or a mutant result in the store | `byu check`, turn end, nightly | Yes |
+| `inferential` | A model, for a nomination only | Review, nightly, on request | Only after an experiment confirms it. Then it is a measured fact |
+
+Static checks are a linter in the mould of Credo, ESLint and Biome. Same input,
+same output, no model anywhere in the path. `inference: off` in config (the
+default in CI) leaves byu fully deterministic, and nothing static or measured
+changes when it is switched on.
+
+**The static rule contract**
+
+- A rule is a pure function: `(parsed file, rule options) → diagnostics`. No
+  model, no network, no clock, no store, no other file unless the rule declares
+  that it reads the project index (the import and `preload` graph).
+- Metadata per rule: id, category (`isolation`, `determinism`, `oracle`,
+  `cost`, `layer`), languages, default severity, one-line rationale, docs
+  anchor.
+- A diagnostic has rule id, file, range, a message that says what is wrong, and
+  a `fix` sentence that tells an agent what to do instead.
+- Config as in ESLint: `rules: { sleep: error, wall-clock: [warn, { allow: [...] }] }`,
+  presets `recommended` and `strict`, overrides by glob.
+- Suppression in the source: `byu:allow <rule> <reason>` on the line or the
+  line above, in the language's comment syntax. The reason is required. A
+  suppression that suppresses nothing is itself a diagnostic.
+- Rule tests in the RuleTester style: each rule has `valid` and `invalid`
+  snippets per language with the expected rule id, line and message. Rule docs
+  are generated from those cases.
+- `byu lint [paths] [--changed] [--stdin --stdin-filename F] [--format text|json|sarif|github]`.
+  Exit 1 on an error-level diagnostic. It needs no store and no prior run.
+- Budget: 50 ms a file warm, a few seconds for either pilot repo.
+
+`byu scan` is `byu lint` plus the store: stable ids, baseline, ack, and "new
+since baseline".
+
+**Native linters are sources, not rivals.** Where a project already runs a
+linter, byu ingests its JSON and maps rule names to byu rule ids
+(ticket `byu-2ef.16`). A mapped native rule switches off byu's own rule for
+that id and language, so nothing is reported twice.
+
+| Stack | Native source | Notes |
+|---|---|---|
+| Elixir | `mix credo --format json` | The harness's own checks, `jump_credo_checks`, Shampoo |
+| JavaScript, TypeScript | ESLint JSON, Biome's JSON reporter | `eslint-plugin-playwright` already has `no-wait-for-timeout`, `expect-expect` and `no-skipped-test`. Biome 2 takes project rules as GritQL plugins |
+| GDScript | None | gdtoolkit's `gdlint` has a fixed rule set; gdstyle and gdck keep rules in a built-in registry. byu's own rules are the only route |
+
 ### 6.1 Tier 0: static, milliseconds
+
+All of these are `static`.
 
 | Rule id | ExUnit | GdUnit4 | Playwright |
 |---|---|---|---|
@@ -210,7 +264,14 @@ Prior art to reuse or port before writing rules: the harness's own checks in
 WeakAssertion, TestHasNoAssertions), Shampoo, tsDetect's 19 smells, and
 pytest-test-categories for size enforcement.
 
+Also static, from the project index: `layer-import`, a config-driven list of
+modules a layer may not import (a unit test that aliases the Repo, loads a
+scene or imports the browser driver). It works like ESLint's
+`no-restricted-imports`.
+
 ### 6.2 Tier 1: runtime, background
+
+All of these are `measured`. They are deterministic given the stored reports.
 
 | Rule id | Probe |
 |---|---|
@@ -238,6 +299,31 @@ is reported as unconfirmed at low severity, or not at all.
 
 Judging rules: yes or no questions with a written critique, pairwise where
 possible, order randomised, validated against hand labels (§9).
+
+### 6.4 Where inference is allowed
+
+Only these steps call a model. Each has a deterministic step after it.
+
+| Step | What the model does | What makes it safe |
+|---|---|---|
+| Claim extraction | Writes one line per test: given, when, observable | Cached by the test's source hash. Advisory axis only |
+| Duplicate pairs | Embeds claims; answers "same behaviour, yes or no" for a pair | Kill sets with the dearer test off |
+| `weak-oracle` | Writes the bug the test's name promises to catch | The test is run on that bug |
+| `wrong-layer`, fidelity | Says whether a claim needs a browser or a scene | A lower-layer copy kills the same mutants |
+| `tests-the-double` | Points at an assertion fed by the test's own stub | The production call is removed and the test rerun |
+| Equivalent mutants | Says a surviving mutant cannot change behaviour | A person waives it with a reason |
+| Replay mining | Ranks commits as likely bug fixes | Reverting the fix must make a test fail |
+
+Rules for all of them:
+
+- A nomination is stored with the model, prompt version and input hash. The
+  same input is never judged twice, so a rerun is reproducible.
+- An unconfirmed nomination never reaches a gate and is hidden by default.
+- The judge is scored against hand labels before its nominations are shown
+  (§9), and again after any prompt or model change.
+- Shrink this tier over time: a nomination that keeps recurring with the same
+  syntactic shape is rewritten as a static rule. `change-detector` already is
+  one where the expected value is a literal copy of a constant.
 
 ## 7. Architecture
 
@@ -339,7 +425,9 @@ byu ledger [--suite S] [--top N] [--json]
 byu mutate [--suite S] [--since ref] [--matrix]
 byu replay add <fix-commit> | list | run
 byu ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--json]
+byu lint [paths] [--changed] [--stdin] [--format text|json|sarif|github]
 byu scan | findings [--new] | explain <id> | ack <id> <reason> | baseline | check [--new]
+byu advise [--suite S] [--top N]
 byu diff [ref]
 byu probe hermetic|order|pollution|display --suite S
 byu claims pending | set | pairs
@@ -413,6 +501,8 @@ Defences against gaming: mutants the agent never sees, the replay axis, the
 | SQLite with a vector column | ChromaDB | The ledger is relational. Chroma's in-process clients are Python only; its JS client needs a running server. A hook that fires after every edit cannot wait on one |
 | Mutants plus replay as the quality proxy | Coverage, assertion counts | Research backs mutants; replay covers what they miss |
 | Model nominates, experiment convicts | Trust the judge | A wrong finding costs an agent a wrong edit |
+| Static checks are a linter with no model in the path | One LLM reviewer for everything | Repeatable, free to run on every edit, and testable with valid and invalid snippets |
+| Own rule engine on tree-sitter, plus ingest of native linters | Rule packs written for Credo, ESLint and Biome only | One rule id across three stacks; GDScript has no extensible linter; existing Credo and ESLint rules still count |
 | Host agent does inferential work over MCP | byu holds a model key | Works in every harness with no key management |
 | Report only in session, gate in CI | Blocking hooks | bmu's rule; blocked agents route around the tool |
 | Ingest Muex and Stryker | Own mutators for every language | Only GDScript lacks one |
@@ -452,6 +542,7 @@ Epic `byu-2ef`. `bw show byu-2ef` lists the children and what blocks what.
 | Self-evals | `byu-2ef.13` |
 | Pilot report on both repos | `byu-2ef.14` |
 | `byu advise`: hot spots to strategies (section 13) | `byu-2ef.15` |
+| Native linter ingest: Credo, ESLint, Biome | `byu-2ef.16` |
 
 Two tracks can run side by side after `.1`: the experiment track
 (`.2` → `.3` → `.4` → `.5`) and the guard track (`.8` → `.9`, `.10`).

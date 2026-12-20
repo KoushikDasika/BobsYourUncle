@@ -212,6 +212,13 @@ recheck any figure before quoting it.
 - Playwright: isolation https://playwright.dev/docs/browser-contexts , parallelism https://playwright.dev/docs/test-parallel , sharding https://playwright.dev/docs/test-sharding
 - Wang et al., LLM agents for video game testing (TITAN). https://arxiv.org/abs/2509.22170
 
+## Linters to copy and to ingest
+
+- ESLint, custom rules and RuleTester. https://eslint.org/docs/latest/extend/custom-rules
+- eslint-plugin-playwright (`no-wait-for-timeout`, `expect-expect`, `no-skipped-test`). https://github.com/playwright-community/eslint-plugin-playwright
+- Biome linter plugins (GritQL). https://biomejs.dev/linter/plugins/ ; examples https://biomejs.dev/recipes/gritql-plugins
+- gdtoolkit (`gdlint`, fixed rule set). https://github.com/Scony/godot-gdscript-toolkit
+
 ## Harness hook references
 
 - Codex hooks. https://developers.openai.com/codex/hooks
