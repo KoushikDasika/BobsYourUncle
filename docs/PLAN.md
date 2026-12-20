@@ -98,6 +98,7 @@ For a suite on a fixed code tree:
 | **O, outcomes** | Pass, fail or skip for every test present in both arms | Required |
 | **F, flakes** | Tests with mixed outcomes across repetitions of one arm | Required |
 | **P, pollution** | Tests that leave state behind or depend on order | When probes are available |
+| **L, lint** | Diagnostics from the project's own linter and formatter on test files | When a native source is configured |
 | **C, claims** | Claims held by at least one test | Advisory, never decides a verdict |
 
 Why K: mutant detection tracks real-fault detection independently of coverage
@@ -113,7 +114,10 @@ Arm B has the same quality as arm A when all of these hold:
 - `K_B ⊇ K_A`, apart from mutants a person waived with a reason;
 - `R_B ⊇ R_A`;
 - no test present in both arms changed outcome;
-- `F_B ≤ F_A`, and `P_B ≤ P_A` where measured.
+- `F_B ≤ F_A`, and `P_B ≤ P_A` where measured;
+- arm B's test files add no diagnostic from the project's own linter or
+  formatter, where one is configured. A faster suite that stopped being
+  idiomatic is not the same quality.
 
 A missing required axis makes the verdict `inconclusive`. byu never prints
 "same quality" on outcomes alone.
@@ -228,6 +232,26 @@ changes when it is switched on.
 
 `byu scan` is `byu lint` plus the store: stable ids, baseline, ack, and "new
 since baseline".
+
+**Idiomatic per ecosystem.** byu moves tests toward what a maintainer of that
+ecosystem would write. A rule id is shared across stacks; everything else is
+per language.
+
+- Detection, message and `fix` are written per language. The `fix` names the
+  native construct (section 13.7), never a byu helper and never a pattern
+  borrowed from another stack.
+- byu adds nothing to a project's test runtime. No test imports a byu module.
+  The ExUnit formatter shim and any probe helper load from outside the project
+  and are never needed by a committed test.
+- Valid snippets in the rule tests are the idiomatic form, and they pass the
+  ecosystem's own formatter and linter where those are installed (`mix format`
+  and Credo, the project's ESLint or Biome config, `gdformat` and `gdlint`).
+- Rules follow the ecosystem's conventions instead of flattening them. ExUnit:
+  `setup_all` that returns immutable data is fine. Playwright: a loop that
+  emits tests is the documented way to parameterise. GdUnit4: `before()` and
+  `after()` are the suite hooks.
+- A project's own conventions win over the defaults. Allow-lists and
+  `byu:allow` exist for that, and a mapped native rule replaces byu's.
 
 **Native linters are sources, not rivals.** Where a project already runs a
 linter, byu ingests its JSON and maps rule names to byu rule ids
@@ -624,3 +648,22 @@ Speed decays as agents add tests. These keep it:
   23 s in Brandur Leach's write-up).
 - Shared mutable fixtures for speed. Share immutable results instead.
 - A cap on the number of tests or files. Cap seconds.
+
+### 13.7 The idiomatic form on each stack
+
+A strategy is applied in the idiom of the stack it lands on. `byu advise` and
+every `fix` sentence draw from this table (`src/rules/idioms.ts`).
+
+| Need | ExUnit | GdUnit4 | Playwright |
+|---|---|---|---|
+| Parallel-safe test | `use ExUnit.Case, async: true`; `Ecto.Adapters.SQL.Sandbox` checkout in `setup` | Suites independent of order; shards are processes | `fullyParallel`, a fresh context per test, state through fixtures (`test.extend`) |
+| Per-test data | ExMachina `build` and `insert` with sequences | A builder function that returns fresh objects; `auto_free()` | A test-scoped fixture; `addInitScript` for a seeded save |
+| Temp files | `@tag :tmp_dir` | `create_temp_dir()`, `clean_temp_dir()` | `testInfo.outputPath()` |
+| Wait for something | `assert_receive`, `start_supervised!` | `await_signal_on`, `simulate_frames`, the scene runner | Web-first assertions (`await expect(locator)...`), `expect.poll` |
+| Control time | Inject the clock; pass time in | Fixed ticks through the scene runner | `page.clock` |
+| Fake a boundary | Mox or Hammox behind a behaviour | `mock()` and `spy()`; an injected store | `page.route` |
+| Compute once | `setup_all` returning immutable data into the context | `before()` filling a read-only array or dictionary | A worker-scoped fixture |
+| Parameterise | `parameterize:` on the case, or a `for` over data at compile time | `test_parameters` on the case | A loop that emits `test(...)`, or projects |
+| Start from a state | A factory with the state built in | A saved Resource loaded into the scene | `storageState`, `addInitScript` |
+| Select and reorder | `mix test --stale`, `--failed`, `--slowest` | The static `preload` graph (byu) | `--only-changed`, `--last-failed` |
+| Split across machines | `--partitions` with `MIX_TEST_PARTITION` | The project's shard script | `--shard=i/n` |
