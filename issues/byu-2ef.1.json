@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Koushik Dasika",
   "blocked_by": [],
   "blocks": [
     "byu-2ef.2",
@@ -11,8 +11,8 @@
   "labels": [],
   "parent": "byu-2ef",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Scaffold: package, config loader, SQLite store, CLI skeleton",
   "type": "task",
-  "updated_at": "2026-12-20T20:17:18Z"
+  "updated_at": "2026-12-20T20:35:53Z"
 }
