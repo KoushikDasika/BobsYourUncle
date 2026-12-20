@@ -13,9 +13,15 @@
   "id": "byu-2ef.9",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Decisions: (1) diff exits 0 always; blocking stays with bbyu check (alt: exit 1 on high events — rejected, hooks are report-only). (2) Rename matching: exact name, then same title under renamed describe (5), same body (4), same signature on renamed vars (3), else 1+overlap+title-Jaccard when overlap\u003e=.5 or (title\u003e=.5 and overlap\u003e0) (alt: body-only similarity — missed variable renames in pilots). (3) Strength 3 levels exact/partial/truthy; stricter is silent; disjoint literals = expected-changed only when mapped code changed. (4) Timeout defaults from framework docs: ExUnit 60s/assert_receive 100ms, GdUnit4 case 300s/wait_until 2s (docs: test-case, assert-signal pages), Playwright 30s/expect 5s; unknown default =\u003e a new limit is not reported. (5) JS files under e2e/, tests/, __tests__/ that are not specs are support and are followed; GD class index per Godot root, addons/ skipped. (6) File-wide mark reported once per inheriting case, else once for the file. (7) Fixed flaky run.test.ts CPU check: /usr/bin/time has 10 ms resolution, idle toy run read 0; added toy --burn-ms + busy variant. Pilot dry runs: hooray-harness HEAD~40 3.8s, hooray-games 2.1s, no false high events after fixes; remaining are real deletions/loosenings.",
+      "timestamp": "2026-12-20T22:36:38Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "bbyu diff: verdict on a change and the weakened-test guard",
   "type": "feature",
-  "updated_at": "2026-12-20T22:05:56Z"
+  "updated_at": "2026-12-20T22:36:38Z"
 }
