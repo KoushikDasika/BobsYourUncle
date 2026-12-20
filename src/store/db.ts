@@ -1,0 +1,404 @@
+import { DatabaseSync } from 'node:sqlite'
+import { mkdirSync } from 'node:fs'
+import path from 'node:path'
+import type { RunInfo, TestKey, TestResult, TestStatus } from '../core/model.js'
+
+/**
+ * Migrations, oldest first. The schema version is `PRAGMA user_version`, which
+ * equals the number of migrations applied. Append; never edit a shipped one.
+ */
+export const MIGRATIONS: readonly string[] = [
+  // 1: the ledger
+  `
+  CREATE TABLE tests (
+    id INTEGER PRIMARY KEY,
+    suite TEXT NOT NULL,
+    file TEXT NOT NULL,
+    name TEXT NOT NULL,
+    project TEXT NOT NULL DEFAULT '',
+    first_seen INTEGER NOT NULL,
+    UNIQUE (suite, file, name, project)
+  );
+  CREATE TABLE runs (
+    id INTEGER PRIMARY KEY,
+    suite TEXT NOT NULL,
+    variant TEXT,
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER,
+    wall_s REAL,
+    cpu_s REAL,
+    exit_code INTEGER,
+    status TEXT NOT NULL,
+    load_before REAL,
+    load_after REAL,
+    cores INTEGER,
+    commit_sha TEXT,
+    dirty INTEGER,
+    source TEXT,
+    format TEXT,
+    command TEXT,
+    cwd TEXT,
+    experiment_id INTEGER
+  );
+  CREATE INDEX runs_suite ON runs (suite, id);
+  CREATE TABLE results (
+    run_id INTEGER NOT NULL REFERENCES runs (id) ON DELETE CASCADE,
+    test_id INTEGER NOT NULL REFERENCES tests (id),
+    attempt INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL,
+    seconds REAL NOT NULL,
+    message TEXT,
+    PRIMARY KEY (run_id, test_id, attempt)
+  );
+  CREATE INDEX results_test ON results (test_id);
+  `,
+  // 2: quality axes, findings and experiments
+  `
+  CREATE TABLE mutant_sets (
+    id INTEGER PRIMARY KEY,
+    suite TEXT NOT NULL,
+    tree_hash TEXT NOT NULL,
+    seed INTEGER NOT NULL,
+    cap INTEGER NOT NULL,
+    engine TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    UNIQUE (suite, tree_hash, seed, engine)
+  );
+  CREATE TABLE mutants (
+    id INTEGER PRIMARY KEY,
+    set_id INTEGER NOT NULL REFERENCES mutant_sets (id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    file TEXT NOT NULL,
+    line INTEGER,
+    end_line INTEGER,
+    operator TEXT NOT NULL,
+    description TEXT,
+    original TEXT,
+    replacement TEXT,
+    waived_reason TEXT,
+    UNIQUE (set_id, key)
+  );
+  CREATE TABLE kills (
+    id INTEGER PRIMARY KEY,
+    mutant_id INTEGER NOT NULL REFERENCES mutants (id) ON DELETE CASCADE,
+    test_id INTEGER REFERENCES tests (id),
+    context TEXT NOT NULL,
+    killed INTEGER NOT NULL,
+    seconds REAL,
+    at INTEGER NOT NULL
+  );
+  CREATE INDEX kills_mutant ON kills (mutant_id, context);
+  CREATE TABLE replay_cases (
+    id INTEGER PRIMARY KEY,
+    suite TEXT NOT NULL,
+    fix_commit TEXT NOT NULL,
+    title TEXT,
+    files TEXT NOT NULL DEFAULT '[]',
+    created_at INTEGER NOT NULL,
+    UNIQUE (suite, fix_commit)
+  );
+  CREATE TABLE resources (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    UNIQUE (kind, name)
+  );
+  CREATE TABLE touches (
+    test_id INTEGER NOT NULL REFERENCES tests (id),
+    resource_id INTEGER NOT NULL REFERENCES resources (id),
+    mode TEXT NOT NULL,
+    source TEXT NOT NULL,
+    PRIMARY KEY (test_id, resource_id, mode)
+  );
+  CREATE TABLE claims (
+    id INTEGER PRIMARY KEY,
+    test_id INTEGER NOT NULL REFERENCES tests (id),
+    source_hash TEXT NOT NULL,
+    text TEXT,
+    model TEXT,
+    prompt_version TEXT,
+    input_hash TEXT,
+    embedding BLOB,
+    created_at INTEGER NOT NULL,
+    UNIQUE (test_id, source_hash)
+  );
+  CREATE TABLE findings (
+    id TEXT PRIMARY KEY,
+    rule TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    file TEXT,
+    line INTEGER,
+    value REAL NOT NULL DEFAULT 1,
+    severity TEXT NOT NULL,
+    message TEXT NOT NULL,
+    fix TEXT,
+    status TEXT NOT NULL DEFAULT 'open',
+    confirmed INTEGER NOT NULL DEFAULT 1,
+    first_seen INTEGER NOT NULL,
+    last_seen INTEGER NOT NULL
+  );
+  CREATE TABLE acks (
+    finding_id TEXT PRIMARY KEY,
+    reason TEXT NOT NULL,
+    value REAL NOT NULL,
+    at INTEGER NOT NULL
+  );
+  CREATE TABLE baselines (
+    finding_id TEXT PRIMARY KEY,
+    value REAL NOT NULL,
+    at INTEGER NOT NULL
+  );
+  CREATE TABLE experiments (
+    id INTEGER PRIMARY KEY,
+    suite TEXT NOT NULL,
+    arm_a TEXT NOT NULL,
+    arm_b TEXT NOT NULL,
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER,
+    verdict TEXT,
+    record TEXT
+  );
+  CREATE TABLE experiment_reps (
+    id INTEGER PRIMARY KEY,
+    experiment_id INTEGER NOT NULL REFERENCES experiments (id) ON DELETE CASCADE,
+    arm TEXT NOT NULL,
+    rep INTEGER NOT NULL,
+    cold INTEGER NOT NULL DEFAULT 0,
+    run_id INTEGER REFERENCES runs (id),
+    wall_s REAL,
+    load REAL,
+    skipped INTEGER NOT NULL DEFAULT 0,
+    reason TEXT
+  );
+  `,
+]
+
+export const SCHEMA_VERSION = MIGRATIONS.length
+
+/** Every table the store holds (PLAN 7.2), plus `meta`. */
+export const TABLES = [
+  'tests',
+  'runs',
+  'results',
+  'mutant_sets',
+  'mutants',
+  'kills',
+  'replay_cases',
+  'resources',
+  'touches',
+  'claims',
+  'findings',
+  'acks',
+  'baselines',
+  'experiments',
+  'experiment_reps',
+  'meta',
+] as const
+
+/** Apply migrations up to `target` (default: all). Exported so tests can build an older store. */
+export function migrate(db: DatabaseSync, target = SCHEMA_VERSION): number {
+  db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)')
+  let version = Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version)
+  if (version > SCHEMA_VERSION) throw new Error(`store schema ${version} is newer than this byu (${SCHEMA_VERSION}); upgrade byu`)
+  while (version < target) {
+    db.exec('BEGIN')
+    try {
+      db.exec(MIGRATIONS[version])
+      version += 1
+      db.exec(`PRAGMA user_version = ${version}`)
+      db.exec('COMMIT')
+    } catch (e) {
+      db.exec('ROLLBACK')
+      throw e
+    }
+  }
+  return version
+}
+
+export interface TestRow {
+  id: number
+  suite: string
+  file: string
+  name: string
+  project: string
+}
+
+export interface RunRow {
+  id: number
+  suite: string
+  variant: string | null
+  started_at: number
+  finished_at: number | null
+  wall_s: number | null
+  cpu_s: number | null
+  exit_code: number | null
+  status: string
+  load_before: number | null
+  load_after: number | null
+  cores: number | null
+  commit_sha: string | null
+  dirty: number | null
+  source: string | null
+  format: string | null
+  command: string | null
+  cwd: string | null
+  experiment_id: number | null
+}
+
+export interface ResultRow {
+  run_id: number
+  test_id: number
+  attempt: number
+  status: TestStatus
+  seconds: number
+  message: string | null
+}
+
+/** The SQLite store at `<root>/.byu/byu.db`. */
+export class Store {
+  readonly db: DatabaseSync
+  readonly file: string
+
+  constructor(root: string, opts: { file?: string } = {}) {
+    const dir = path.join(root, '.byu')
+    this.file = opts.file ?? path.join(dir, 'byu.db')
+    mkdirSync(path.dirname(this.file), { recursive: true })
+    this.db = new DatabaseSync(this.file)
+    this.db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;')
+    migrate(this.db)
+  }
+
+  close() {
+    this.db.close()
+  }
+
+  schemaVersion(): number {
+    return Number((this.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version)
+  }
+
+  tables(): string[] {
+    return (this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all() as { name: string }[]).map((r) => r.name)
+  }
+
+  getMeta(key: string): string | null {
+    const r = this.db.prepare('SELECT value FROM meta WHERE key=?').get(key) as { value: string } | undefined
+    return r?.value ?? null
+  }
+
+  setMeta(key: string, value: string) {
+    this.db.prepare('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, value)
+  }
+
+  /** Run `fn` in one transaction. */
+  tx<T>(fn: () => T): T {
+    this.db.exec('BEGIN')
+    try {
+      const r = fn()
+      this.db.exec('COMMIT')
+      return r
+    } catch (e) {
+      this.db.exec('ROLLBACK')
+      throw e
+    }
+  }
+
+  // ---- tests ----
+
+  /** Insert the test if new; return its id either way. Identity is suite, file, case and project. */
+  upsertTest(k: TestKey): number {
+    this.db
+      .prepare('INSERT INTO tests(suite,file,name,project,first_seen) VALUES(?,?,?,?,?) ON CONFLICT(suite,file,name,project) DO NOTHING')
+      .run(k.suite, k.file, k.case, k.project, Date.now())
+    const r = this.db.prepare('SELECT id FROM tests WHERE suite=? AND file=? AND name=? AND project=?').get(k.suite, k.file, k.case, k.project) as { id: number }
+    return Number(r.id)
+  }
+
+  tests(suite?: string): TestRow[] {
+    const sql = 'SELECT id, suite, file, name, project FROM tests' + (suite ? ' WHERE suite=?' : '') + ' ORDER BY id'
+    const rows = (suite ? this.db.prepare(sql).all(suite) : this.db.prepare(sql).all()) as unknown as TestRow[]
+    return rows.map((r) => ({ ...r, id: Number(r.id) }))
+  }
+
+  countTests(suite?: string): number {
+    const r = (suite ? this.db.prepare('SELECT COUNT(*) n FROM tests WHERE suite=?').get(suite) : this.db.prepare('SELECT COUNT(*) n FROM tests').get()) as { n: number }
+    return Number(r.n)
+  }
+
+  // ---- runs and results ----
+
+  insertRun(r: RunInfo): number {
+    const res = this.db
+      .prepare(
+        `INSERT INTO runs(suite,variant,started_at,finished_at,wall_s,cpu_s,exit_code,status,load_before,load_after,cores,commit_sha,dirty,source,format,command,cwd,experiment_id)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      )
+      .run(
+        ...[
+          r.suite,
+          r.variant,
+          r.startedAt,
+          r.finishedAt,
+          r.wallSeconds,
+          r.cpuSeconds,
+          r.exitCode,
+          r.status,
+          r.loadBefore,
+          r.loadAfter,
+          r.cores,
+          r.commit,
+          typeof r.dirty === 'boolean' ? Number(r.dirty) : null,
+          r.source,
+          r.format,
+          r.command,
+          r.cwd,
+          r.experimentId,
+        ].map((v) => v ?? null),
+      )
+    return Number(res.lastInsertRowid)
+  }
+
+  /** Store a run's results; tests are upserted. Returns the number of result rows written. */
+  insertResults(runId: number, results: TestResult[]): number {
+    const st = this.db.prepare('INSERT OR REPLACE INTO results(run_id,test_id,attempt,status,seconds,message) VALUES(?,?,?,?,?,?)')
+    let n = 0
+    this.tx(() => {
+      for (const t of results) {
+        const id = this.upsertTest({ suite: t.suite, file: t.file, case: t.case, project: t.project ?? '' })
+        st.run(runId, id, t.attempt, t.status, t.seconds, t.message ?? null)
+        n += 1
+      }
+    })
+    return n
+  }
+
+  /** Record a whole run with its results in one go. */
+  recordRun(info: RunInfo, results: TestResult[]): number {
+    const id = this.insertRun(info)
+    this.insertResults(id, results)
+    return id
+  }
+
+  getRun(id: number): RunRow | null {
+    const r = this.db.prepare('SELECT * FROM runs WHERE id=?').get(id) as unknown as RunRow | undefined
+    return r ? { ...r, id: Number(r.id) } : null
+  }
+
+  runs(suite?: string): RunRow[] {
+    const sql = 'SELECT * FROM runs' + (suite ? ' WHERE suite=?' : '') + ' ORDER BY id'
+    const rows = (suite ? this.db.prepare(sql).all(suite) : this.db.prepare(sql).all()) as unknown as RunRow[]
+    return rows.map((r) => ({ ...r, id: Number(r.id) }))
+  }
+
+  results(runId: number): ResultRow[] {
+    return this.db.prepare('SELECT * FROM results WHERE run_id=? ORDER BY test_id, attempt').all(runId) as unknown as ResultRow[]
+  }
+
+  countRuns(): number {
+    return Number((this.db.prepare('SELECT COUNT(*) n FROM runs').get() as { n: number }).n)
+  }
+
+  countOpenFindings(): number {
+    return Number((this.db.prepare("SELECT COUNT(*) n FROM findings WHERE status='open' AND confirmed=1").get() as { n: number }).n)
+  }
+}

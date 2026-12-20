@@ -1,0 +1,59 @@
+/** Shared types for byu. See docs/PLAN.md section 3 for the terms. */
+
+export type TestStatus = 'passed' | 'failed' | 'skipped' | 'error'
+
+export type ReportFormat = 'junit' | 'playwright-json' | 'playwright-list' | 'shard-times'
+export const REPORT_FORMATS: readonly ReportFormat[] = ['junit', 'playwright-json', 'playwright-list', 'shard-times']
+
+export type RunnerKind = 'exunit' | 'gdunit4' | 'playwright' | 'command'
+export const RUNNER_KINDS: readonly RunnerKind[] = ['exunit', 'gdunit4', 'playwright', 'command']
+
+/** One parsed test result, whatever report it came from. */
+export interface TestResult {
+  suite: string
+  /** Test file relative to the suite's cwd, forward slashes. */
+  file: string
+  /** Case name as the runner reports it. */
+  case: string
+  /** Playwright project; empty for runners without projects. */
+  project?: string
+  status: TestStatus
+  seconds: number
+  /** 1 for the first attempt; Playwright retries count up. */
+  attempt: number
+  message?: string
+}
+
+/** A test's identity is suite, file, case and project. */
+export interface TestKey {
+  suite: string
+  file: string
+  case: string
+  project: string
+}
+
+export type RunStatus = 'passed' | 'failed' | 'timeout' | 'error' | 'ingested'
+
+/** Conditions a run happened under (PLAN 4.3). */
+export interface RunInfo {
+  suite: string
+  variant?: string | null
+  startedAt: number
+  finishedAt?: number | null
+  wallSeconds?: number | null
+  cpuSeconds?: number | null
+  exitCode?: number | null
+  status: RunStatus
+  loadBefore?: number | null
+  loadAfter?: number | null
+  cores?: number | null
+  commit?: string | null
+  dirty?: boolean | null
+  source?: string | null
+  format?: ReportFormat | null
+  command?: string | null
+  cwd?: string | null
+  experimentId?: number | null
+}
+
+export type Severity = 'high' | 'medium' | 'low'

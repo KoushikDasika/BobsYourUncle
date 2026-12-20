@@ -1,0 +1,274 @@
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
+import YAML from 'yaml'
+import { REPORT_FORMATS, RUNNER_KINDS, type ReportFormat, type RunnerKind } from './model.js'
+
+/** Config files, in the order they are looked for. The first that exists wins. */
+export const CONFIG_FILES = ['byu.config.yaml', 'byu.config.yml', '.byu/config.yaml'] as const
+
+export interface VariantConfig {
+  run?: string
+  report?: string
+  format?: ReportFormat
+  env?: Record<string, string>
+}
+
+export interface SuiteConfig {
+  runner: RunnerKind
+  /** Directory the suite runs in, relative to the project root. */
+  cwd: string
+  run?: string
+  report?: string
+  format?: ReportFormat
+  /** Globs of test files, relative to cwd. */
+  tests: string[]
+  /** Globs of non-test code the suite exercises, relative to cwd. */
+  code: string[]
+  /** Declared layer name to a glob relative to cwd. */
+  layers: Record<string, string>
+  variants: Record<string, VariantConfig>
+  env: Record<string, string>
+  /** Seconds before a run is killed. */
+  timeout: number
+}
+
+export type RuleLevel = 'off' | 'warn' | 'error'
+export type RuleSetting = RuleLevel | [RuleLevel] | [RuleLevel, Record<string, unknown>]
+
+export interface ByuConfig {
+  suites: Record<string, SuiteConfig>
+  budgets: { small_ms: number; medium_ms: number; top_percent: number; slow_factor: number }
+  ab: { reps: number; max_load: number; min_gain: number; max_retries: number; seed: number }
+  mutate: { cap: number; seed: number }
+  embeddings: { url: string; model: string } | null
+  /** `off` (the default) keeps byu fully deterministic: no model is ever asked. */
+  inference: 'off' | 'on'
+  preset: 'recommended' | 'strict'
+  rules: Record<string, RuleSetting>
+  overrides: { files: string[]; rules: Record<string, RuleSetting> }[]
+}
+
+export interface LoadedConfig {
+  config: ByuConfig
+  /** Absolute path of the file read, or null when defaults are in use. */
+  file: string | null
+}
+
+export class ConfigError extends Error {
+  constructor(
+    readonly file: string,
+    readonly key: string,
+    detail: string,
+  ) {
+    super(`${file}: ${key}: ${detail}`)
+    this.name = 'ConfigError'
+  }
+}
+
+export function defaultConfig(): ByuConfig {
+  return {
+    suites: {},
+    budgets: { small_ms: 100, medium_ms: 2000, top_percent: 1, slow_factor: 3 },
+    ab: { reps: 5, max_load: 4.0, min_gain: 0.1, max_retries: 10, seed: 1 },
+    mutate: { cap: 200, seed: 1 },
+    embeddings: null,
+    inference: 'off',
+    preset: 'recommended',
+    rules: {},
+    overrides: [],
+  }
+}
+
+export const SUITE_DEFAULTS = { timeout: 3600 }
+
+/** Find the config file for a project root. */
+export function findConfigFile(root: string): string | null {
+  for (const f of CONFIG_FILES) {
+    const p = path.join(root, f)
+    if (existsSync(p)) return p
+  }
+  return null
+}
+
+export function loadConfig(root: string): LoadedConfig {
+  const file = findConfigFile(root)
+  if (!file) return { config: defaultConfig(), file: null }
+  return { config: parseConfig(readFileSync(file, 'utf8'), path.relative(root, file) || file), file }
+}
+
+/** Parse and validate config text. `file` is used only in error messages. */
+export function parseConfig(text: string, file = 'byu.config.yaml'): ByuConfig {
+  let raw: unknown
+  try {
+    raw = YAML.parse(text)
+  } catch (e) {
+    throw new ConfigError(file, '(document)', `not valid YAML: ${(e as Error).message.split('\n')[0]}`)
+  }
+  if (raw === null || raw === undefined) return defaultConfig()
+  return validate(raw, new Ctx(file))
+}
+
+class Ctx {
+  constructor(readonly file: string) {}
+  fail(key: string, detail: string): never {
+    throw new ConfigError(this.file, key, detail)
+  }
+}
+
+type Obj = Record<string, unknown>
+
+function isObj(v: unknown): v is Obj {
+  return typeof v === 'object' && v !== null && !Array.isArray(v)
+}
+
+function obj(c: Ctx, key: string, v: unknown, allowed: readonly string[] | null): Obj {
+  if (!isObj(v)) c.fail(key, 'expected a mapping')
+  if (allowed) {
+    for (const k of Object.keys(v)) {
+      if (!allowed.includes(k)) c.fail(key ? `${key}.${k}` : k, `unknown key (expected one of: ${allowed.join(', ')})`)
+    }
+  }
+  return v
+}
+
+function str(c: Ctx, key: string, v: unknown): string {
+  if (typeof v !== 'string' || v === '') c.fail(key, 'expected a non-empty string')
+  return v
+}
+
+function num(c: Ctx, key: string, v: unknown, min: number, max = Infinity): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) c.fail(key, 'expected a number')
+  if (v < min || v > max) c.fail(key, `expected a number from ${min}${max === Infinity ? '' : ` to ${max}`}`)
+  return v
+}
+
+function int(c: Ctx, key: string, v: unknown, min: number): number {
+  const n = num(c, key, v, min)
+  if (!Number.isInteger(n)) c.fail(key, 'expected a whole number')
+  return n
+}
+
+function oneOf<T extends string>(c: Ctx, key: string, v: unknown, options: readonly T[]): T {
+  if (typeof v !== 'string' || !options.includes(v as T)) c.fail(key, `expected one of: ${options.join(', ')}`)
+  return v as T
+}
+
+function strList(c: Ctx, key: string, v: unknown): string[] {
+  if (typeof v === 'string') return [v]
+  if (!Array.isArray(v)) c.fail(key, 'expected a list of strings')
+  return v.map((x, i) => str(c, `${key}[${i}]`, x))
+}
+
+function strMap(c: Ctx, key: string, v: unknown): Record<string, string> {
+  const o = obj(c, key, v, null)
+  const out: Record<string, string> = {}
+  for (const [k, x] of Object.entries(o)) out[k] = typeof x === 'number' || typeof x === 'boolean' ? String(x) : str(c, `${key}.${k}`, x)
+  return out
+}
+
+const TOP_KEYS = ['suites', 'budgets', 'ab', 'mutate', 'embeddings', 'inference', 'preset', 'rules', 'overrides'] as const
+const SUITE_KEYS = ['runner', 'cwd', 'run', 'report', 'format', 'tests', 'code', 'layers', 'variants', 'env', 'timeout'] as const
+const VARIANT_KEYS = ['run', 'report', 'format', 'env'] as const
+const RULE_LEVELS: readonly RuleLevel[] = ['off', 'warn', 'error']
+
+function validate(raw: unknown, c: Ctx): ByuConfig {
+  const top = obj(c, '', raw, TOP_KEYS)
+  const cfg = defaultConfig()
+
+  if (top.suites !== undefined && top.suites !== null) {
+    const suites = obj(c, 'suites', top.suites, null)
+    for (const [name, s] of Object.entries(suites)) cfg.suites[name] = suite(c, `suites.${name}`, s)
+  }
+  section(c, 'budgets', top.budgets, cfg.budgets, {
+    small_ms: (k, v) => num(c, k, v, 0),
+    medium_ms: (k, v) => num(c, k, v, 0),
+    top_percent: (k, v) => num(c, k, v, 0, 100),
+    slow_factor: (k, v) => num(c, k, v, 1),
+  })
+  if (cfg.budgets.medium_ms < cfg.budgets.small_ms) c.fail('budgets.medium_ms', 'must not be below budgets.small_ms')
+  section(c, 'ab', top.ab, cfg.ab, {
+    reps: (k, v) => int(c, k, v, 1),
+    max_load: (k, v) => num(c, k, v, 0),
+    min_gain: (k, v) => num(c, k, v, 0),
+    max_retries: (k, v) => int(c, k, v, 0),
+    seed: (k, v) => int(c, k, v, 0),
+  })
+  section(c, 'mutate', top.mutate, cfg.mutate, { cap: (k, v) => int(c, k, v, 1), seed: (k, v) => int(c, k, v, 0) })
+  if (top.embeddings !== undefined && top.embeddings !== null) {
+    const e = obj(c, 'embeddings', top.embeddings, ['url', 'model'])
+    cfg.embeddings = { url: str(c, 'embeddings.url', e.url), model: str(c, 'embeddings.model', e.model) }
+  }
+  if (top.inference !== undefined) {
+    // YAML reads a bare `off` as the string "off"; accept booleans as well.
+    const v = top.inference === false ? 'off' : top.inference === true ? 'on' : top.inference
+    cfg.inference = oneOf(c, 'inference', v, ['off', 'on'] as const)
+  }
+  if (top.preset !== undefined) cfg.preset = oneOf(c, 'preset', top.preset, ['recommended', 'strict'] as const)
+  if (top.rules !== undefined && top.rules !== null) cfg.rules = rules(c, 'rules', top.rules)
+  if (top.overrides !== undefined && top.overrides !== null) {
+    if (!Array.isArray(top.overrides)) c.fail('overrides', 'expected a list')
+    cfg.overrides = top.overrides.map((o, i) => {
+      const k = `overrides[${i}]`
+      const v = obj(c, k, o, ['files', 'rules'])
+      return { files: strList(c, `${k}.files`, v.files), rules: rules(c, `${k}.rules`, v.rules ?? {}) }
+    })
+  }
+  return cfg
+}
+
+/** Validate a flat mapping of known keys into `target`, one parser per key. */
+function section<T extends object>(c: Ctx, key: string, raw: unknown, target: T, spec: { [K in keyof T]: (k: string, v: unknown) => T[K] }) {
+  if (raw === undefined || raw === null) return
+  const o = obj(c, key, raw, Object.keys(spec))
+  for (const k of Object.keys(spec) as (keyof T & string)[]) {
+    if (o[k] !== undefined) target[k] = spec[k](`${key}.${k}`, o[k])
+  }
+}
+
+function suite(c: Ctx, key: string, raw: unknown): SuiteConfig {
+  const s = obj(c, key, raw, SUITE_KEYS)
+  if (s.runner === undefined) c.fail(`${key}.runner`, `required (one of: ${RUNNER_KINDS.join(', ')})`)
+  const out: SuiteConfig = {
+    runner: oneOf(c, `${key}.runner`, s.runner, RUNNER_KINDS),
+    cwd: s.cwd === undefined ? '.' : str(c, `${key}.cwd`, s.cwd),
+    tests: s.tests === undefined ? [] : strList(c, `${key}.tests`, s.tests),
+    code: s.code === undefined ? [] : strList(c, `${key}.code`, s.code),
+    layers: s.layers === undefined ? {} : strMap(c, `${key}.layers`, s.layers),
+    variants: {},
+    env: s.env === undefined ? {} : strMap(c, `${key}.env`, s.env),
+    timeout: s.timeout === undefined ? SUITE_DEFAULTS.timeout : num(c, `${key}.timeout`, s.timeout, 1),
+  }
+  if (path.isAbsolute(out.cwd)) c.fail(`${key}.cwd`, 'must be relative to the project root')
+  if (s.run !== undefined) out.run = str(c, `${key}.run`, s.run)
+  if (s.report !== undefined) out.report = str(c, `${key}.report`, s.report)
+  if (s.format !== undefined) out.format = oneOf(c, `${key}.format`, s.format, REPORT_FORMATS)
+  if (s.variants !== undefined && s.variants !== null) {
+    const vs = obj(c, `${key}.variants`, s.variants, null)
+    for (const [name, v] of Object.entries(vs)) out.variants[name] = variant(c, `${key}.variants.${name}`, v)
+  }
+  return out
+}
+
+function variant(c: Ctx, key: string, raw: unknown): VariantConfig {
+  const o = obj(c, key, raw, VARIANT_KEYS)
+  const out: VariantConfig = {}
+  if (o.run !== undefined) out.run = str(c, `${key}.run`, o.run)
+  if (o.report !== undefined) out.report = str(c, `${key}.report`, o.report)
+  if (o.format !== undefined) out.format = oneOf(c, `${key}.format`, o.format, REPORT_FORMATS)
+  if (o.env !== undefined) out.env = strMap(c, `${key}.env`, o.env)
+  return out
+}
+
+function rules(c: Ctx, key: string, raw: unknown): Record<string, RuleSetting> {
+  const o = obj(c, key, raw, null)
+  const out: Record<string, RuleSetting> = {}
+  for (const [id, v] of Object.entries(o)) {
+    const k = `${key}.${id}`
+    if (typeof v === 'string') out[id] = oneOf(c, k, v, RULE_LEVELS)
+    else if (Array.isArray(v) && (v.length === 1 || v.length === 2)) {
+      const level = oneOf(c, `${k}[0]`, v[0], RULE_LEVELS)
+      out[id] = v.length === 1 ? [level] : [level, obj(c, `${k}[1]`, v[1], null)]
+    } else c.fail(k, 'expected off, warn, error or [level, { options }]')
+  }
+  return out
+}
