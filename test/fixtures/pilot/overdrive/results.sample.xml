@@ -1,0 +1,248 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuites tests="123" failures="0" errors="0"><testsuite id="0" name="attract_test" package="tests/integration" timestamp="2026-12-19T20:51:49" hostname="localhost" tests="2" failures="0" errors="0" skipped="0" flaky="0" time="3.492"><testcase name="test_focus_loss_and_hidden_tab_stop_and_prevent_it" classname="attract_test" time="2.833">
+		</testcase>
+		<testcase name="test_an_emulated_tap_switches_to_touch" classname="attract_test" time="0.637">
+		</testcase>
+	</testsuite><testsuite id="1" name="breakwater_scene_test" package="tests/integration" timestamp="2026-12-19T20:51:53" hostname="localhost" tests="1" failures="0" errors="0" skipped="0" flaky="0" time="0.084"><testcase name="test_the_breakwater_is_drawn_and_tracked_without_words" classname="breakwater_scene_test" time="0.067">
+		</testcase>
+	</testsuite><testsuite id="2" name="carrier_scene_test" package="tests/integration" timestamp="2026-12-19T20:51:53" hostname="localhost" tests="1" failures="0" errors="0" skipped="0" flaky="0" time="0.946"><testcase name="test_fork_banner_status_results_and_garage_in_the_real_game" classname="carrier_scene_test" time="0.927">
+		</testcase>
+	</testsuite><testsuite id="3" name="cheats_scene_test" package="tests/integration" timestamp="2026-12-19T20:51:54" hostname="localhost" tests="1" failures="0" errors="0" skipped="0" flaky="0" time="4.487"><testcase name="test_each_toggle_is_one_tap_and_back_returns_to_the_mode_step" classname="cheats_scene_test" time="4.469">
+		</testcase>
+	</testsuite><testsuite id="4" name="cinder_pass_scene_test" package="tests/integration" timestamp="2026-12-19T20:51:58" hostname="localhost" tests="1" failures="0" errors="0" skipped="0" flaky="0" time="0.161"><testcase name="test_brazier_fan_reads_from_its_tell_at_every_phone_size" classname="cinder_pass_scene_test" time="0.142">
+		</testcase>
+	</testsuite><testsuite id="5" name="colossus_scene_test" package="tests/integration" timestamp="2026-12-19T20:51:58" hostname="localhost" tests="1" failures="0" errors="0" skipped="0" flaky="0" time="0.187"><testcase name="test_at_most_sixteen_meshes_built_once" classname="colossus_scene_test" time="0.168">
+		</testcase>
+	</testsuite><testsuite id="6" name="gale_anchor_scene_test" package="tests/integration" timestamp="2026-12-19T20:51:59" hostname="localhost" tests="1" failures="0" errors="0" skipped="0" flaky="0" time="0.241"><testcase name="test_anchor_drag_reads_from_its_tell_at_every_phone_size" classname="gale_anchor_scene_test" time="0.215">
+		</testcase>
+	</testsuite><testsuite id="7" name="garage_menu_test" package="tests/integration" timestamp="2026-12-19T20:51:59" hostname="localhost" tests="2" failures="0" errors="0" skipped="0" flaky="0" time="1.655"><testcase name="test_garage_lines_fit_on_one_page_at_every_phone_size_with_insets" classname="garage_menu_test" time="1.185">
+		</testcase>
+		<testcase name="test_tap_to_the_last_line_and_tap_to_buy_on_the_smallest_phone" classname="garage_menu_test" time="0.447">
+		</testcase>
+	</testsuite><testsuite id="8" name="grand_toll_scene_test" package="tests/integration" timestamp="2026-12-19T20:52:01" hostname="localhost" tests="1" failures="0" errors="0" skipped="0" flaky="0" time="1.210"><testcase name="test_coin_volley_reads_from_its_tell_at_every_phone_size" classname="grand_toll_scene_test" time="1.181">
+		</testcase>
+	</testsuite><testsuite id="9" name="hud_words_test" package="tests/integration" timestamp="2026-12-19T20:52:02" hostname="localhost" tests="1" failures="0" errors="0" skipped="0" flaky="0" time="0.084"><testcase name="test_route_track_colour_says_what_it_counts" classname="hud_words_test" time="0.063">
+		</testcase>
+	</testsuite><testsuite id="12" name="main_scene_test" package="tests/integration" timestamp="2026-12-19T20:52:02" hostname="localhost" tests="7" failures="0" errors="0" skipped="0" flaky="0" time="6.447"><testcase name="test_mouse_biker_selector_emits_selection_and_keeps_weapon" classname="main_scene_test" time="0.296">
+		</testcase>
+		<testcase name="test_hit_count_strip_and_popup_fit_every_phone_size" classname="main_scene_test" time="0.330">
+		</testcase>
+		<testcase name="test_no_entry_without_hits_or_a_top_five_place" classname="main_scene_test" time="0.147">
+		</testcase>
+		<testcase name="test_initials_layout_fits_every_phone_size_and_rotation_keeps_the_letters" classname="main_scene_test" time="3.282">
+		</testcase>
+		<testcase name="test_a_failed_initials_save_keeps_the_entry_open_for_retry" classname="main_scene_test" time="0.277">
+		</testcase>
+		<testcase name="test_expert_toggles_by_touch_mouse_and_keyboard_in_the_garage_only" classname="main_scene_test" time="0.917">
+		</testcase>
+		<testcase name="test_premise_shows_once_and_from_the_story_button" classname="main_scene_test" time="1.156">
+		</testcase>
+	</testsuite><testsuite id="25" name="backup_test" package="tests/unit" timestamp="2026-12-19T20:52:46" hostname="localhost" tests="2" failures="0" errors="0" skipped="0" flaky="0" time="60.033"><testcase name="test_two_strikes_keep_the_boss_fight_lengths_on_colossus" classname="backup_test" time="22.218">
+		</testcase>
+		<testcase name="test_two_strikes_keep_the_boss_fight_lengths_on_neon" classname="backup_test" time="37.797">
+		</testcase>
+	</testsuite><testsuite id="37" name="boss_rush_balance_test" package="tests/unit" timestamp="2026-12-19T20:54:27" hostname="localhost" tests="2" failures="0" errors="0" skipped="0" flaky="0" time="7.253"><testcase name="test_the_strongest_build_on_mortar_still_fights_each_rush_boss_8_seconds" classname="boss_rush_balance_test" time="3.583">
+		</testcase>
+		<testcase name="test_the_strongest_build_on_spotlight_still_fights_each_rush_boss_8_seconds" classname="boss_rush_balance_test" time="3.652">
+		</testcase>
+	</testsuite><testsuite id="45" name="drums_test" package="tests/unit" timestamp="2026-12-19T20:54:55" hostname="localhost" tests="1" failures="0" errors="0" skipped="0" flaky="0" time="71.484"><testcase name="test_full_routes_with_drums_see_at_least_four_and_four_shoulder_guns_and_the_rider_still_wins" classname="drums_test" time="71.467">
+		</testcase>
+	</testsuite><testsuite id="12" name="main_scene_test" package="tests/integration" timestamp="2026-12-19T20:52:25" hostname="localhost" tests="6" failures="0" errors="0" skipped="0" flaky="0" time="6.183"><testcase name="test_ground_wheels_meet_road_and_flying_meshes_clear_the_bike" classname="main_scene_test" time="0.074">
+		</testcase>
+		<testcase name="test_keyboard_loadout_selection_feedback_and_launch" classname="main_scene_test" time="0.186">
+		</testcase>
+		<testcase name="test_next_gate_is_visible_above_the_thumbs_for_over_two_seconds" classname="main_scene_test" time="3.287">
+		</testcase>
+		<testcase name="test_continue_screen_fits_every_phone_size" classname="main_scene_test" time="1.234">
+		</testcase>
+		<testcase name="test_the_unlock_notice_shows_once_after_the_last_main_stage_gold" classname="main_scene_test" time="0.518">
+		</testcase>
+		<testcase name="test_partner_line_at_ride_start_and_clear_line_on_results" classname="main_scene_test" time="0.798">
+		</testcase>
+	</testsuite><testsuite id="25" name="backup_test" package="tests/unit" timestamp="2026-12-19T20:52:37" hostname="localhost" tests="1" failures="0" errors="0" skipped="0" flaky="0" time="22.318"><testcase name="test_two_strikes_keep_the_boss_fight_lengths_on_lumen" classname="backup_test" time="22.297">
+		</testcase>
+	</testsuite><testsuite id="12" name="main_scene_test" package="tests/integration" timestamp="2026-12-19T20:52:03" hostname="localhost" tests="5" failures="0" errors="0" skipped="0" flaky="0" time="2.994"><testcase name="test_start_pause_focus_and_restart_wiring" classname="main_scene_test" time="0.196">
+		</testcase>
+		<testcase name="test_window_focus_notification_pauses_and_clears_held_controls" classname="main_scene_test" time="0.174">
+		</testcase>
+		<testcase name="test_hit_popup_fades_after_one_second_and_never_retriggers_on_resize_or_resume" classname="main_scene_test" time="0.426">
+		</testcase>
+		<testcase name="test_results_layout_with_both_buttons_and_a_tap_starts_the_bonus" classname="main_scene_test" time="1.924">
+		</testcase>
+		<testcase name="test_a_styled_win_changes_the_form_from_the_next_launch" classname="main_scene_test" time="0.238">
+		</testcase>
+	</testsuite><testsuite id="24" name="backup_test" package="tests/unit" timestamp="2026-12-19T20:52:39" hostname="localhost" tests="3" failures="0" errors="0" skipped="0" flaky="0" time="108.659"><testcase name="test_two_strikes_keep_the_boss_fight_lengths_on_keelshadow" classname="backup_test" time="22.605">
+		</testcase>
+		<testcase name="test_two_strikes_keep_the_boss_fight_lengths_on_drydock" classname="backup_test" time="43.568">
+		</testcase>
+		<testcase name="test_two_strikes_keep_the_boss_fight_lengths_on_crown" classname="backup_test" time="42.465">
+		</testcase>
+	</testsuite><testsuite id="36" name="boss_rush_balance_test" package="tests/unit" timestamp="2026-12-19T20:55:34" hostname="localhost" tests="2" failures="0" errors="0" skipped="0" flaky="0" time="6.505"><testcase name="test_the_strongest_build_on_stomp_still_fights_each_rush_boss_8_seconds" classname="boss_rush_balance_test" time="3.103">
+		</testcase>
+		<testcase name="test_the_strongest_build_on_torpedo_still_fights_each_rush_boss_8_seconds" classname="boss_rush_balance_test" time="3.387">
+		</testcase>
+	</testsuite><testsuite id="12" name="main_scene_test" package="tests/integration" timestamp="2026-12-19T20:52:46" hostname="localhost" tests="4" failures="0" errors="0" skipped="0" flaky="0" time="0.875"><testcase name="test_terminal_signal_banks_credits_before_garage_and_only_once" classname="main_scene_test" time="0.116">
+		</testcase>
+		<testcase name="test_lock_rings_stay_in_the_safe_area_clear_of_every_control_at_phone_sizes" classname="main_scene_test" time="0.438">
+		</testcase>
+		<testcase name="test_an_expert_clear_pays_half_again_and_marks_the_stage" classname="main_scene_test" time="0.225">
+		</testcase>
+		<testcase name="test_a_drum_draws_whole_then_split_and_drops_a_pale_disc_of_cash" classname="main_scene_test" time="0.059">
+		</testcase>
+	</testsuite><testsuite id="25" name="backup_test" package="tests/unit" timestamp="2026-12-19T20:53:09" hostname="localhost" tests="1" failures="0" errors="0" skipped="0" flaky="0" time="54.152"><testcase name="test_two_strikes_keep_the_boss_fight_lengths_on_spire" classname="backup_test" time="54.132">
+		</testcase>
+	</testsuite><testsuite id="36" name="boss_rush_balance_test" package="tests/unit" timestamp="2026-12-19T20:54:32" hostname="localhost" tests="4" failures="0" errors="0" skipped="0" flaky="0" time="28.949"><testcase name="test_the_competent_rider_beats_each_rush_boss_in_about_15_seconds_then_the_grand_toll" classname="boss_rush_balance_test" time="14.476">
+		</testcase>
+		<testcase name="test_the_strongest_build_on_pulse_still_fights_each_rush_boss_8_seconds" classname="boss_rush_balance_test" time="4.639">
+		</testcase>
+		<testcase name="test_the_strongest_build_on_scatter_still_fights_each_rush_boss_8_seconds" classname="boss_rush_balance_test" time="5.768">
+		</testcase>
+		<testcase name="test_the_strongest_build_on_missile_still_fights_each_rush_boss_8_seconds" classname="boss_rush_balance_test" time="4.042">
+		</testcase>
+	</testsuite><testsuite id="48" name="drums_test" package="tests/unit" timestamp="2026-12-19T20:55:23" hostname="localhost" tests="1" failures="0" errors="0" skipped="0" flaky="0" time="0.096"><testcase name="test_a_drum_is_due_every_20_seconds_from_10_in_lanes_left_right_centre" classname="drums_test" time="0.078">
+		</testcase>
+	</testsuite><testsuite id="10" name="main_scene_test" package="tests/integration" timestamp="2026-12-19T20:52:52" hostname="localhost" tests="8" failures="0" errors="0" skipped="0" flaky="0" time="7.176"><testcase name="test_campaign_transition_retry_completion_and_save_failure" classname="main_scene_test" time="1.441">
+		</testcase>
+		<testcase name="test_results_garage_pause_and_status_show_hits_and_medals" classname="main_scene_test" time="0.380">
+		</testcase>
+		<testcase name="test_gate_banners_status_and_reward_in_the_real_game_fit_every_phone_size" classname="main_scene_test" time="0.622">
+		</testcase>
+		<testcase name="test_bonus_run_is_offered_once_after_a_banked_win_and_banks_apart" classname="main_scene_test" time="0.793">
+		</testcase>
+		<testcase name="test_bonus_waits_for_the_win_to_bank" classname="main_scene_test" time="0.152">
+		</testcase>
+		<testcase name="test_the_strip_shows_half_credits_after_a_continue" classname="main_scene_test" time="0.069">
+		</testcase>
+		<testcase name="test_an_unlocked_save_boots_with_expert_off_and_no_notice" classname="main_scene_test" time="0.179">
+		</testcase>
+		<testcase name="test_expert_toggle_notice_and_results_fit_every_phone_size" classname="main_scene_test" time="3.490">
+		</testcase>
+	</testsuite><testsuite id="36" name="boss_rush_balance_test" package="tests/unit" timestamp="2026-12-19T20:54:41" hostname="localhost" tests="1" failures="0" errors="0" skipped="0" flaky="0" time="44.187"><testcase name="test_drums_do_not_shortcut_the_rush" classname="boss_rush_balance_test" time="44.172">
+		</testcase>
+	</testsuite><testsuite id="46" name="drums_test" package="tests/unit" timestamp="2026-12-19T20:55:38" hostname="localhost" tests="1" failures="0" errors="0" skipped="0" flaky="0" time="0.094"><testcase name="test_pause_and_salvage_freeze_retry_resets_and_boss_entry_clears" classname="drums_test" time="0.076">
+		</testcase>
+	</testsuite><testsuite id="17" name="main_scene_test" package="tests/integration" timestamp="2026-12-19T20:52:10" hostname="localhost" tests="7" failures="0" errors="0" skipped="0" flaky="0" time="3.510"><testcase name="test_stage_picker_lists_unlocked_stages_and_key_t_cycles_them" classname="main_scene_test" time="0.404">
+		</testcase>
+		<testcase name="test_wave_actors_render_and_are_removed_at_boss_transition" classname="main_scene_test" time="0.103">
+		</testcase>
+		<testcase name="test_choice_input_is_not_a_fire_or_purchase" classname="main_scene_test" time="0.123">
+		</testcase>
+		<testcase name="test_bonus_banners_fit_every_phone_size" classname="main_scene_test" time="0.580">
+		</testcase>
+		<testcase name="test_continue_by_keyboard_then_a_plain_defeat_with_half_credits" classname="main_scene_test" time="0.227">
+		</testcase>
+		<testcase name="test_leaving_with_the_entry_open_saves_the_letters" classname="main_scene_test" time="0.412">
+		</testcase>
+		<testcase name="test_story_screen_fits_every_phone_size" classname="main_scene_test" time="1.621">
+		</testcase>
+	</testsuite><testsuite id="29" name="backup_test" package="tests/unit" timestamp="2026-12-19T20:52:57" hostname="localhost" tests="2" failures="0" errors="0" skipped="0" flaky="0" time="73.676"><testcase name="test_two_strikes_keep_the_boss_fight_lengths_on_tempest" classname="backup_test" time="23.200">
+		</testcase>
+		<testcase name="test_two_strikes_keep_the_boss_fight_lengths_on_slagworks" classname="backup_test" time="50.458">
+		</testcase>
+	</testsuite><testsuite id="41" name="boss_rush_balance_test" package="tests/unit" timestamp="2026-12-19T20:54:40" hostname="localhost" tests="2" failures="0" errors="0" skipped="0" flaky="0" time="8.251"><testcase name="test_the_strongest_build_on_rail_still_fights_each_rush_boss_8_seconds" classname="boss_rush_balance_test" time="3.345">
+		</testcase>
+		<testcase name="test_the_strongest_build_on_broadside_still_fights_each_rush_boss_8_seconds" classname="boss_rush_balance_test" time="4.891">
+		</testcase>
+	</testsuite><testsuite id="49" name="drums_test" package="tests/unit" timestamp="2026-12-19T20:55:21" hostname="localhost" tests="2" failures="0" errors="0" skipped="0" flaky="0" time="62.760"><testcase name="test_drums_change_no_wave_hazard_or_shoulder_gun_timing_on_a_seeded_route" classname="drums_test" time="7.603">
+		</testcase>
+		<testcase name="test_drums_change_no_wave_hazard_or_shoulder_gun_timing_for_a_firing_rider" classname="drums_test" time="55.140">
+		</testcase>
+	</testsuite><testsuite id="13" name="main_scene_test" package="tests/integration" timestamp="2026-12-19T20:52:31" hostname="localhost" tests="5" failures="0" errors="0" skipped="0" flaky="0" time="2.540"><testcase name="test_cut_off_popup_shares_the_hit_slot_and_fits_every_phone_size" classname="main_scene_test" time="0.379">
+		</testcase>
+		<testcase name="test_declining_the_bonus_changes_nothing" classname="main_scene_test" time="0.198">
+		</testcase>
+		<testcase name="test_initials_by_touch_mouse_and_keyboard_and_enter_acts_once" classname="main_scene_test" time="0.993">
+		</testcase>
+		<testcase name="test_escape_or_the_countdown_gives_up_with_the_old_payout_and_a_tap_continues" classname="main_scene_test" time="0.692">
+		</testcase>
+		<testcase name="test_expert_is_hidden_while_locked_and_x_does_nothing" classname="main_scene_test" time="0.241">
+		</testcase>
+	</testsuite><testsuite id="38" name="boss_rush_balance_test" package="tests/unit" timestamp="2026-12-19T20:53:32" hostname="localhost" tests="3" failures="0" errors="0" skipped="0" flaky="0" time="60.976"><testcase name="test_backup_strikes_do_not_shortcut_the_rush" classname="boss_rush_balance_test" time="44.156">
+		</testcase>
+		<testcase name="test_the_strongest_build_on_gale_still_fights_each_rush_boss_8_seconds" classname="boss_rush_balance_test" time="3.104">
+		</testcase>
+		<testcase name="test_the_strongest_build_on_tollbreaker_still_fights_each_rush_boss_8_seconds" classname="boss_rush_balance_test" time="13.702">
+		</testcase>
+	</testsuite><testsuite id="15" name="main_scene_test" package="tests/integration" timestamp="2026-12-19T20:52:15" hostname="localhost" tests="8" failures="0" errors="0" skipped="0" flaky="0" time="19.449"><testcase name="test_player_and_hostile_shots_render_at_their_emitters_and_pitch_to_targets" classname="main_scene_test" time="0.063">
+		</testcase>
+		<testcase name="test_lock_rings_circle_both_enemy_kinds_close_with_progress_and_hide_after_the_shot" classname="main_scene_test" time="0.222">
+		</testcase>
+		<testcase name="test_repair_gate_is_a_green_arch_the_bike_rides_under_and_dims_when_broken" classname="main_scene_test" time="0.055">
+		</testcase>
+		<testcase name="test_focus_loss_freezes_the_countdown_and_return_never_continues" classname="main_scene_test" time="0.421">
+		</testcase>
+		<testcase name="test_input_after_a_focus_loss_restarts_the_countdown" classname="main_scene_test" time="0.154">
+		</testcase>
+		<testcase name="test_stage_picker_by_touch_and_mouse_at_every_phone_size" classname="main_scene_test" time="6.728">
+		</testcase>
+		<testcase name="test_round_heading_and_two_line_briefing_at_every_phone_size" classname="main_scene_test" time="11.075">
+		</testcase>
+		<testcase name="test_drum_pickup_popups_share_the_hit_slot_and_fit_every_phone_size" classname="main_scene_test" time="0.685">
+		</testcase>
+	</testsuite><testsuite id="37" name="backup_test" package="tests/unit" timestamp="2026-12-19T20:52:57" hostname="localhost" tests="18" failures="0" errors="0" skipped="0" flaky="0" time="21.953"><testcase name="test_one_charge_at_the_start_and_off_by_default" classname="backup_test" time="0.004">
+		</testcase>
+		<testcase name="test_a_rescue_adds_a_charge_up_to_two" classname="backup_test" time="0.002">
+		</testcase>
+		<testcase name="test_a_press_with_the_dodge_ready_dodges_and_spends_nothing" classname="backup_test" time="0.002">
+		</testcase>
+		<testcase name="test_a_press_under_the_gap_does_nothing_and_a_later_one_strikes_once" classname="backup_test" time="0.003">
+		</testcase>
+		<testcase name="test_a_valid_press_spends_exactly_one_charge" classname="backup_test" time="0.002">
+		</testcase>
+		<testcase name="test_no_charge_no_effect" classname="backup_test" time="0.002">
+		</testcase>
+		<testcase name="test_every_listed_kind_takes_60_and_hazards_are_untouched" classname="backup_test" time="0.002">
+		</testcase>
+		<testcase name="test_hostile_shots_are_cleared_and_player_shots_kept" classname="backup_test" time="0.002">
+		</testcase>
+		<testcase name="test_kills_share_one_volley_pay_normally_and_are_the_riders" classname="backup_test" time="0.003">
+		</testcase>
+		<testcase name="test_a_boss_loses_six_percent_once_and_never_its_cannons" classname="backup_test" time="0.003">
+		</testcase>
+		<testcase name="test_the_next_boss_spray_gets_a_full_tell_and_keeps_its_gap" classname="backup_test" time="0.058">
+		</testcase>
+		<testcase name="test_a_guard_of_one_and_a_half_seconds_then_normal_damage" classname="backup_test" time="0.004">
+		</testcase>
+		<testcase name="test_pause_freezes_the_guard_and_the_sweep" classname="backup_test" time="0.003">
+		</testcase>
+		<testcase name="test_retry_resets_the_charges" classname="backup_test" time="0.003">
+		</testcase>
+		<testcase name="test_blocked_on_the_bonus_run_the_fork_and_the_continue_offer" classname="backup_test" time="0.004">
+		</testcase>
+		<testcase name="test_the_warning_names_the_partner_or_the_road" classname="backup_test" time="0.003">
+		</testcase>
+		<testcase name="test_two_strike_cases_cover_every_stage" classname="backup_test" time="0.002">
+		</testcase>
+		<testcase name="test_two_strikes_keep_the_boss_fight_lengths_on_cinder" classname="backup_test" time="21.797">
+		</testcase>
+	</testsuite><testsuite id="50" name="boss_rush_balance_test" package="tests/unit" timestamp="2026-12-19T20:54:28" hostname="localhost" tests="1" failures="0" errors="0" skipped="0" flaky="0" time="4.843"><testcase name="test_the_strongest_build_on_prism_still_fights_each_rush_boss_8_seconds" classname="boss_rush_balance_test" time="4.827">
+		</testcase>
+	</testsuite><testsuite id="65" name="drums_test" package="tests/unit" timestamp="2026-12-19T20:54:39" hostname="localhost" tests="14" failures="0" errors="0" skipped="0" flaky="0" time="0.141"><testcase name="test_a_drum_waits_for_a_hazard_in_its_lane_and_goes_once_the_row_is_clear" classname="drums_test" time="0.006">
+		</testcase>
+		<testcase name="test_a_drum_still_waiting_when_the_next_is_due_gives_way_with_no_backlog" classname="drums_test" time="0.020">
+		</testcase>
+		<testcase name="test_a_drum_is_skipped_when_only_the_last_entity_slot_is_free" classname="drums_test" time="0.011">
+		</testcase>
+		<testcase name="test_riding_into_a_drum_does_no_damage_and_knocks_it_aside" classname="drums_test" time="0.002">
+		</testcase>
+		<testcase name="test_drums_and_their_pickups_never_hold_a_shoulder_gun_back" classname="drums_test" time="0.002">
+		</testcase>
+		<testcase name="test_a_drum_is_the_last_lock_for_every_gun_and_never_the_partners" classname="drums_test" time="0.010">
+		</testcase>
+		<testcase name="test_boss_parts_beat_a_drum_inside_the_lock_width" classname="drums_test" time="0.002">
+		</testcase>
+		<testcase name="test_the_partner_never_shoots_a_drum_and_its_rounds_pass_one" classname="drums_test" time="0.002">
+		</testcase>
+		<testcase name="test_a_non_piercing_shot_stops_at_a_drum_and_rail_passes_through" classname="drums_test" time="0.004">
+		</testcase>
+		<testcase name="test_seekers_and_arc_break_drums_but_an_arc_chain_skips_them" classname="drums_test" time="0.005">
+		</testcase>
+		<testcase name="test_drums_break_into_repair_cash_shield_cash_in_their_lane_and_are_not_kills" classname="drums_test" time="0.005">
+		</testcase>
+		<testcase name="test_each_drum_pickup_restores_or_pays_its_amount_up_to_its_cap" classname="drums_test" time="0.002">
+		</testcase>
+		<testcase name="test_the_popup_holds_one_second_fades_and_freezes_with_ride_time" classname="drums_test" time="0.002">
+		</testcase>
+		<testcase name="test_no_drums_on_a_bonus_run_or_with_drums_off" classname="drums_test" time="0.026">
+		</testcase>
+	</testsuite></testsuites>

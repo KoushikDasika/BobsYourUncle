@@ -1,0 +1,1024 @@
+./e2e/support/run.sh "$@"
+e2e: partition 0 (app :14010, fake LLM :18181)
+[WebServer]      warning: using single-quoted strings to represent charlists is deprecated.
+[WebServer]      Use ~c"" if you indeed want a charlist or use "" instead.
+[WebServer]      You may run "mix format --migrate" to change all single-quoted
+[WebServer]      strings to use the ~c sigil and fix this warning.
+[WebServer]      │
+[WebServer]  264 │   defp handle_token(lexer, original, doc, type, skip, _data, lines) when type in '-_' do
+[WebServer]      │                                                                                  ~
+[WebServer]      │
+[WebServer]      └─ lib/decoder.ex:264:82
+[WebServer] 
+[WebServer]      warning: using single-quoted strings to represent charlists is deprecated.
+[WebServer]      Use ~c"" if you indeed want a charlist or use "" instead.
+[WebServer]      You may run "mix format --migrate" to change all single-quoted
+[WebServer]      strings to use the ~c sigil and fix this warning.
+[WebServer]      │
+[WebServer]  371 │       {:ok, {type, _skip, _data, _lines}} when type in '-+' ->
+[WebServer]      │                                                        ~
+[WebServer]      │
+[WebServer]      └─ lib/decoder.ex:371:56
+[WebServer] 
+[WebServer]      warning: using single-quoted strings to represent charlists is deprecated.
+[WebServer]      Use ~c"" if you indeed want a charlist or use "" instead.
+[WebServer]      You may run "mix format --migrate" to change all single-quoted
+[WebServer]      strings to use the ~c sigil and fix this warning.
+[WebServer]      │
+[WebServer]  419 │           {:ok, {:alpha, _, <<c::utf8>>, _}} when c in 'eE' ->
+[WebServer]      │                                                        ~
+[WebServer]      │
+[WebServer]      └─ lib/decoder.ex:419:56
+[WebServer] 
+[WebServer]      warning: using single-quoted strings to represent charlists is deprecated.
+[WebServer]      Use ~c"" if you indeed want a charlist or use "" instead.
+[WebServer]      You may run "mix format --migrate" to change all single-quoted
+[WebServer]      strings to use the ~c sigil and fix this warning.
+[WebServer]      │
+[WebServer]  474 │       {:ok, {:alpha, _, <<c::utf8>>, _}} when c in 'eE' ->
+[WebServer]      │                                                    ~
+[WebServer]      │
+[WebServer]      └─ lib/decoder.ex:474:52
+[WebServer] 
+[WebServer]      warning: using single-quoted strings to represent charlists is deprecated.
+[WebServer]      Use ~c"" if you indeed want a charlist or use "" instead.
+[WebServer]      You may run "mix format --migrate" to change all single-quoted
+[WebServer]      strings to use the ~c sigil and fix this warning.
+[WebServer]      │
+[WebServer]  514 │       {:ok, {sign, _, _, _}} when sign in '-+' and last == ?e ->
+[WebServer]      │                                           ~
+[WebServer]      │
+[WebServer]      └─ lib/decoder.ex:514:43
+[WebServer] 
+[WebServer]      warning: using single-quoted strings to represent charlists is deprecated.
+[WebServer]      Use ~c"" if you indeed want a charlist or use "" instead.
+[WebServer]      You may run "mix format --migrate" to change all single-quoted
+[WebServer]      strings to use the ~c sigil and fix this warning.
+[WebServer]      │
+[WebServer]  518 │       {:ok, {:alpha, _, <<c::utf8>>, _}} when c in 'eE' and signal == ?. ->
+[WebServer]      │                                                    ~
+[WebServer]      │
+[WebServer]      └─ lib/decoder.ex:518:52
+[WebServer] 
+[WebServer]      warning: using single-quoted strings to represent charlists is deprecated.
+[WebServer]      Use ~c"" if you indeed want a charlist or use "" instead.
+[WebServer]      You may run "mix format --migrate" to change all single-quoted
+[WebServer]      strings to use the ~c sigil and fix this warning.
+[WebServer]      │
+[WebServer]  522 │       {:ok, {?_, skip, _, lines}} when last not in '_e.' ->
+[WebServer]      │                                                    ~
+[WebServer]      │
+[WebServer]      └─ lib/decoder.ex:522:52
+[WebServer] 
+[WebServer]      warning: using single-quoted strings to represent charlists is deprecated.
+[WebServer]      Use ~c"" if you indeed want a charlist or use "" instead.
+[WebServer]      You may run "mix format --migrate" to change all single-quoted
+[WebServer]      strings to use the ~c sigil and fix this warning.
+[WebServer]      │
+[WebServer]  538 │       {:ok, {type, skip, data, lines}} when last in 'e.' ->
+[WebServer]      │                                                     ~
+[WebServer]      │
+[WebServer]      └─ lib/decoder.ex:538:53
+[WebServer] 
+[WebServer]      warning: using single-quoted strings to represent charlists is deprecated.
+[WebServer]      Use ~c"" if you indeed want a charlist or use "" instead.
+[WebServer]      You may run "mix format --migrate" to change all single-quoted
+[WebServer]      strings to use the ~c sigil and fix this warning.
+[WebServer]      │
+[WebServer]  542 │       {:ok, {_type, skip, _data, lines} = token} when last not in '_e.' ->
+[WebServer]      │                                                                   ~
+[WebServer]      │
+[WebServer]      └─ lib/decoder.ex:542:67
+[WebServer] 
+[WebServer]      warning: using single-quoted strings to represent charlists is deprecated.
+[WebServer]      Use ~c"" if you indeed want a charlist or use "" instead.
+[WebServer]      You may run "mix format --migrate" to change all single-quoted
+[WebServer]      strings to use the ~c sigil and fix this warning.
+[WebServer]      │
+[WebServer]  682 │         {:ok, {sign, _, _, _}} when sign in '-+' ->
+[WebServer]      │                                             ~
+[WebServer]      │
+[WebServer]      └─ lib/decoder.ex:682:45
+[WebServer] 
+[WebServer]      warning: using single-quoted strings to represent charlists is deprecated.
+[WebServer]      Use ~c"" if you indeed want a charlist or use "" instead.
+[WebServer]      You may run "mix format --migrate" to change all single-quoted
+[WebServer]      strings to use the ~c sigil and fix this warning.
+[WebServer]      │
+[WebServer]  796 │       {:ok, {sign, _, _, _}} when sign in '-+' ->
+[WebServer]      │                                           ~
+[WebServer]      │
+[WebServer]      └─ lib/decoder.ex:796:43
+[WebServer] 
+[WebServer]      warning: using single-quoted strings to represent charlists is deprecated.
+[WebServer]      Use ~c"" if you indeed want a charlist or use "" instead.
+[WebServer]      You may run "mix format --migrate" to change all single-quoted
+[WebServer]      strings to use the ~c sigil and fix this warning.
+[WebServer]      │
+[WebServer]  916 │         {:ok, {type, skip, _, lines}} when type in '-_' ->
+[WebServer]      │                                                    ~
+[WebServer]      │
+[WebServer]      └─ lib/decoder.ex:916:52
+[WebServer] 
+[WebServer]      warning: using single-quoted strings to represent charlists is deprecated.
+[WebServer]      Use ~c"" if you indeed want a charlist or use "" instead.
+[WebServer]      You may run "mix format --migrate" to change all single-quoted
+[WebServer]      strings to use the ~c sigil and fix this warning.
+[WebServer]      │
+[WebServer]  954 │               {:ok, {type, _, _, _}} when type in '-_' ->
+[WebServer]      │                                                   ~
+[WebServer]      │
+[WebServer]      └─ lib/decoder.ex:954:51
+[WebServer] 
+[WebServer]      warning: using single-quoted strings to represent charlists is deprecated.
+[WebServer]      Use ~c"" if you indeed want a charlist or use "" instead.
+[WebServer]      You may run "mix format --migrate" to change all single-quoted
+[WebServer]      strings to use the ~c sigil and fix this warning.
+[WebServer]      │
+[WebServer]  969 │       {:ok, {type, _, _, _}} when type in '-_' ->
+[WebServer]      │                                           ~
+[WebServer]      │
+[WebServer]      └─ lib/decoder.ex:969:43
+[WebServer] 
+[WebServer]      warning: using single-quoted strings to represent charlists is deprecated.
+[WebServer]      Use ~c"" if you indeed want a charlist or use "" instead.
+[WebServer]      You may run "mix format --migrate" to change all single-quoted
+[WebServer]      strings to use the ~c sigil and fix this warning.
+[WebServer]      │
+[WebServer]  983 │           {:ok, {type, _, _, _}} when type in '-_' ->
+[WebServer]      │                                               ~
+[WebServer]      │
+[WebServer]      └─ lib/decoder.ex:983:47
+[WebServer] 
+[WebServer]      warning: the following clause will never match:
+[WebServer] 
+[WebServer]          {:datetime, {:error, :invalid_date}} ->
+[WebServer] 
+[WebServer]      it is expected to match on type:
+[WebServer] 
+[WebServer]          dynamic(
+[WebServer]            {:date,
+[WebServer]             ({:error, :invalid_date} and not {:ok, {integer(), integer(), integer()}}) or
+[WebServer]               {:error, :incompatible_calendars or :invalid_format} or {:ok, %Date{}}} and
+[WebServer]              not {:date, {:ok, %Date{}}}
+[WebServer]          )
+[WebServer] 
+[WebServer]      type warning found at:
+[WebServer]      │
+[WebServer]  722 │       {:datetime, {:error, :invalid_date}} ->
+[WebServer]      │       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+[WebServer]      │
+[WebServer]      └─ lib/decoder.ex:722: Toml.Decoder.datetime/3
+[WebServer] 
+[WebServer]      warning: the following clause will never match:
+[WebServer] 
+[WebServer]          {:datetime, {:error, reason}} ->
+[WebServer] 
+[WebServer]      it is expected to match on type:
+[WebServer] 
+[WebServer]          dynamic(
+[WebServer]            {:date,
+[WebServer]             ({:error, :invalid_date} and not {:ok, {integer(), integer(), integer()}}) or
+[WebServer]               {:error, :incompatible_calendars or :invalid_format} or {:ok, %Date{}}} and
+[WebServer]              not {:date, {:ok, %Date{}}}
+[WebServer]          )
+[WebServer] 
+[WebServer]      type warning found at:
+[WebServer]      │
+[WebServer]  725 │       {:datetime, {:error, reason}} ->
+[WebServer]      │       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+[WebServer]      │
+[WebServer]      └─ lib/decoder.ex:725: Toml.Decoder.datetime/3
+[WebServer] 
+[WebServer]      warning: the following clause will never match:
+[WebServer] 
+[WebServer]          {:error, _, _, _} = err ->
+[WebServer] 
+[WebServer]      it is expected to match on type:
+[WebServer] 
+[WebServer]          dynamic(
+[WebServer]            {:date,
+[WebServer]             ({:error, :invalid_date} and not {:ok, {integer(), integer(), integer()}}) or
+[WebServer]               {:error, :incompatible_calendars or :invalid_format} or {:ok, %Date{}}} and
+[WebServer]              not {:date, {:ok, %Date{}}}
+[WebServer]          )
+[WebServer] 
+[WebServer]      type warning found at:
+[WebServer]      │
+[WebServer]  728 │       {:error, _, _, _} = err ->
+[WebServer]      │                         ~
+[WebServer]      │
+[WebServer]      └─ lib/decoder.ex:728:25: Toml.Decoder.datetime/3
+[WebServer] 
+[WebServer]      warning: the following clause will never match:
+[WebServer] 
+[WebServer]          {:ok, {type, skip, data, lines}} ->
+[WebServer] 
+[WebServer]      it is expected to match on type:
+[WebServer] 
+[WebServer]          dynamic(
+[WebServer]            {:date,
+[WebServer]             ({:error, :invalid_date} and not {:ok, {integer(), integer(), integer()}}) or
+[WebServer]               {:error, :incompatible_calendars or :invalid_format} or {:ok, %Date{}}} and
+[WebServer]              not {:date, {:ok, %Date{}}}
+[WebServer]          )
+[WebServer] 
+[WebServer]      type warning found at:
+[WebServer]      │
+[WebServer]  731 │       {:ok, {type, skip, data, lines}} ->
+[WebServer]      │       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+[WebServer]      │
+[WebServer]      └─ lib/decoder.ex:731: Toml.Decoder.datetime/3
+[WebServer] 
+[WebServer]       warning: the following clause is redundant:
+[WebServer] 
+[WebServer]           defp include_edge_for_filtered_partitions?(edge, _edge_partition, _partitions, where_fun)
+[WebServer]                when is_function(where_fun)
+[WebServer] 
+[WebServer]       it has type:
+[WebServer] 
+[WebServer]           dynamic(), dynamic(), dynamic(), dynamic(fun())
+[WebServer] 
+[WebServer]       previous clauses have already matched on the following types:
+[WebServer] 
+[WebServer]           term(), term(), term(), nil
+[WebServer]           term(), term(), term(), fun()
+[WebServer] 
+[WebServer]       │
+[WebServer]  2902 │   defp include_edge_for_filtered_partitions?(edge, _edge_partition, _partitions, where_fun)
+[WebServer]       │        ~
+[WebServer]       │
+[WebServer]       └─ lib/multigraph.ex:2902:8: Multigraph.include_edge_for_filtered_partitions?/4
+[WebServer] 
+[WebServer]      warning: the variable "size" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  109 │     <<payload::bytes-size(size), rest::bitstring>> = remaining
+[WebServer]      │                           ~
+[WebServer]      │
+[WebServer]      └─ lib/websockex/frame.ex:109:27: WebSockex.Frame.parse_frame/1
+[WebServer] 
+[WebServer]      warning: the variable "len" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  125 │       <<payload::bytes-size(len), rest::bitstring>> = remaining
+[WebServer]      │                             ~
+[WebServer]      │
+[WebServer]      └─ lib/websockex/frame.ex:125:29: WebSockex.Frame.parse_frame/1
+[WebServer] 
+[WebServer]      warning: the variable "len" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  125 │       <<payload::bytes-size(len), rest::bitstring>> = remaining
+[WebServer]      │                             ~
+[WebServer]      │
+[WebServer]      └─ lib/websockex/frame.ex:125:29: WebSockex.Frame.parse_frame/1
+[WebServer] 
+[WebServer]      warning: the variable "len" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  145 │     <<payload::bytes-size(len), rest::bitstring>> = remaining
+[WebServer]      │                           ~
+[WebServer]      │
+[WebServer]      └─ lib/websockex/frame.ex:145:27: WebSockex.Frame.parse_frame/1
+[WebServer] 
+[WebServer]      warning: the variable "len" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  150 │     <<payload::bytes-size(len), rest::bitstring>> = remaining
+[WebServer]      │                           ~
+[WebServer]      │
+[WebServer]      └─ lib/websockex/frame.ex:150:27: WebSockex.Frame.parse_frame/1
+[WebServer] 
+[WebServer]      warning: the variable "len" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  155 │     <<payload::bytes-size(len), rest::bitstring>> = remaining
+[WebServer]      │                           ~
+[WebServer]      │
+[WebServer]      └─ lib/websockex/frame.ex:155:27: WebSockex.Frame.parse_frame/1
+[WebServer] 
+[WebServer]      warning: the variable "len" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  164 │       <<payload::bytes-size(len), rest::bitstring>> = remaining
+[WebServer]      │                             ~
+[WebServer]      │
+[WebServer]      └─ lib/websockex/frame.ex:164:29: WebSockex.Frame.parse_frame/1
+[WebServer] 
+[WebServer]      warning: the variable "len" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  171 │       <<payload::bytes-size(len), rest::bitstring>> = remaining
+[WebServer]      │                             ~
+[WebServer]      │
+[WebServer]      └─ lib/websockex/frame.ex:171:29: WebSockex.Frame.parse_frame/1
+[WebServer] 
+[WebServer]      warning: the variable "len" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  176 │       <<payload::bytes-size(len), rest::bitstring>> = remaining
+[WebServer]      │                             ~
+[WebServer]      │
+[WebServer]      └─ lib/websockex/frame.ex:176:29: WebSockex.Frame.parse_frame/1
+[WebServer] 
+[WebServer]      warning: the variable "len" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  164 │       <<payload::bytes-size(len), rest::bitstring>> = remaining
+[WebServer]      │                             ~
+[WebServer]      │
+[WebServer]      └─ lib/websockex/frame.ex:164:29: WebSockex.Frame.parse_frame/1
+[WebServer] 
+[WebServer]      warning: the variable "len" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  171 │       <<payload::bytes-size(len), rest::bitstring>> = remaining
+[WebServer]      │                             ~
+[WebServer]      │
+[WebServer]      └─ lib/websockex/frame.ex:171:29: WebSockex.Frame.parse_frame/1
+[WebServer] 
+[WebServer]      warning: the variable "len" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  176 │       <<payload::bytes-size(len), rest::bitstring>> = remaining
+[WebServer]      │                             ~
+[WebServer]      │
+[WebServer]      └─ lib/websockex/frame.ex:176:29: WebSockex.Frame.parse_frame/1
+[WebServer] 
+[WebServer]      warning: the variable "len" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  183 │     <<payload::bytes-size(len), rest::bitstring>> = remaining
+[WebServer]      │                           ~
+[WebServer]      │
+[WebServer]      └─ lib/websockex/frame.ex:183:27: WebSockex.Frame.parse_frame/1
+[WebServer] 
+[WebServer]      warning: the variable "len" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  188 │     <<payload::bytes-size(len), rest::bitstring>> = remaining
+[WebServer]      │                           ~
+[WebServer]      │
+[WebServer]      └─ lib/websockex/frame.ex:188:27: WebSockex.Frame.parse_frame/1
+[WebServer] 
+[WebServer]      warning: the variable "len" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  193 │     <<payload::bytes-size(len), rest::bitstring>> = remaining
+[WebServer]      │                           ~
+[WebServer]      │
+[WebServer]      └─ lib/websockex/frame.ex:193:27: WebSockex.Frame.parse_frame/1
+[WebServer] 
+[WebServer]      warning: the variable "len" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  199 │     <<payload::bytes-size(len), rest::bitstring>> = remaining
+[WebServer]      │                           ~
+[WebServer]      │
+[WebServer]      └─ lib/websockex/frame.ex:199:27: WebSockex.Frame.parse_frame/1
+[WebServer] 
+[WebServer]      warning: the variable "len" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  204 │     <<payload::bytes-size(len), rest::bitstring>> = remaining
+[WebServer]      │                           ~
+[WebServer]      │
+[WebServer]      └─ lib/websockex/frame.ex:204:27: WebSockex.Frame.parse_frame/1
+[WebServer] 
+[WebServer]      warning: the variable "len" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  209 │     <<payload::bytes-size(len), rest::bitstring>> = remaining
+[WebServer]      │                           ~
+[WebServer]      │
+[WebServer]      └─ lib/websockex/frame.ex:209:27: WebSockex.Frame.parse_frame/1
+[WebServer] 
+[WebServer]      warning: the variable "len" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  358 │     <<payload::bytes-size(len), rest::bitstring>> = remaining
+[WebServer]      │                           ~
+[WebServer]      │
+[WebServer]      └─ lib/websockex/frame.ex:358:27: WebSockex.Frame.parse_text_payload/3
+[WebServer] 
+[WebServer]      warning: the variable "clock_hi_size" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  547 │            <<clock_hi::bits(clock_hi_size), clock_lo::bits(8), node::bits(48)>> <-
+[WebServer]      │                             ~
+[WebServer]      │
+[WebServer]      └─ lib/uuid.ex:547:29: Uniq.UUID.parse_raw/5
+[WebServer] 
+[WebServer]      warning: the variable "clock_size" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  549 │            <<clock::uint(clock_size)>> <-
+[WebServer]      │                          ~
+[WebServer]      │
+[WebServer]      └─ lib/uuid.ex:549:26: Uniq.UUID.parse_raw/5
+[WebServer] 
+[WebServer]      warning: the variable "clock_hi_size" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  547 │            <<clock_hi::bits(clock_hi_size), clock_lo::bits(8), node::bits(48)>> <-
+[WebServer]      │                             ~
+[WebServer]      │
+[WebServer]      └─ lib/uuid.ex:547:29: Uniq.UUID.parse_raw/5
+[WebServer] 
+[WebServer]      warning: the variable "clock_size" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  549 │            <<clock::uint(clock_size)>> <-
+[WebServer]      │                          ~
+[WebServer]      │
+[WebServer]      └─ lib/uuid.ex:549:26: Uniq.UUID.parse_raw/5
+[WebServer] 
+[WebServer]      warning: the variable "clock_hi_size" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  547 │            <<clock_hi::bits(clock_hi_size), clock_lo::bits(8), node::bits(48)>> <-
+[WebServer]      │                             ~
+[WebServer]      │
+[WebServer]      └─ lib/uuid.ex:547:29: Uniq.UUID.parse_raw/5
+[WebServer] 
+[WebServer]      warning: the variable "clock_size" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  549 │            <<clock::uint(clock_size)>> <-
+[WebServer]      │                          ~
+[WebServer]      │
+[WebServer]      └─ lib/uuid.ex:549:26: Uniq.UUID.parse_raw/5
+[WebServer] 
+[WebServer]      warning: the variable "clock_hi_size" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  547 │            <<clock_hi::bits(clock_hi_size), clock_lo::bits(8), node::bits(48)>> <-
+[WebServer]      │                             ~
+[WebServer]      │
+[WebServer]      └─ lib/uuid.ex:547:29: Uniq.UUID.parse_raw/5
+[WebServer] 
+[WebServer]      warning: the variable "clock_size" is accessed inside size(...) of a bitstring but it was defined outside of the match. You must precede it with the pin operator
+[WebServer]      │
+[WebServer]  549 │            <<clock::uint(clock_size)>> <-
+[WebServer]      │                          ~
+[WebServer]      │
+[WebServer]      └─ lib/uuid.ex:549:26: Uniq.UUID.parse_raw/5
+[WebServer] 
+[WebServer] warning: "xref: [exclude: ...]" in your mix.exs file is deprecated, instead use: "elixirc_options: [no_warn_undefined: ...]"
+[WebServer]   (mix 1.20.2) lib/mix/tasks/compile.elixir.ex:243: Mix.Tasks.Compile.Elixir.xref_exclude_opts/2
+[WebServer]   (mix 1.20.2) lib/mix/tasks/compile.elixir.ex:142: Mix.Tasks.Compile.Elixir.run/1
+[WebServer]   (mix 1.20.2) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5
+[WebServer]   (mix 1.20.2) lib/mix/task.compiler.ex:299: Mix.Task.Compiler.run_compiler/2
+[WebServer]   (mix 1.20.2) lib/mix/task.compiler.ex:287: Mix.Task.Compiler.run/4
+[WebServer]   (mix 1.20.2) lib/mix/tasks/compile.all.ex:75: Mix.Tasks.Compile.All.do_run/2
+[WebServer] 
+[WebServer] warning: "xref: [exclude: ...]" in your mix.exs file is deprecated, instead use: "elixirc_options: [no_warn_undefined: ...]"
+[WebServer]   (mix 1.20.2) lib/mix/tasks/compile.elixir.ex:243: Mix.Tasks.Compile.Elixir.xref_exclude_opts/2
+[WebServer]   (mix 1.20.2) lib/mix/tasks/compile.elixir.ex:142: Mix.Tasks.Compile.Elixir.run/1
+[WebServer]   (mix 1.20.2) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5
+[WebServer]   (mix 1.20.2) lib/mix/task.compiler.ex:299: Mix.Task.Compiler.run_compiler/2
+[WebServer]   (mix 1.20.2) lib/mix/task.compiler.ex:287: Mix.Task.Compiler.run/4
+[WebServer]   (mix 1.20.2) lib/mix/tasks/compile.all.ex:75: Mix.Tasks.Compile.All.do_run/2
+[WebServer] 
+[WebServer]      warning: Lua.new/1 is undefined (module Lua is not available or is yet to be defined). Make sure the module name is correct and has been specified in full (or that an alias has been defined)
+[WebServer]      │
+[WebServer]  266 │           |> Lua.new()
+[WebServer]      │                  ~
+[WebServer]      │
+[WebServer]      └─ lib/jido_tools/lua_eval.ex:266:18: Jido.Tools.LuaEval.do_run/1
+[WebServer]      └─ lib/jido_tools/lua_eval.ex:334:16: Jido.Tools.LuaEval.lua_accepts_max_call_depth_option?/0
+[WebServer] 
+[WebServer]      warning: Lua.eval!/2 is undefined (module Lua is not available or is yet to be defined). Make sure the module name is correct and has been specified in full (or that an alias has been defined)
+[WebServer]      │
+[WebServer]  269 │         {values, _state} = Lua.eval!(lua, code)
+[WebServer]      │                                ~
+[WebServer]      │
+[WebServer]      └─ lib/jido_tools/lua_eval.ex:269:32: Jido.Tools.LuaEval.do_run/1
+[WebServer] 
+[WebServer]      warning: struct Lua.CompilerException is undefined (module Lua.CompilerException is not available or is yet to be defined)
+[WebServer]      │
+[WebServer]  279 │         e in Lua.CompilerException ->
+[WebServer]      │           ~
+[WebServer]      │
+[WebServer]      └─ lib/jido_tools/lua_eval.ex:279:11: Jido.Tools.LuaEval.do_run/1
+[WebServer] 
+[WebServer]      warning: struct Lua.RuntimeException is undefined (module Lua.RuntimeException is not available or is yet to be defined)
+[WebServer]      │
+[WebServer]  282 │         e in Lua.RuntimeException ->
+[WebServer]      │           ~
+[WebServer]      │
+[WebServer]      └─ lib/jido_tools/lua_eval.ex:282:11: Jido.Tools.LuaEval.do_run/1
+[WebServer] 
+[WebServer]      warning: Lua.encode!/2 is undefined (module Lua is not available or is yet to be defined). Make sure the module name is correct and has been specified in full (or that an alias has been defined)
+[WebServer]      │
+[WebServer]  348 │       {encoded, acc2} = Lua.encode!(acc, value)
+[WebServer]      │                             ~
+[WebServer]      │
+[WebServer]      └─ lib/jido_tools/lua_eval.ex:348:29: Jido.Tools.LuaEval.inject_globals/2
+[WebServer] 
+[WebServer]      warning: Lua.set!/3 is undefined (module Lua is not available or is yet to be defined). Make sure the module name is correct and has been specified in full (or that an alias has been defined)
+[WebServer]      │
+[WebServer]  350 │       Lua.set!(acc2, path, encoded)
+[WebServer]      │           ~
+[WebServer]      │
+[WebServer]      └─ lib/jido_tools/lua_eval.ex:350:11: Jido.Tools.LuaEval.inject_globals/2
+[WebServer] 
+
+Running 518 tests using 4 workers
+
+  ✓    4 [desktop] › tests/board/board.spec.js:7:1 › epic filter keeps a long title inside its box (846ms)
+  ✓    3 [desktop] › tests/board/board.spec.js:42:1 › the new-project dialog focuses its name box (1.1s)
+  ✓    5 [desktop] › tests/chat/compose/attachments.spec.js:80:1 › another chat drops the draft's images (546ms)
+  ✓    1 [desktop] › tests/chat/compose/attachments.spec.js:63:1 › what is no image is said so, and the message box keeps its text (1.5s)
+  ✓    6 [desktop] › tests/chat/compose/attachments.spec.js:95:1 › an image saved during an IME composition is mentioned once it ends (692ms)
+  ✓    8 [desktop] › tests/chat/compose/attachments.spec.js:128:1 › a dropped CSV uploads, shows its name and reaches the model (736ms)
+  ✓    2 [desktop] › tests/chat/compose/attachments.spec.js:26:1 › a pasted image reaches the model and stays in the transcript (2.7s)
+  ✓    9 [desktop] › tests/chat/copy.spec.js:6:1 › copy buttons put a code block and the chat link on the clipboard (1.1s)
+  ✓   12 [desktop] › tests/pages/notepad.spec.js:27:3 › a saved note is deleted, and stays gone (phone) (882ms)
+  ✓   11 [desktop] › tests/pages/notepad.spec.js:27:3 › a saved note is deleted, and stays gone (desktop) (1.4s)
+  ✓   10 [desktop] › tests/pages/notepad.spec.js:5:1 › notepad keeps focus while typing (2.1s)
+  ✓    7 [desktop] › tests/chat/compose/attachments.spec.js:115:1 › an image attaches over long polling, as on a tab whose WebSocket is slow (3.3s)
+  ✓   13 [desktop] › tests/pages/pulse.spec.js:21:3 › all teams, a team and a developer read well in light (1.8s)
+  ✓   14 [desktop] › tests/pages/pulse.spec.js:21:3 › all teams, a team and a developer read well in dark (1.9s)
+  ✓   17 [desktop] › tests/pages/pulse.spec.js:53:1 › configuration fits a phone; tables scroll inside their card (424ms)
+  ✓   18 [desktop] › tests/pages/pulse.spec.js:62:1 › a developer page fits a phone (457ms)
+  ✓   19 [desktop] › tests/pages/pulse.spec.js:72:3 › the agents page reads well in light and fits a phone (990ms)
+  ✓   15 [desktop] › tests/pages/pulse.spec.js:42:3 › configuration reads well in light (3.0s)
+  ✓   20 [desktop] › tests/pages/pulse.spec.js:72:3 › the agents page reads well in dark and fits a phone (998ms)
+  ✓   16 [desktop] › tests/pages/pulse.spec.js:42:3 › configuration reads well in dark (3.1s)
+  ✓   23 [desktop] › tests/pages/settings.spec.js:9:1 › a pipeline stage is changed and removed (493ms)
+  ✓   24 [desktop] › tests/pages/settings.spec.js:30:1 › moving a pipeline stage by keyboard keeps focus with it (475ms)
+  ✓   21 [desktop] › tests/pages/pulse.spec.js:91:3 › the data page reads well in light and fits a phone (1.7s)
+  ✓   26 [desktop] › tests/pages/smoke.spec.js:5:1 › boot + render + tabs (464ms)
+  ✓   25 [desktop] › tests/pages/settings.spec.js:54:1 › the configuration exports to a file the import opens (849ms)
+  ✓   22 [desktop] › tests/pages/pulse.spec.js:91:3 › the data page reads well in dark and fits a phone (1.8s)
+  ✓   29 [desktop] › tests/pages/theme.spec.js:43:7 › light theme › board passes color contrast (689ms)
+  ✓   28 [desktop] › tests/pages/theme.spec.js:43:7 › light theme › chat passes color contrast (796ms)
+  ✓   30 [desktop] › tests/pages/theme.spec.js:43:7 › light theme › settings passes color contrast (743ms)
+  ✓   31 [desktop] › tests/pages/theme.spec.js:43:7 › light theme › settings-models passes color contrast (683ms)
+  ✓   32 [desktop] › tests/pages/theme.spec.js:43:7 › light theme › settings-context passes color contrast (755ms)
+  ✓   33 [desktop] › tests/pages/theme.spec.js:43:7 › light theme › settings-agents passes color contrast (780ms)
+  ✓   34 [desktop] › tests/pages/theme.spec.js:43:7 › light theme › settings-mcp passes color contrast (600ms)
+  ✓   35 [desktop] › tests/pages/theme.spec.js:43:7 › light theme › settings-permissions passes color contrast (718ms)
+  ✓   36 [desktop] › tests/pages/theme.spec.js:43:7 › light theme › sessions passes color contrast (636ms)
+  ✓   37 [desktop] › tests/pages/theme.spec.js:43:7 › light theme › personas passes color contrast (765ms)
+  ✓   38 [desktop] › tests/pages/theme.spec.js:43:7 › light theme › notepad passes color contrast (559ms)
+  ✓   39 [desktop] › tests/pages/theme.spec.js:43:7 › light theme › pulse passes color contrast (749ms)
+  ✓   41 [desktop] › tests/pages/theme.spec.js:43:7 › dark theme › board passes color contrast (666ms)
+  ✓   40 [desktop] › tests/pages/theme.spec.js:43:7 › dark theme › chat passes color contrast (752ms)
+  ✓   42 [desktop] › tests/pages/theme.spec.js:43:7 › dark theme › settings passes color contrast (739ms)
+  ✓   43 [desktop] › tests/pages/theme.spec.js:43:7 › dark theme › settings-models passes color contrast (700ms)
+  ✓   44 [desktop] › tests/pages/theme.spec.js:43:7 › dark theme › settings-context passes color contrast (729ms)
+  ✓   45 [desktop] › tests/pages/theme.spec.js:43:7 › dark theme › settings-agents passes color contrast (768ms)
+  ✓   27 [desktop] › tests/pages/smoke.spec.js:21:1 › a page connects over long polling when the WebSocket cannot (4.9s)
+  ✓   46 [desktop] › tests/pages/theme.spec.js:43:7 › dark theme › settings-mcp passes color contrast (631ms)
+  ✓   47 [desktop] › tests/pages/theme.spec.js:43:7 › dark theme › settings-permissions passes color contrast (731ms)
+  ✓   48 [desktop] › tests/pages/theme.spec.js:43:7 › dark theme › sessions passes color contrast (657ms)
+  ✓   49 [desktop] › tests/pages/theme.spec.js:43:7 › dark theme › notepad passes color contrast (587ms)
+  ✓   50 [desktop] › tests/pages/theme.spec.js:43:7 › dark theme › personas passes color contrast (777ms)
+  ✓   51 [desktop] › tests/pages/theme.spec.js:43:7 › dark theme › pulse passes color contrast (656ms)
+  ✓   53 [desktop] › tests/pages/theme.spec.js:88:9 › cyberpunk by day › board passes color contrast (751ms)
+  ✓   52 [desktop] › tests/pages/theme.spec.js:88:9 › cyberpunk by day › chat passes color contrast (840ms)
+  ✓   55 [desktop] › tests/pages/theme.spec.js:88:9 › cyberpunk by day › settings-models passes color contrast (744ms)
+  ✓   54 [desktop] › tests/pages/theme.spec.js:88:9 › cyberpunk by day › settings passes color contrast (862ms)
+  ✓   56 [desktop] › tests/pages/theme.spec.js:88:9 › cyberpunk by day › settings-context passes color contrast (808ms)
+  ✓   57 [desktop] › tests/pages/theme.spec.js:88:9 › cyberpunk by day › settings-agents passes color contrast (776ms)
+  ✓   58 [desktop] › tests/pages/theme.spec.js:88:9 › cyberpunk by day › settings-mcp passes color contrast (685ms)
+  ✓   59 [desktop] › tests/pages/theme.spec.js:88:9 › cyberpunk by day › settings-permissions passes color contrast (758ms)
+  ✓   60 [desktop] › tests/pages/theme.spec.js:88:9 › cyberpunk by day › sessions passes color contrast (731ms)
+  ✓   62 [desktop] › tests/pages/theme.spec.js:88:9 › cyberpunk by day › notepad passes color contrast (673ms)
+  ✓   61 [desktop] › tests/pages/theme.spec.js:88:9 › cyberpunk by day › personas passes color contrast (779ms)
+  ✓   63 [desktop] › tests/pages/theme.spec.js:88:9 › cyberpunk by day › pulse passes color contrast (850ms)
+  ✓   64 [desktop] › tests/pages/theme.spec.js:88:9 › cyberpunk by night › chat passes color contrast (769ms)
+  ✓   65 [desktop] › tests/pages/theme.spec.js:88:9 › cyberpunk by night › board passes color contrast (738ms)
+  ✓   66 [desktop] › tests/pages/theme.spec.js:88:9 › cyberpunk by night › settings passes color contrast (785ms)
+  ✓   67 [desktop] › tests/pages/theme.spec.js:88:9 › cyberpunk by night › settings-models passes color contrast (749ms)
+  ✓   70 [desktop] › tests/pages/theme.spec.js:88:9 › cyberpunk by night › settings-mcp passes color contrast (653ms)
+  ✓   69 [desktop] › tests/pages/theme.spec.js:88:9 › cyberpunk by night › settings-agents passes color contrast (728ms)
+  ✓   68 [desktop] › tests/pages/theme.spec.js:88:9 › cyberpunk by night › settings-context passes color contrast (796ms)
+  ✓   71 [desktop] › tests/pages/theme.spec.js:88:9 › cyberpunk by night › settings-permissions passes color contrast (785ms)
+  ✓   72 [desktop] › tests/pages/theme.spec.js:88:9 › cyberpunk by night › sessions passes color contrast (591ms)
+  ✓   74 [desktop] › tests/pages/theme.spec.js:88:9 › cyberpunk by night › notepad passes color contrast (625ms)
+  ✓   73 [desktop] › tests/pages/theme.spec.js:88:9 › cyberpunk by night › personas passes color contrast (771ms)
+  ✓   75 [desktop] › tests/pages/theme.spec.js:88:9 › cyberpunk by night › pulse passes color contrast (785ms)
+  ✓   76 [desktop] › tests/pages/theme.spec.js:88:9 › death-note by day › chat passes color contrast (838ms)
+  ✓   77 [desktop] › tests/pages/theme.spec.js:88:9 › death-note by day › board passes color contrast (754ms)
+  ✓   78 [desktop] › tests/pages/theme.spec.js:88:9 › death-note by day › settings passes color contrast (747ms)
+  ✓   79 [desktop] › tests/pages/theme.spec.js:88:9 › death-note by day › settings-models passes color contrast (801ms)
+  ✓   82 [desktop] › tests/pages/theme.spec.js:88:9 › death-note by day › settings-mcp passes color contrast (682ms)
+  ✓   80 [desktop] › tests/pages/theme.spec.js:88:9 › death-note by day › settings-context passes color contrast (802ms)
+  ✓   81 [desktop] › tests/pages/theme.spec.js:88:9 › death-note by day › settings-agents passes color contrast (793ms)
+  ✓   83 [desktop] › tests/pages/theme.spec.js:88:9 › death-note by day › settings-permissions passes color contrast (764ms)
+  ✓   86 [desktop] › tests/pages/theme.spec.js:88:9 › death-note by day › notepad passes color contrast (667ms)
+  ✓   84 [desktop] › tests/pages/theme.spec.js:88:9 › death-note by day › sessions passes color contrast (745ms)
+  ✓   85 [desktop] › tests/pages/theme.spec.js:88:9 › death-note by day › personas passes color contrast (828ms)
+  ✓   87 [desktop] › tests/pages/theme.spec.js:88:9 › death-note by day › pulse passes color contrast (795ms)
+  ✓   89 [desktop] › tests/pages/theme.spec.js:88:9 › death-note by night › board passes color contrast (796ms)
+  ✓   88 [desktop] › tests/pages/theme.spec.js:88:9 › death-note by night › chat passes color contrast (872ms)
+  ✓   90 [desktop] › tests/pages/theme.spec.js:88:9 › death-note by night › settings passes color contrast (849ms)
+  ✓   91 [desktop] › tests/pages/theme.spec.js:88:9 › death-note by night › settings-models passes color contrast (747ms)
+  ✓   92 [desktop] › tests/pages/theme.spec.js:88:9 › death-note by night › settings-context passes color contrast (848ms)
+  ✓   93 [desktop] › tests/pages/theme.spec.js:88:9 › death-note by night › settings-agents passes color contrast (878ms)
+  ✓   94 [desktop] › tests/pages/theme.spec.js:88:9 › death-note by night › settings-mcp passes color contrast (806ms)
+  ✓   95 [desktop] › tests/pages/theme.spec.js:88:9 › death-note by night › settings-permissions passes color contrast (748ms)
+  ✓   96 [desktop] › tests/pages/theme.spec.js:88:9 › death-note by night › sessions passes color contrast (719ms)
+  ✓   98 [desktop] › tests/pages/theme.spec.js:88:9 › death-note by night › notepad passes color contrast (704ms)
+  ✓   97 [desktop] › tests/pages/theme.spec.js:88:9 › death-note by night › personas passes color contrast (925ms)
+  ✓   99 [desktop] › tests/pages/theme.spec.js:88:9 › death-note by night › pulse passes color contrast (873ms)
+  ✓  100 [desktop] › tests/pages/theme.spec.js:88:9 › horizon by day › chat passes color contrast (832ms)
+  ✓  101 [desktop] › tests/pages/theme.spec.js:88:9 › horizon by day › board passes color contrast (778ms)
+  ✓  102 [desktop] › tests/pages/theme.spec.js:88:9 › horizon by day › settings passes color contrast (751ms)
+  ✓  103 [desktop] › tests/pages/theme.spec.js:88:9 › horizon by day › settings-models passes color contrast (677ms)
+  ✓  104 [desktop] › tests/pages/theme.spec.js:88:9 › horizon by day › settings-context passes color contrast (845ms)
+  ✓  105 [desktop] › tests/pages/theme.spec.js:88:9 › horizon by day › settings-agents passes color contrast (799ms)
+  ✓  106 [desktop] › tests/pages/theme.spec.js:88:9 › horizon by day › settings-mcp passes color contrast (681ms)
+  ✓  107 [desktop] › tests/pages/theme.spec.js:88:9 › horizon by day › settings-permissions passes color contrast (751ms)
+  ✓  109 [desktop] › tests/pages/theme.spec.js:88:9 › horizon by day › sessions passes color contrast (582ms)
+  ✓  108 [desktop] › tests/pages/theme.spec.js:88:9 › horizon by day › personas passes color contrast (733ms)
+  ✓  110 [desktop] › tests/pages/theme.spec.js:88:9 › horizon by day › notepad passes color contrast (719ms)
+  ✓  111 [desktop] › tests/pages/theme.spec.js:88:9 › horizon by day › pulse passes color contrast (877ms)
+  ✓  112 [desktop] › tests/pages/theme.spec.js:88:9 › horizon by night › chat passes color contrast (844ms)
+  ✓  113 [desktop] › tests/pages/theme.spec.js:88:9 › horizon by night › board passes color contrast (780ms)
+  ✓  114 [desktop] › tests/pages/theme.spec.js:88:9 › horizon by night › settings passes color contrast (817ms)
+  ✓  115 [desktop] › tests/pages/theme.spec.js:88:9 › horizon by night › settings-models passes color contrast (732ms)
+  ✓  118 [desktop] › tests/pages/theme.spec.js:88:9 › horizon by night › settings-mcp passes color contrast (627ms)
+  ✓  116 [desktop] › tests/pages/theme.spec.js:88:9 › horizon by night › settings-context passes color contrast (867ms)
+  ✓  117 [desktop] › tests/pages/theme.spec.js:88:9 › horizon by night › settings-agents passes color contrast (830ms)
+  ✓  119 [desktop] › tests/pages/theme.spec.js:88:9 › horizon by night › settings-permissions passes color contrast (820ms)
+  ✓  120 [desktop] › tests/pages/theme.spec.js:88:9 › horizon by night › sessions passes color contrast (650ms)
+  ✓  122 [desktop] › tests/pages/theme.spec.js:88:9 › horizon by night › notepad passes color contrast (756ms)
+  ✓  121 [desktop] › tests/pages/theme.spec.js:88:9 › horizon by night › personas passes color contrast (826ms)
+  ✓  123 [desktop] › tests/pages/theme.spec.js:88:9 › horizon by night › pulse passes color contrast (876ms)
+  ✓  124 [desktop] › tests/pages/theme.spec.js:88:9 › factorio by day › chat passes color contrast (833ms)
+  ✓  125 [desktop] › tests/pages/theme.spec.js:88:9 › factorio by day › board passes color contrast (702ms)
+  ✓  126 [desktop] › tests/pages/theme.spec.js:88:9 › factorio by day › settings passes color contrast (815ms)
+  ✓  127 [desktop] › tests/pages/theme.spec.js:88:9 › factorio by day › settings-models passes color contrast (711ms)
+  ✓  128 [desktop] › tests/pages/theme.spec.js:88:9 › factorio by day › settings-context passes color contrast (809ms)
+  ✓  129 [desktop] › tests/pages/theme.spec.js:88:9 › factorio by day › settings-agents passes color contrast (808ms)
+  ✓  130 [desktop] › tests/pages/theme.spec.js:88:9 › factorio by day › settings-mcp passes color contrast (711ms)
+  ✓  131 [desktop] › tests/pages/theme.spec.js:88:9 › factorio by day › settings-permissions passes color contrast (785ms)
+  ✓  132 [desktop] › tests/pages/theme.spec.js:88:9 › factorio by day › sessions passes color contrast (767ms)
+  ✓  134 [desktop] › tests/pages/theme.spec.js:88:9 › factorio by day › notepad passes color contrast (649ms)
+  ✓  133 [desktop] › tests/pages/theme.spec.js:88:9 › factorio by day › personas passes color contrast (820ms)
+  ✓  135 [desktop] › tests/pages/theme.spec.js:88:9 › factorio by day › pulse passes color contrast (854ms)
+  ✓  137 [desktop] › tests/pages/theme.spec.js:88:9 › factorio by night › board passes color contrast (784ms)
+  ✓  136 [desktop] › tests/pages/theme.spec.js:88:9 › factorio by night › chat passes color contrast (863ms)
+  ✓  138 [desktop] › tests/pages/theme.spec.js:88:9 › factorio by night › settings passes color contrast (881ms)
+  ✓  139 [desktop] › tests/pages/theme.spec.js:88:9 › factorio by night › settings-models passes color contrast (688ms)
+  ✓  141 [desktop] › tests/pages/theme.spec.js:88:9 › factorio by night › settings-agents passes color contrast (824ms)
+  ✓  140 [desktop] › tests/pages/theme.spec.js:88:9 › factorio by night › settings-context passes color contrast (912ms)
+  ✓  142 [desktop] › tests/pages/theme.spec.js:88:9 › factorio by night › settings-mcp passes color contrast (695ms)
+  ✓  143 [desktop] › tests/pages/theme.spec.js:88:9 › factorio by night › settings-permissions passes color contrast (732ms)
+  ✓  144 [desktop] › tests/pages/theme.spec.js:88:9 › factorio by night › sessions passes color contrast (661ms)
+  ✓  146 [desktop] › tests/pages/theme.spec.js:88:9 › factorio by night › notepad passes color contrast (713ms)
+  ✓  145 [desktop] › tests/pages/theme.spec.js:88:9 › factorio by night › personas passes color contrast (857ms)
+  ✓  147 [desktop] › tests/pages/theme.spec.js:88:9 › factorio by night › pulse passes color contrast (767ms)
+  ✓  148 [desktop] › tests/pages/theme.spec.js:88:9 › gta6 by day › chat passes color contrast (814ms)
+  ✓  149 [desktop] › tests/pages/theme.spec.js:88:9 › gta6 by day › board passes color contrast (720ms)
+  ✓  150 [desktop] › tests/pages/theme.spec.js:88:9 › gta6 by day › settings passes color contrast (780ms)
+  ✓  151 [desktop] › tests/pages/theme.spec.js:88:9 › gta6 by day › settings-models passes color contrast (689ms)
+  ✓  152 [desktop] › tests/pages/theme.spec.js:88:9 › gta6 by day › settings-context passes color contrast (793ms)
+  ✓  153 [desktop] › tests/pages/theme.spec.js:88:9 › gta6 by day › settings-agents passes color contrast (802ms)
+  ✓  154 [desktop] › tests/pages/theme.spec.js:88:9 › gta6 by day › settings-mcp passes color contrast (674ms)
+  ✓  155 [desktop] › tests/pages/theme.spec.js:88:9 › gta6 by day › settings-permissions passes color contrast (771ms)
+  ✓  156 [desktop] › tests/pages/theme.spec.js:88:9 › gta6 by day › sessions passes color contrast (692ms)
+  ✓  158 [desktop] › tests/pages/theme.spec.js:88:9 › gta6 by day › notepad passes color contrast (692ms)
+  ✓  157 [desktop] › tests/pages/theme.spec.js:88:9 › gta6 by day › personas passes color contrast (756ms)
+  ✓  159 [desktop] › tests/pages/theme.spec.js:88:9 › gta6 by day › pulse passes color contrast (808ms)
+  ✓  161 [desktop] › tests/pages/theme.spec.js:88:9 › gta6 by night › board passes color contrast (752ms)
+  ✓  160 [desktop] › tests/pages/theme.spec.js:88:9 › gta6 by night › chat passes color contrast (851ms)
+  ✓  162 [desktop] › tests/pages/theme.spec.js:88:9 › gta6 by night › settings passes color contrast (858ms)
+  ✓  163 [desktop] › tests/pages/theme.spec.js:88:9 › gta6 by night › settings-models passes color contrast (791ms)
+  ✓  166 [desktop] › tests/pages/theme.spec.js:88:9 › gta6 by night › settings-mcp passes color contrast (709ms)
+  ✓  165 [desktop] › tests/pages/theme.spec.js:88:9 › gta6 by night › settings-agents passes color contrast (842ms)
+  ✓  164 [desktop] › tests/pages/theme.spec.js:88:9 › gta6 by night › settings-context passes color contrast (866ms)
+  ✓  167 [desktop] › tests/pages/theme.spec.js:88:9 › gta6 by night › settings-permissions passes color contrast (829ms)
+  ✓  168 [desktop] › tests/pages/theme.spec.js:88:9 › gta6 by night › sessions passes color contrast (607ms)
+  ✓  170 [desktop] › tests/pages/theme.spec.js:88:9 › gta6 by night › notepad passes color contrast (731ms)
+  ✓  169 [desktop] › tests/pages/theme.spec.js:88:9 › gta6 by night › personas passes color contrast (829ms)
+  ✓  171 [desktop] › tests/pages/theme.spec.js:88:9 › gta6 by night › pulse passes color contrast (927ms)
+  ✓  172 [desktop] › tests/pages/theme.spec.js:88:9 › halloween by day › chat passes color contrast (903ms)
+  ✓  173 [desktop] › tests/pages/theme.spec.js:88:9 › halloween by day › board passes color contrast (755ms)
+  ✓  174 [desktop] › tests/pages/theme.spec.js:88:9 › halloween by day › settings passes color contrast (825ms)
+  ✓  175 [desktop] › tests/pages/theme.spec.js:88:9 › halloween by day › settings-models passes color contrast (726ms)
+  ✓  177 [desktop] › tests/pages/theme.spec.js:88:9 › halloween by day › settings-agents passes color contrast (818ms)
+  ✓  176 [desktop] › tests/pages/theme.spec.js:88:9 › halloween by day › settings-context passes color contrast (890ms)
+  ✓  178 [desktop] › tests/pages/theme.spec.js:88:9 › halloween by day › settings-mcp passes color contrast (721ms)
+  ✓  179 [desktop] › tests/pages/theme.spec.js:88:9 › halloween by day › settings-permissions passes color contrast (789ms)
+  ✓  180 [desktop] › tests/pages/theme.spec.js:88:9 › halloween by day › sessions passes color contrast (665ms)
+  ✓  182 [desktop] › tests/pages/theme.spec.js:88:9 › halloween by day › notepad passes color contrast (720ms)
+  ✓  181 [desktop] › tests/pages/theme.spec.js:88:9 › halloween by day › personas passes color contrast (811ms)
+  ✓  183 [desktop] › tests/pages/theme.spec.js:88:9 › halloween by day › pulse passes color contrast (818ms)
+  ✓  184 [desktop] › tests/pages/theme.spec.js:88:9 › halloween by night › chat passes color contrast (841ms)
+  ✓  185 [desktop] › tests/pages/theme.spec.js:88:9 › halloween by night › board passes color contrast (742ms)
+  ✓  186 [desktop] › tests/pages/theme.spec.js:88:9 › halloween by night › settings passes color contrast (864ms)
+  ✓  187 [desktop] › tests/pages/theme.spec.js:88:9 › halloween by night › settings-models passes color contrast (823ms)
+  ✓  188 [desktop] › tests/pages/theme.spec.js:88:9 › halloween by night › settings-context passes color contrast (847ms)
+  ✓  189 [desktop] › tests/pages/theme.spec.js:88:9 › halloween by night › settings-agents passes color contrast (860ms)
+  ✓  190 [desktop] › tests/pages/theme.spec.js:88:9 › halloween by night › settings-mcp passes color contrast (817ms)
+  ✓  192 [desktop] › tests/pages/theme.spec.js:88:9 › halloween by night › sessions passes color contrast (671ms)
+  ✓  191 [desktop] › tests/pages/theme.spec.js:88:9 › halloween by night › settings-permissions passes color contrast (776ms)
+  ✓  193 [desktop] › tests/pages/theme.spec.js:88:9 › halloween by night › personas passes color contrast (799ms)
+  ✓  194 [desktop] › tests/pages/theme.spec.js:88:9 › halloween by night › notepad passes color contrast (728ms)
+  ✓  196 [desktop] › tests/pages/theme.spec.js:88:9 › thanksgiving by day › chat passes color contrast (811ms)
+  ✓  195 [desktop] › tests/pages/theme.spec.js:88:9 › halloween by night › pulse passes color contrast (881ms)
+  ✓  197 [desktop] › tests/pages/theme.spec.js:88:9 › thanksgiving by day › board passes color contrast (753ms)
+  ✓  198 [desktop] › tests/pages/theme.spec.js:88:9 › thanksgiving by day › settings passes color contrast (764ms)
+  ✓  199 [desktop] › tests/pages/theme.spec.js:88:9 › thanksgiving by day › settings-models passes color contrast (753ms)
+  ✓  200 [desktop] › tests/pages/theme.spec.js:88:9 › thanksgiving by day › settings-context passes color contrast (807ms)
+  ✓  202 [desktop] › tests/pages/theme.spec.js:88:9 › thanksgiving by day › settings-mcp passes color contrast (716ms)
+  ✓  201 [desktop] › tests/pages/theme.spec.js:88:9 › thanksgiving by day › settings-agents passes color contrast (822ms)
+  ✓  203 [desktop] › tests/pages/theme.spec.js:88:9 › thanksgiving by day › settings-permissions passes color contrast (789ms)
+  ✓  204 [desktop] › tests/pages/theme.spec.js:88:9 › thanksgiving by day › sessions passes color contrast (684ms)
+  ✓  206 [desktop] › tests/pages/theme.spec.js:88:9 › thanksgiving by day › notepad passes color contrast (671ms)
+  ✓  205 [desktop] › tests/pages/theme.spec.js:88:9 › thanksgiving by day › personas passes color contrast (877ms)
+  ✓  207 [desktop] › tests/pages/theme.spec.js:88:9 › thanksgiving by day › pulse passes color contrast (816ms)
+  ✓  209 [desktop] › tests/pages/theme.spec.js:88:9 › thanksgiving by night › board passes color contrast (790ms)
+  ✓  208 [desktop] › tests/pages/theme.spec.js:88:9 › thanksgiving by night › chat passes color contrast (882ms)
+  ✓  210 [desktop] › tests/pages/theme.spec.js:88:9 › thanksgiving by night › settings passes color contrast (829ms)
+  ✓  211 [desktop] › tests/pages/theme.spec.js:88:9 › thanksgiving by night › settings-models passes color contrast (790ms)
+  ✓  213 [desktop] › tests/pages/theme.spec.js:88:9 › thanksgiving by night › settings-agents passes color contrast (856ms)
+  ✓  212 [desktop] › tests/pages/theme.spec.js:88:9 › thanksgiving by night › settings-context passes color contrast (912ms)
+  ✓  214 [desktop] › tests/pages/theme.spec.js:88:9 › thanksgiving by night › settings-mcp passes color contrast (759ms)
+  ✓  216 [desktop] › tests/pages/theme.spec.js:88:9 › thanksgiving by night › sessions passes color contrast (650ms)
+  ✓  215 [desktop] › tests/pages/theme.spec.js:88:9 › thanksgiving by night › settings-permissions passes color contrast (847ms)
+  ✓  218 [desktop] › tests/pages/theme.spec.js:88:9 › thanksgiving by night › notepad passes color contrast (688ms)
+  ✓  217 [desktop] › tests/pages/theme.spec.js:88:9 › thanksgiving by night › personas passes color contrast (837ms)
+  ✓  221 [desktop] › tests/pages/theme.spec.js:88:9 › christmas by day › board passes color contrast (683ms)
+  ✓  219 [desktop] › tests/pages/theme.spec.js:88:9 › thanksgiving by night › pulse passes color contrast (868ms)
+  ✓  220 [desktop] › tests/pages/theme.spec.js:88:9 › christmas by day › chat passes color contrast (839ms)
+  ✓  222 [desktop] › tests/pages/theme.spec.js:88:9 › christmas by day › settings passes color contrast (758ms)
+  ✓  223 [desktop] › tests/pages/theme.spec.js:88:9 › christmas by day › settings-models passes color contrast (753ms)
+  ✓  226 [desktop] › tests/pages/theme.spec.js:88:9 › christmas by day › settings-mcp passes color contrast (654ms)
+  ✓  225 [desktop] › tests/pages/theme.spec.js:88:9 › christmas by day › settings-agents passes color contrast (794ms)
+  ✓  224 [desktop] › tests/pages/theme.spec.js:88:9 › christmas by day › settings-context passes color contrast (827ms)
+  ✓  228 [desktop] › tests/pages/theme.spec.js:88:9 › christmas by day › sessions passes color contrast (682ms)
+  ✓  227 [desktop] › tests/pages/theme.spec.js:88:9 › christmas by day › settings-permissions passes color contrast (744ms)
+  ✓  230 [desktop] › tests/pages/theme.spec.js:88:9 › christmas by day › notepad passes color contrast (640ms)
+  ✓  229 [desktop] › tests/pages/theme.spec.js:88:9 › christmas by day › personas passes color contrast (822ms)
+  ✓  231 [desktop] › tests/pages/theme.spec.js:88:9 › christmas by day › pulse passes color contrast (784ms)
+  ✓  232 [desktop] › tests/pages/theme.spec.js:88:9 › christmas by night › chat passes color contrast (817ms)
+  ✓  233 [desktop] › tests/pages/theme.spec.js:88:9 › christmas by night › board passes color contrast (810ms)
+  ✓  234 [desktop] › tests/pages/theme.spec.js:88:9 › christmas by night › settings passes color contrast (798ms)
+  ✓  235 [desktop] › tests/pages/theme.spec.js:88:9 › christmas by night › settings-models passes color contrast (755ms)
+  ✓  238 [desktop] › tests/pages/theme.spec.js:88:9 › christmas by night › settings-mcp passes color contrast (623ms)
+  ✓  236 [desktop] › tests/pages/theme.spec.js:88:9 › christmas by night › settings-context passes color contrast (836ms)
+  ✓  237 [desktop] › tests/pages/theme.spec.js:88:9 › christmas by night › settings-agents passes color contrast (827ms)
+  ✓  240 [desktop] › tests/pages/theme.spec.js:88:9 › christmas by night › sessions passes color contrast (669ms)
+  ✓  239 [desktop] › tests/pages/theme.spec.js:88:9 › christmas by night › settings-permissions passes color contrast (822ms)
+  ✓  242 [desktop] › tests/pages/theme.spec.js:88:9 › christmas by night › notepad passes color contrast (751ms)
+  ✓  241 [desktop] › tests/pages/theme.spec.js:88:9 › christmas by night › personas passes color contrast (889ms)
+  ✓  243 [desktop] › tests/pages/theme.spec.js:88:9 › christmas by night › pulse passes color contrast (808ms)
+  ✓  245 [desktop] › tests/pages/theme.spec.js:88:9 › new-year by day › board passes color contrast (690ms)
+  ✓  244 [desktop] › tests/pages/theme.spec.js:88:9 › new-year by day › chat passes color contrast (784ms)
+  ✓  246 [desktop] › tests/pages/theme.spec.js:88:9 › new-year by day › settings passes color contrast (765ms)
+  ✓  247 [desktop] › tests/pages/theme.spec.js:88:9 › new-year by day › settings-models passes color contrast (673ms)
+  ✓  249 [desktop] › tests/pages/theme.spec.js:88:9 › new-year by day › settings-agents passes color contrast (800ms)
+  ✓  248 [desktop] › tests/pages/theme.spec.js:88:9 › new-year by day › settings-context passes color contrast (815ms)
+  ✓  250 [desktop] › tests/pages/theme.spec.js:88:9 › new-year by day › settings-mcp passes color contrast (665ms)
+  ✓  251 [desktop] › tests/pages/theme.spec.js:88:9 › new-year by day › settings-permissions passes color contrast (761ms)
+  ✓  252 [desktop] › tests/pages/theme.spec.js:88:9 › new-year by day › sessions passes color contrast (670ms)
+  ✓  254 [desktop] › tests/pages/theme.spec.js:88:9 › new-year by day › notepad passes color contrast (660ms)
+  ✓  253 [desktop] › tests/pages/theme.spec.js:88:9 › new-year by day › personas passes color contrast (760ms)
+  ✓  255 [desktop] › tests/pages/theme.spec.js:88:9 › new-year by day › pulse passes color contrast (804ms)
+  ✓  257 [desktop] › tests/pages/theme.spec.js:88:9 › new-year by night › board passes color contrast (764ms)
+  ✓  256 [desktop] › tests/pages/theme.spec.js:88:9 › new-year by night › chat passes color contrast (861ms)
+  ✓  258 [desktop] › tests/pages/theme.spec.js:88:9 › new-year by night › settings passes color contrast (806ms)
+  ✓  259 [desktop] › tests/pages/theme.spec.js:88:9 › new-year by night › settings-models passes color contrast (735ms)
+  ✓  260 [desktop] › tests/pages/theme.spec.js:88:9 › new-year by night › settings-context passes color contrast (835ms)
+  ✓  262 [desktop] › tests/pages/theme.spec.js:88:9 › new-year by night › settings-mcp passes color contrast (744ms)
+  ✓  261 [desktop] › tests/pages/theme.spec.js:88:9 › new-year by night › settings-agents passes color contrast (849ms)
+  ✓  263 [desktop] › tests/pages/theme.spec.js:88:9 › new-year by night › settings-permissions passes color contrast (807ms)
+  ✓  264 [desktop] › tests/pages/theme.spec.js:88:9 › new-year by night › sessions passes color contrast (735ms)
+  ✓  265 [desktop] › tests/pages/theme.spec.js:88:9 › new-year by night › personas passes color contrast (819ms)
+  ✓  266 [desktop] › tests/pages/theme.spec.js:88:9 › new-year by night › notepad passes color contrast (785ms)
+  ✓  268 [desktop] › tests/pages/theme.spec.js:105:1 › a dressed theme swaps the brand and the tab icon, follows the toggle, and steps back (761ms)
+  ✓  267 [desktop] › tests/pages/theme.spec.js:88:9 › new-year by night › pulse passes color contrast (849ms)
+  ✓  269 [desktop] › tests/pages/theme.spec.js:168:3 › cyberpunk sends its flourish across the chat page on a desktop, then clears it (4.4s)
+  ✓  271 [desktop] › tests/pages/theme.spec.js:168:3 › horizon sends its flourish across the chat page on a desktop, then clears it (7.4s)
+  ✓  273 [desktop] › tests/pages/theme.spec.js:168:3 › gta6 sends its flourish across the chat page on a desktop, then clears it (6.4s)
+  ✓  270 [desktop] › tests/pages/theme.spec.js:168:3 › death-note sends its flourish across the chat page on a desktop, then clears it (12.0s)
+  ✓  272 [desktop] › tests/pages/theme.spec.js:168:3 › factorio sends its flourish across the chat page on a desktop, then clears it (11.4s)
+  ✓  274 [desktop] › tests/pages/theme.spec.js:168:3 › halloween sends its flourish across the chat page on a desktop, then clears it (7.9s)
+  ✓  278 [desktop] › tests/pages/theme.spec.js:178:1 › hooray sends no flourish (588ms)
+  ✓  277 [desktop] › tests/pages/theme.spec.js:168:3 › new-year sends its flourish across the chat page on a desktop, then clears it (5.9s)
+  ✓  280 [desktop] › tests/pages/theme.spec.js:195:1 › no flourish on a phone, or with reduced motion (1.3s)
+  ✓  281 [desktop] › tests/pages/theme.spec.js:210:1 › the toggle pins day or night, survives a reload, and returns to the system (707ms)
+  ✓  275 [desktop] › tests/pages/theme.spec.js:168:3 › thanksgiving sends its flourish across the chat page on a desktop, then clears it (9.9s)
+  ✓  282 [desktop] › tests/pages/theme.spec.js:239:1 › a theme takes every page, by day or by night as the system has it (650ms)
+  ✓  283 [desktop] › tests/pages/theme.spec.js:261:1 › fonts load from /fonts, not a CDN (332ms)
+  ✓  284 [desktop] › tests/session/cache.spec.js:63:1 › a cold load shows the shell, then the chat once its data is in (1.0s)
+  ✓  285 [desktop] › tests/session/cache.spec.js:81:1 › a warm hard reload shows the cached preview before the data, then the fresh chat (875ms)
+  ✓  276 [desktop] › tests/pages/theme.spec.js:168:3 › christmas sends its flourish across the chat page on a desktop, then clears it (9.9s)
+  ✓  286 [desktop] › tests/session/cache.spec.js:101:1 › the preview paints before the socket connects (885ms)
+  ✓  287 [desktop] › tests/session/cache.spec.js:111:1 › cached text stays text: HTML-shaped messages never run (801ms)
+  ✓  290 [desktop] › tests/session/cache.spec.js:200:1 › storage stays under its cap, the oldest entries going first (876ms)
+  ✓  289 [desktop] › tests/session/cache.spec.js:171:1 › storage that throws or is full leaves the chat working (951ms)
+  ✓  288 [desktop] › tests/session/cache.spec.js:122:1 › malformed, expired, foreign or extra-field entries are misses, and the chat still loads (1.7s)
+  ✓  291 [desktop] › tests/session/cache.spec.js:227:1 › a failed load says so; retry loads the chat (941ms)
+  ✓  293 [desktop] › tests/session/cache.spec.js:282:1 › a turn that ends while the load is held shows once; a reconnect reloads cleanly (1.0s)
+  ✓  279 [desktop] › tests/pages/theme.spec.js:185:1 › a new chat sends the flourish again (8.5s)
+  ✓  292 [desktop] › tests/session/cache.spec.js:242:1 › deleting a chat drops its preview; switching shows only the opened chat's (1.6s)
+  ✓  294 [iphone18promax] › tests/layout/chat-compose.spec.js:45:3 › chat composer keeps its textarea and actions usable at 320px (798ms)
+  ✓  295 [iphone18promax] › tests/layout/chat-compose.spec.js:45:3 › chat composer keeps its textarea and actions usable at 390px (878ms)
+  ✓  296 [iphone18promax] › tests/layout/chat-compose.spec.js:45:3 › chat composer keeps its textarea and actions usable at 639px (993ms)
+  ✓  299 [iphone18promax] › tests/layout/chat-header.spec.js:6:3 › chat header rows stay aligned with long titles at 390px (634ms)
+  ✓  297 [iphone18promax] › tests/layout/chat-compose.spec.js:45:3 › chat composer keeps its textarea and actions usable at 640px (964ms)
+  ✓  298 [iphone18promax] › tests/layout/chat-compose.spec.js:45:3 › chat composer keeps its textarea and actions usable at 1024px (1.2s)
+  ✓  300 [iphone18promax] › tests/layout/chat-header.spec.js:6:3 › chat header rows stay aligned with long titles at 768px (725ms)
+  ✓  301 [iphone18promax] › tests/layout/chat-header.spec.js:6:3 › chat header rows stay aligned with long titles at 1024px (788ms)
+  ✓  302 [iphone18promax] › tests/layout/chat-header.spec.js:6:3 › chat header rows stay aligned with long titles at 1568px (1.1s)
+  ✓  304 [iphone18promax] › tests/layout/controls.spec.js:6:3 › chat controls collapse at 390px (1.1s)
+  ✓  305 [iphone18promax] › tests/layout/controls.spec.js:6:3 › chat controls collapse at 820px (1.1s)
+  ✓  306 [iphone18promax] › tests/layout/controls.spec.js:6:3 › chat controls collapse at 1180px (1.2s)
+  ✓  307 [iphone18promax] › tests/layout/pages.spec.js:40:3 › chat never scrolls sideways (641ms)
+  ✓  303 [iphone18promax] › tests/layout/chat-scroll.spec.js:24:1 › opening a chat starts at the bottom without pinning a reader who scrolls up (2.0s)
+  ✓  308 [iphone18promax] › tests/layout/pages.spec.js:48:3 › chat matches the phone baseline (704ms)
+  ✓  309 [iphone18promax] › tests/layout/pages.spec.js:40:3 › board never scrolls sideways (392ms)
+  ✓  311 [iphone18promax] › tests/layout/pages.spec.js:40:3 › sessions never scrolls sideways (328ms)
+  ✓  310 [iphone18promax] › tests/layout/pages.spec.js:48:3 › board matches the phone baseline (516ms)
+  ✓  312 [iphone18promax] › tests/layout/pages.spec.js:48:3 › sessions matches the phone baseline (404ms)
+  ✓  313 [iphone18promax] › tests/layout/pages.spec.js:40:3 › personas never scrolls sideways (459ms)
+  ✓  315 [iphone18promax] › tests/layout/pages.spec.js:40:3 › settings never scrolls sideways (415ms)
+  ✓  314 [iphone18promax] › tests/layout/pages.spec.js:48:3 › personas matches the phone baseline (575ms)
+  ✓  316 [iphone18promax] › tests/layout/pages.spec.js:48:3 › settings matches the phone baseline (448ms)
+  ✓  317 [iphone18promax] › tests/layout/pages.spec.js:40:3 › settings-models never scrolls sideways (423ms)
+  ✓  319 [iphone18promax] › tests/layout/pages.spec.js:40:3 › settings-agents never scrolls sideways (373ms)
+  ✓  318 [iphone18promax] › tests/layout/pages.spec.js:48:3 › settings-models matches the phone baseline (501ms)
+  ✓  321 [iphone18promax] › tests/layout/pages.spec.js:40:3 › settings-mcp never scrolls sideways (341ms)
+  ✓  320 [iphone18promax] › tests/layout/pages.spec.js:48:3 › settings-agents matches the phone baseline (498ms)
+  ✓  323 [iphone18promax] › tests/layout/pages.spec.js:40:3 › notepad never scrolls sideways (295ms)
+  ✓  322 [iphone18promax] › tests/layout/pages.spec.js:48:3 › settings-mcp matches the phone baseline (436ms)
+  ✓  325 [iphone18promax] › tests/layout/pages.spec.js:40:3 › pulse never scrolls sideways (391ms)
+  ✓  324 [iphone18promax] › tests/layout/pages.spec.js:48:3 › notepad matches the phone baseline (511ms)
+  -  329 [iphone18promax] › tests/layout/pages.spec.js:84:1 › personas edit beside the list on desktops
+  -  328 [iphone18promax] › tests/layout/pages.spec.js:74:1 › the board fills the screen on desktops
+  ✓  327 [iphone18promax] › tests/layout/pages.spec.js:64:1 › on the phone the chat's actions sit under its title (491ms)
+  ✓  326 [iphone18promax] › tests/layout/pages.spec.js:48:3 › pulse matches the phone baseline (525ms)
+  -  333 [iphone18promax] › tests/layout/pages.spec.js:141:1 › the settings rail is a column beside the section on a wide screen
+  ✓  331 [iphone18promax] › tests/layout/pages.spec.js:117:1 › /notepad is one column (325ms)
+  ✓  332 [iphone18promax] › tests/layout/pages.spec.js:134:1 › the settings rail is a row above the section on a phone (432ms)
+  ✓  330 [iphone18promax] › tests/layout/pages.spec.js:102:1 › the persona editor shows its skills and permission fields without scrolling sideways (663ms)
+  -  334 [iphone18promax] › tests/layout/rail.spec.js:17:1 › debug opens beside the transcript and keeps its height
+  -  335 [iphone18promax] › tests/layout/rail.spec.js:39:1 › 3xl: debug and context side by side
+  -  336 [iphone18promax] › tests/layout/rail.spec.js:50:1 › the rail width drags and is remembered
+  ✓  338 [iphone18promax] › tests/layout/reviewer.spec.js:4:1 › a review round opens the reviewer with fleet spawning off (441ms)
+  ✓  337 [iphone18promax] › tests/layout/rail.spec.js:70:1 › on the phone the rail is a full-screen sheet (716ms)
+  ✓  339 [mbp13] › tests/layout/chat-compose.spec.js:45:3 › chat composer keeps its textarea and actions usable at 320px (777ms)
+  ✓  340 [mbp13] › tests/layout/chat-compose.spec.js:45:3 › chat composer keeps its textarea and actions usable at 390px (789ms)
+  ✓  341 [mbp13] › tests/layout/chat-compose.spec.js:45:3 › chat composer keeps its textarea and actions usable at 639px (1.1s)
+  ✓  344 [mbp13] › tests/layout/chat-header.spec.js:6:3 › chat header rows stay aligned with long titles at 390px (490ms)
+  ✓  342 [mbp13] › tests/layout/chat-compose.spec.js:45:3 › chat composer keeps its textarea and actions usable at 640px (1.0s)
+  ✓  343 [mbp13] › tests/layout/chat-compose.spec.js:45:3 › chat composer keeps its textarea and actions usable at 1024px (991ms)
+  ✓  345 [mbp13] › tests/layout/chat-header.spec.js:6:3 › chat header rows stay aligned with long titles at 768px (513ms)
+  ✓  346 [mbp13] › tests/layout/chat-header.spec.js:6:3 › chat header rows stay aligned with long titles at 1024px (515ms)
+  ✓  347 [mbp13] › tests/layout/chat-header.spec.js:6:3 › chat header rows stay aligned with long titles at 1568px (571ms)
+  ✓  349 [mbp13] › tests/layout/controls.spec.js:6:3 › chat controls collapse at 390px (918ms)
+  ✓  350 [mbp13] › tests/layout/controls.spec.js:6:3 › chat controls collapse at 820px (914ms)
+  -  353 [mbp13] › tests/layout/pages.spec.js:48:3 › chat matches the phone baseline
+  ✓  351 [mbp13] › tests/layout/controls.spec.js:6:3 › chat controls collapse at 1180px (943ms)
+  -  355 [mbp13] › tests/layout/pages.spec.js:48:3 › board matches the phone baseline
+  ✓  354 [mbp13] › tests/layout/pages.spec.js:40:3 › board never scrolls sideways (301ms)
+  ✓  352 [mbp13] › tests/layout/pages.spec.js:40:3 › chat never scrolls sideways (443ms)
+  -  357 [mbp13] › tests/layout/pages.spec.js:48:3 › sessions matches the phone baseline
+  -  359 [mbp13] › tests/layout/pages.spec.js:48:3 › personas matches the phone baseline
+  ✓  356 [mbp13] › tests/layout/pages.spec.js:40:3 › sessions never scrolls sideways (279ms)
+  -  361 [mbp13] › tests/layout/pages.spec.js:48:3 › settings matches the phone baseline
+  ✓  358 [mbp13] › tests/layout/pages.spec.js:40:3 › personas never scrolls sideways (393ms)
+  ✓  348 [mbp13] › tests/layout/chat-scroll.spec.js:24:1 › opening a chat starts at the bottom without pinning a reader who scrolls up (1.9s)
+  -  363 [mbp13] › tests/layout/pages.spec.js:48:3 › settings-models matches the phone baseline
+  ✓  360 [mbp13] › tests/layout/pages.spec.js:40:3 › settings never scrolls sideways (335ms)
+  -  365 [mbp13] › tests/layout/pages.spec.js:48:3 › settings-agents matches the phone baseline
+  ✓  362 [mbp13] › tests/layout/pages.spec.js:40:3 › settings-models never scrolls sideways (301ms)
+  -  367 [mbp13] › tests/layout/pages.spec.js:48:3 › settings-mcp matches the phone baseline
+  -  369 [mbp13] › tests/layout/pages.spec.js:48:3 › notepad matches the phone baseline
+  ✓  364 [mbp13] › tests/layout/pages.spec.js:40:3 › settings-agents never scrolls sideways (319ms)
+  ✓  366 [mbp13] › tests/layout/pages.spec.js:40:3 › settings-mcp never scrolls sideways (249ms)
+  -  371 [mbp13] › tests/layout/pages.spec.js:48:3 › pulse matches the phone baseline
+  -  372 [mbp13] › tests/layout/pages.spec.js:64:1 › on the phone the chat's actions sit under its title
+  ✓  368 [mbp13] › tests/layout/pages.spec.js:40:3 › notepad never scrolls sideways (224ms)
+  ✓  370 [mbp13] › tests/layout/pages.spec.js:40:3 › pulse never scrolls sideways (352ms)
+  ✓  373 [mbp13] › tests/layout/pages.spec.js:74:1 › the board fills the screen on desktops (281ms)
+  -  377 [mbp13] › tests/layout/pages.spec.js:134:1 › the settings rail is a row above the section on a phone
+  ✓  376 [mbp13] › tests/layout/pages.spec.js:117:1 › /notepad is one column (292ms)
+  ✓  375 [mbp13] › tests/layout/pages.spec.js:102:1 › the persona editor shows its skills and permission fields without scrolling sideways (526ms)
+  ✓  374 [mbp13] › tests/layout/pages.spec.js:84:1 › personas edit beside the list on desktops (562ms)
+  ✓  378 [mbp13] › tests/layout/pages.spec.js:141:1 › the settings rail is a column beside the section on a wide screen (329ms)
+  -  380 [mbp13] › tests/layout/rail.spec.js:39:1 › 3xl: debug and context side by side
+  -  382 [mbp13] › tests/layout/rail.spec.js:70:1 › on the phone the rail is a full-screen sheet
+  ✓  379 [mbp13] › tests/layout/rail.spec.js:17:1 › debug opens beside the transcript and keeps its height (788ms)
+  ✓  383 [mbp13] › tests/layout/reviewer.spec.js:4:1 › a review round opens the reviewer with fleet spawning off (402ms)
+  ✓  381 [mbp13] › tests/layout/rail.spec.js:50:1 › the rail width drags and is remembered (899ms)
+  ✓  384 [laptop15] › tests/layout/chat-compose.spec.js:45:3 › chat composer keeps its textarea and actions usable at 320px (806ms)
+  ✓  385 [laptop15] › tests/layout/chat-compose.spec.js:45:3 › chat composer keeps its textarea and actions usable at 390px (802ms)
+  ✓  386 [laptop15] › tests/layout/chat-compose.spec.js:45:3 › chat composer keeps its textarea and actions usable at 639px (819ms)
+  ✓  387 [laptop15] › tests/layout/chat-compose.spec.js:45:3 › chat composer keeps its textarea and actions usable at 640px (769ms)
+  ✓  389 [laptop15] › tests/layout/chat-header.spec.js:6:3 › chat header rows stay aligned with long titles at 390px (513ms)
+  ✓  391 [laptop15] › tests/layout/chat-header.spec.js:6:3 › chat header rows stay aligned with long titles at 1024px (476ms)
+  ✓  390 [laptop15] › tests/layout/chat-header.spec.js:6:3 › chat header rows stay aligned with long titles at 768px (587ms)
+  ✓  388 [laptop15] › tests/layout/chat-compose.spec.js:45:3 › chat composer keeps its textarea and actions usable at 1024px (985ms)
+  ✓  392 [laptop15] › tests/layout/chat-header.spec.js:6:3 › chat header rows stay aligned with long titles at 1568px (566ms)
+  ✓  394 [laptop15] › tests/layout/controls.spec.js:6:3 › chat controls collapse at 390px (955ms)
+  ✓  395 [laptop15] › tests/layout/controls.spec.js:6:3 › chat controls collapse at 820px (1.0s)
+  -  398 [laptop15] › tests/layout/pages.spec.js:48:3 › chat matches the phone baseline
+  ✓  396 [laptop15] › tests/layout/controls.spec.js:6:3 › chat controls collapse at 1180px (930ms)
+  ✓  397 [laptop15] › tests/layout/pages.spec.js:40:3 › chat never scrolls sideways (452ms)
+  -  400 [laptop15] › tests/layout/pages.spec.js:48:3 › board matches the phone baseline
+  -  402 [laptop15] › tests/layout/pages.spec.js:48:3 › sessions matches the phone baseline
+  ✓  399 [laptop15] › tests/layout/pages.spec.js:40:3 › board never scrolls sideways (318ms)
+  ✓  401 [laptop15] › tests/layout/pages.spec.js:40:3 › sessions never scrolls sideways (282ms)
+  -  404 [laptop15] › tests/layout/pages.spec.js:48:3 › personas matches the phone baseline
+  ✓  393 [laptop15] › tests/layout/chat-scroll.spec.js:24:1 › opening a chat starts at the bottom without pinning a reader who scrolls up (1.8s)
+  -  406 [laptop15] › tests/layout/pages.spec.js:48:3 › settings matches the phone baseline
+  -  408 [laptop15] › tests/layout/pages.spec.js:48:3 › settings-models matches the phone baseline
+  ✓  403 [laptop15] › tests/layout/pages.spec.js:40:3 › personas never scrolls sideways (376ms)
+  ✓  405 [laptop15] › tests/layout/pages.spec.js:40:3 › settings never scrolls sideways (295ms)
+  ✓  407 [laptop15] › tests/layout/pages.spec.js:40:3 › settings-models never scrolls sideways (301ms)
+  -  410 [laptop15] › tests/layout/pages.spec.js:48:3 › settings-agents matches the phone baseline
+  -  412 [laptop15] › tests/layout/pages.spec.js:48:3 › settings-mcp matches the phone baseline
+  ✓  409 [laptop15] › tests/layout/pages.spec.js:40:3 › settings-agents never scrolls sideways (306ms)
+  -  414 [laptop15] › tests/layout/pages.spec.js:48:3 › notepad matches the phone baseline
+  ✓  411 [laptop15] › tests/layout/pages.spec.js:40:3 › settings-mcp never scrolls sideways (289ms)
+  -  416 [laptop15] › tests/layout/pages.spec.js:48:3 › pulse matches the phone baseline
+  ✓  413 [laptop15] › tests/layout/pages.spec.js:40:3 › notepad never scrolls sideways (260ms)
+  -  417 [laptop15] › tests/layout/pages.spec.js:64:1 › on the phone the chat's actions sit under its title
+  ✓  415 [laptop15] › tests/layout/pages.spec.js:40:3 › pulse never scrolls sideways (256ms)
+  ✓  418 [laptop15] › tests/layout/pages.spec.js:74:1 › the board fills the screen on desktops (302ms)
+  -  422 [laptop15] › tests/layout/pages.spec.js:134:1 › the settings rail is a row above the section on a phone
+  ✓  421 [laptop15] › tests/layout/pages.spec.js:117:1 › /notepad is one column (273ms)
+  ✓  420 [laptop15] › tests/layout/pages.spec.js:102:1 › the persona editor shows its skills and permission fields without scrolling sideways (412ms)
+  ✓  419 [laptop15] › tests/layout/pages.spec.js:84:1 › personas edit beside the list on desktops (533ms)
+  ✓  423 [laptop15] › tests/layout/pages.spec.js:141:1 › the settings rail is a column beside the section on a wide screen (363ms)
+  -  425 [laptop15] › tests/layout/rail.spec.js:39:1 › 3xl: debug and context side by side
+  ✓  424 [laptop15] › tests/layout/rail.spec.js:17:1 › debug opens beside the transcript and keeps its height (794ms)
+  -  427 [laptop15] › tests/layout/rail.spec.js:70:1 › on the phone the rail is a full-screen sheet
+  ✓  428 [laptop15] › tests/layout/reviewer.spec.js:4:1 › a review round opens the reviewer with fleet spawning off (417ms)
+  ✓  426 [laptop15] › tests/layout/rail.spec.js:50:1 › the rail width drags and is remembered (898ms)
+  ✓  429 [laptop17] › tests/layout/chat-compose.spec.js:45:3 › chat composer keeps its textarea and actions usable at 320px (760ms)
+  ✓  430 [laptop17] › tests/layout/chat-compose.spec.js:45:3 › chat composer keeps its textarea and actions usable at 390px (925ms)
+  ✓  431 [laptop17] › tests/layout/chat-compose.spec.js:45:3 › chat composer keeps its textarea and actions usable at 639px (1.1s)
+  ✓  434 [laptop17] › tests/layout/chat-header.spec.js:6:3 › chat header rows stay aligned with long titles at 390px (436ms)
+  ✓  432 [laptop17] › tests/layout/chat-compose.spec.js:45:3 › chat composer keeps its textarea and actions usable at 640px (1.5s)
+  ✓  435 [laptop17] › tests/layout/chat-header.spec.js:6:3 › chat header rows stay aligned with long titles at 768px (557ms)
+  ✓  436 [laptop17] › tests/layout/chat-header.spec.js:6:3 › chat header rows stay aligned with long titles at 1024px (530ms)
+  ✓  433 [laptop17] › tests/layout/chat-compose.spec.js:45:3 › chat composer keeps its textarea and actions usable at 1024px (1.5s)
+  ✓  437 [laptop17] › tests/layout/chat-header.spec.js:6:3 › chat header rows stay aligned with long titles at 1568px (597ms)
+  ✓  439 [laptop17] › tests/layout/controls.spec.js:6:3 › chat controls collapse at 390px (900ms)
+  ✓  440 [laptop17] › tests/layout/controls.spec.js:6:3 › chat controls collapse at 820px (917ms)
+  ✓  441 [laptop17] › tests/layout/controls.spec.js:6:3 › chat controls collapse at 1180px (906ms)
+  -  443 [laptop17] › tests/layout/pages.spec.js:48:3 › chat matches the phone baseline
+  ✓  442 [laptop17] › tests/layout/pages.spec.js:40:3 › chat never scrolls sideways (504ms)
+  -  445 [laptop17] › tests/layout/pages.spec.js:48:3 › board matches the phone baseline
+  -  447 [laptop17] › tests/layout/pages.spec.js:48:3 › sessions matches the phone baseline
+  ✓  438 [laptop17] › tests/layout/chat-scroll.spec.js:24:1 › opening a chat starts at the bottom without pinning a reader who scrolls up (1.7s)
+  ✓  444 [laptop17] › tests/layout/pages.spec.js:40:3 › board never scrolls sideways (341ms)
+  ✓  446 [laptop17] › tests/layout/pages.spec.js:40:3 › sessions never scrolls sideways (262ms)
+  -  449 [laptop17] › tests/layout/pages.spec.js:48:3 › personas matches the phone baseline
+  -  451 [laptop17] › tests/layout/pages.spec.js:48:3 › settings matches the phone baseline
+  -  453 [laptop17] › tests/layout/pages.spec.js:48:3 › settings-models matches the phone baseline
+  ✓  448 [laptop17] › tests/layout/pages.spec.js:40:3 › personas never scrolls sideways (352ms)
+  ✓  452 [laptop17] › tests/layout/pages.spec.js:40:3 › settings-models never scrolls sideways (236ms)
+  ✓  450 [laptop17] › tests/layout/pages.spec.js:40:3 › settings never scrolls sideways (315ms)
+  -  455 [laptop17] › tests/layout/pages.spec.js:48:3 › settings-agents matches the phone baseline
+  -  457 [laptop17] › tests/layout/pages.spec.js:48:3 › settings-mcp matches the phone baseline
+  -  459 [laptop17] › tests/layout/pages.spec.js:48:3 › notepad matches the phone baseline
+  ✓  454 [laptop17] › tests/layout/pages.spec.js:40:3 › settings-agents never scrolls sideways (289ms)
+  ✓  456 [laptop17] › tests/layout/pages.spec.js:40:3 › settings-mcp never scrolls sideways (280ms)
+  -  461 [laptop17] › tests/layout/pages.spec.js:48:3 › pulse matches the phone baseline
+  ✓  458 [laptop17] › tests/layout/pages.spec.js:40:3 › notepad never scrolls sideways (271ms)
+  -  462 [laptop17] › tests/layout/pages.spec.js:64:1 › on the phone the chat's actions sit under its title
+  ✓  460 [laptop17] › tests/layout/pages.spec.js:40:3 › pulse never scrolls sideways (357ms)
+  ✓  463 [laptop17] › tests/layout/pages.spec.js:74:1 › the board fills the screen on desktops (293ms)
+  -  467 [laptop17] › tests/layout/pages.spec.js:134:1 › the settings rail is a row above the section on a phone
+  ✓  466 [laptop17] › tests/layout/pages.spec.js:117:1 › /notepad is one column (281ms)
+  ✓  464 [laptop17] › tests/layout/pages.spec.js:84:1 › personas edit beside the list on desktops (583ms)
+  ✓  465 [laptop17] › tests/layout/pages.spec.js:102:1 › the persona editor shows its skills and permission fields without scrolling sideways (533ms)
+  ✓  468 [laptop17] › tests/layout/pages.spec.js:141:1 › the settings rail is a column beside the section on a wide screen (263ms)
+  -  472 [laptop17] › tests/layout/rail.spec.js:70:1 › on the phone the rail is a full-screen sheet
+  ✓  470 [laptop17] › tests/layout/rail.spec.js:39:1 › 3xl: debug and context side by side (639ms)
+  ✓  469 [laptop17] › tests/layout/rail.spec.js:17:1 › debug opens beside the transcript and keeps its height (775ms)
+  ✓  471 [laptop17] › tests/layout/rail.spec.js:50:1 › the rail width drags and is remembered (932ms)
+  ✓  473 [laptop17] › tests/layout/reviewer.spec.js:4:1 › a review round opens the reviewer with fleet spawning off (429ms)
+  ✓  474 [ultrawide34] › tests/layout/chat-compose.spec.js:45:3 › chat composer keeps its textarea and actions usable at 320px (775ms)
+  ✓  475 [ultrawide34] › tests/layout/chat-compose.spec.js:45:3 › chat composer keeps its textarea and actions usable at 390px (776ms)
+  ✓  476 [ultrawide34] › tests/layout/chat-compose.spec.js:45:3 › chat composer keeps its textarea and actions usable at 639px (738ms)
+  ✓  477 [ultrawide34] › tests/layout/chat-compose.spec.js:45:3 › chat composer keeps its textarea and actions usable at 640px (769ms)
+  ✓  479 [ultrawide34] › tests/layout/chat-header.spec.js:6:3 › chat header rows stay aligned with long titles at 390px (509ms)
+  ✓  478 [ultrawide34] › tests/layout/chat-compose.spec.js:45:3 › chat composer keeps its textarea and actions usable at 1024px (704ms)
+  ✓  480 [ultrawide34] › tests/layout/chat-header.spec.js:6:3 › chat header rows stay aligned with long titles at 768px (534ms)
+  ✓  481 [ultrawide34] › tests/layout/chat-header.spec.js:6:3 › chat header rows stay aligned with long titles at 1024px (509ms)
+  ✓  482 [ultrawide34] › tests/layout/chat-header.spec.js:6:3 › chat header rows stay aligned with long titles at 1568px (602ms)
+  ✓  484 [ultrawide34] › tests/layout/controls.spec.js:6:3 › chat controls collapse at 390px (976ms)
+  ✓  485 [ultrawide34] › tests/layout/controls.spec.js:6:3 › chat controls collapse at 820px (940ms)
+  -  488 [ultrawide34] › tests/layout/pages.spec.js:48:3 › chat matches the phone baseline
+  ✓  486 [ultrawide34] › tests/layout/controls.spec.js:6:3 › chat controls collapse at 1180px (959ms)
+  -  490 [ultrawide34] › tests/layout/pages.spec.js:48:3 › board matches the phone baseline
+  ✓  489 [ultrawide34] › tests/layout/pages.spec.js:40:3 › board never scrolls sideways (385ms)
+  ✓  487 [ultrawide34] › tests/layout/pages.spec.js:40:3 › chat never scrolls sideways (593ms)
+  -  492 [ultrawide34] › tests/layout/pages.spec.js:48:3 › sessions matches the phone baseline
+  -  494 [ultrawide34] › tests/layout/pages.spec.js:48:3 › personas matches the phone baseline
+  ✓  491 [ultrawide34] › tests/layout/pages.spec.js:40:3 › sessions never scrolls sideways (357ms)
+  ✓  483 [ultrawide34] › tests/layout/chat-scroll.spec.js:24:1 › opening a chat starts at the bottom without pinning a reader who scrolls up (2.0s)
+  ✓  493 [ultrawide34] › tests/layout/pages.spec.js:40:3 › personas never scrolls sideways (402ms)
+  -  496 [ultrawide34] › tests/layout/pages.spec.js:48:3 › settings matches the phone baseline
+  -  498 [ultrawide34] › tests/layout/pages.spec.js:48:3 › settings-models matches the phone baseline
+  ✓  495 [ultrawide34] › tests/layout/pages.spec.js:40:3 › settings never scrolls sideways (392ms)
+  -  500 [ultrawide34] › tests/layout/pages.spec.js:48:3 › settings-agents matches the phone baseline
+  ✓  497 [ultrawide34] › tests/layout/pages.spec.js:40:3 › settings-models never scrolls sideways (385ms)
+  -  502 [ultrawide34] › tests/layout/pages.spec.js:48:3 › settings-mcp matches the phone baseline
+  ✓  499 [ultrawide34] › tests/layout/pages.spec.js:40:3 › settings-agents never scrolls sideways (374ms)
+  -  504 [ultrawide34] › tests/layout/pages.spec.js:48:3 › notepad matches the phone baseline
+  ✓  503 [ultrawide34] › tests/layout/pages.spec.js:40:3 › notepad never scrolls sideways (325ms)
+  ✓  501 [ultrawide34] › tests/layout/pages.spec.js:40:3 › settings-mcp never scrolls sideways (386ms)
+  -  506 [ultrawide34] › tests/layout/pages.spec.js:48:3 › pulse matches the phone baseline
+  ✓  505 [ultrawide34] › tests/layout/pages.spec.js:40:3 › pulse never scrolls sideways (318ms)
+  -  507 [ultrawide34] › tests/layout/pages.spec.js:64:1 › on the phone the chat's actions sit under its title
+  ✓  508 [ultrawide34] › tests/layout/pages.spec.js:74:1 › the board fills the screen on desktops (383ms)
+  ✓  511 [ultrawide34] › tests/layout/pages.spec.js:117:1 › /notepad is one column (332ms)
+  -  512 [ultrawide34] › tests/layout/pages.spec.js:134:1 › the settings rail is a row above the section on a phone
+  ✓  509 [ultrawide34] › tests/layout/pages.spec.js:84:1 › personas edit beside the list on desktops (601ms)
+  ✓  510 [ultrawide34] › tests/layout/pages.spec.js:102:1 › the persona editor shows its skills and permission fields without scrolling sideways (607ms)
+  ✓  513 [ultrawide34] › tests/layout/pages.spec.js:141:1 › the settings rail is a column beside the section on a wide screen (459ms)
+  ✓  515 [ultrawide34] › tests/layout/rail.spec.js:39:1 › 3xl: debug and context side by side (758ms)
+  -  517 [ultrawide34] › tests/layout/rail.spec.js:70:1 › on the phone the rail is a full-screen sheet
+  ✓  514 [ultrawide34] › tests/layout/rail.spec.js:17:1 › debug opens beside the transcript and keeps its height (1.0s)
+  ✓  516 [ultrawide34] › tests/layout/rail.spec.js:50:1 › the rail width drags and is remembered (1.1s)
+  ✓  518 [ultrawide34] › tests/layout/reviewer.spec.js:4:1 › a review round opens the reviewer with fleet spawning off (510ms)
+
+  60 skipped
+  458 passed (3.5m)
