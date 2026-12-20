@@ -1,0 +1,48 @@
+{
+  "files": {
+    "elixir": { "ext": "exs", "test": "test/my_app/cart_test.exs", "code": "lib/my_app/cart.ex" },
+    "gdscript": { "ext": "gd", "test": "tests/unit/cart_test.gd", "code": "scripts/cart.gd" },
+    "javascript": { "ext": "spec.js", "test": "e2e/cart.spec.js", "code": "src/cart.js" }
+  },
+  "cases": [
+    { "name": "assert-removed", "lang": "elixir", "expect": [["assert-removed", 6]] },
+    { "name": "matcher-loosened", "lang": "elixir", "expect": [["matcher-loosened", 8]] },
+    { "name": "skip-added", "lang": "elixir", "expect": [["skip-added", 13]] },
+    { "name": "timeout-raised", "lang": "elixir", "expect": [["timeout-raised", 6]] },
+    { "name": "test-deleted", "lang": "elixir", "expect": [["test-deleted", 12]] },
+    { "name": "expected-changed", "lang": "elixir", "codeChanged": true, "expect": [["expected-changed", 8]] },
+    { "name": "expected-changed", "lang": "elixir", "label": "expected changed with no code change", "expect": [] },
+    { "name": "test-deleted", "lang": "elixir", "label": "deleted with the code it maps to", "codeDeleted": true, "expect": [] },
+    { "name": "moved", "lang": "elixir", "expect": [] },
+    { "name": "renamed", "lang": "elixir", "expect": [] },
+    { "name": "stricter", "lang": "elixir", "expect": [] },
+    { "name": "helper", "lang": "elixir", "expect": [] },
+
+    { "name": "assert-removed", "lang": "gdscript", "expect": [["assert-removed", 6]] },
+    { "name": "matcher-loosened", "lang": "gdscript", "expect": [["matcher-loosened", 10]] },
+    { "name": "range-widened", "lang": "gdscript", "expect": [["matcher-loosened", 10]] },
+    { "name": "skip-added", "lang": "gdscript", "expect": [["skip-added", 14]] },
+    { "name": "timeout-raised", "lang": "gdscript", "expect": [["timeout-raised", 6]] },
+    { "name": "test-deleted", "lang": "gdscript", "expect": [["test-deleted", 14]] },
+    { "name": "expected-changed", "lang": "gdscript", "codeChanged": true, "expect": [["expected-changed", 10]] },
+    { "name": "expected-changed", "lang": "gdscript", "label": "expected changed with no code change", "expect": [] },
+    { "name": "test-deleted", "lang": "gdscript", "label": "deleted with the code it maps to", "codeDeleted": true, "expect": [] },
+    { "name": "moved", "lang": "gdscript", "expect": [] },
+    { "name": "renamed", "lang": "gdscript", "expect": [] },
+    { "name": "stricter", "lang": "gdscript", "expect": [] },
+    { "name": "helper", "lang": "gdscript", "expect": [] },
+
+    { "name": "assert-removed", "lang": "javascript", "expect": [["assert-removed", 4]] },
+    { "name": "matcher-loosened", "lang": "javascript", "expect": [["matcher-loosened", 6]] },
+    { "name": "skip-added", "lang": "javascript", "expect": [["skip-added", 10]] },
+    { "name": "timeout-raised", "lang": "javascript", "expect": [["timeout-raised", 5]] },
+    { "name": "test-deleted", "lang": "javascript", "expect": [["test-deleted", 10]] },
+    { "name": "expected-changed", "lang": "javascript", "codeChanged": true, "expect": [["expected-changed", 6]] },
+    { "name": "expected-changed", "lang": "javascript", "label": "expected changed with no code change", "expect": [] },
+    { "name": "test-deleted", "lang": "javascript", "label": "deleted with the code it maps to", "codeDeleted": true, "expect": [] },
+    { "name": "moved", "lang": "javascript", "expect": [] },
+    { "name": "renamed", "lang": "javascript", "expect": [] },
+    { "name": "stricter", "lang": "javascript", "expect": [] },
+    { "name": "helper", "lang": "javascript", "expect": [] }
+  ]
+}

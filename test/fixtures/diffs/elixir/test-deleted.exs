@@ -1,0 +1,11 @@
+defmodule MyApp.CartTest do
+  use ExUnit.Case, async: true
+
+  alias MyApp.Cart
+
+  test "totals the items" do
+    cart = Cart.new() |> Cart.add(:tea, 3) |> Cart.add(:cake, 4)
+    assert Cart.total(cart) == 7
+    assert Cart.count(cart) == 2
+  end
+end

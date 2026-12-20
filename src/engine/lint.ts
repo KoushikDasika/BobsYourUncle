@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import type { BbyuConfig } from '../core/config.js'
+import { defaultBase } from '../core/git.js'
 import { matchAny, normalizePath } from '../core/glob.js'
 import { autoloadsOf, buildIndex, followable, type GodotProject } from '../lang/index.js'
 import { isTestPath, languageOf, parseSource } from '../lang/source.js'
@@ -24,6 +25,8 @@ export interface LintOptions {
   changed?: boolean
   /** Lint this text as the file `filename` instead of reading the disk. */
   stdin?: { text: string; filename: string }
+  /** Lint these files with these texts instead of what is on disk: `bbyu diff` lints the base version this way. */
+  sources?: Map<string, string>
 }
 
 const SKIP_DIRS = new Set(['node_modules', 'deps', '_build', '.git', '.bbyu', 'addons', '.godot'])
@@ -63,22 +66,15 @@ function suiteFiles(files: string[], config: BbyuConfig): string[] | null {
   return [...out].sort()
 }
 
+/** The test files among `files`: the suites' `tests` globs, else the conventional test paths. */
+export function testFiles(files: string[], config: BbyuConfig): string[] {
+  return suiteFiles(files, config) ?? files.filter((f) => isTestPath(f))
+}
+
 function changedSinceBase(root: string): string[] {
   const git = (args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
-  let base: string
-  try {
-    const branch = ['main', 'master'].find((b) => {
-      try {
-        git(['rev-parse', '--verify', '--quiet', `refs/heads/${b}`])
-        return true
-      } catch {
-        return false
-      }
-    })
-    base = git(['merge-base', 'HEAD', branch ?? 'HEAD'])
-  } catch {
-    throw new LintError('--changed needs a git repository with a main or master branch')
-  }
+  const base = defaultBase(root)
+  if (!base) throw new LintError('--changed needs a git repository with a main or master branch')
   const tracked = git(['diff', '--name-only', base]).split('\n').filter(Boolean)
   const untracked = git(['ls-files', '--others', '--exclude-standard']).split('\n').filter(Boolean)
   return [...new Set([...tracked, ...untracked])].filter((f) => existsSync(path.join(root, f))).sort()
@@ -105,8 +101,7 @@ export function lintTargets(root: string, config: BbyuConfig, opts: LintOptions)
     }
     return [...out].sort()
   }
-  const files = projectFiles(root)
-  return suiteFiles(files, config) ?? files.filter((f) => isTestPath(f))
+  return testFiles(projectFiles(root), config)
 }
 
 /** Godot projects (directories with `project.godot`) above the GDScript files, with their autoloads. */
@@ -140,9 +135,9 @@ export function layerOf(file: string, config: BbyuConfig): string | undefined {
 
 const JS_EXT = ['', '.js', '.mjs', '.cjs', '.ts', '.mts', '.cts', '/index.js', '/index.ts']
 
-async function readParsed(root: string, file: string, config: BbyuConfig, cache: Map<string, ParsedFile | null>, stdin?: LintOptions['stdin']): Promise<ParsedFile | null> {
+async function readParsed(root: string, file: string, config: BbyuConfig, cache: Map<string, ParsedFile | null>, sources?: Map<string, string>): Promise<ParsedFile | null> {
   if (cache.has(file)) return cache.get(file)!
-  const text = stdin && normalizePath(stdin.filename) === file ? stdin.text : readFileSync(path.join(root, file), 'utf8')
+  const text = sources?.get(file) ?? readFileSync(path.join(root, file), 'utf8')
   const parsed = await parseSource(file, text, layerOf(file, config))
   cache.set(file, parsed)
   return parsed
@@ -150,23 +145,24 @@ async function readParsed(root: string, file: string, config: BbyuConfig, cache:
 
 /** Lint the project, or the given files. Same tree and config, same result. */
 export async function lintProject(root: string, config: BbyuConfig, opts: LintOptions = {}): Promise<LintResult> {
-  const targets = opts.stdin ? [normalizePath(path.relative(root, path.resolve(root, opts.stdin.filename)))] : lintTargets(root, config, opts)
-  const stdin = opts.stdin ? { ...opts.stdin, filename: targets[0] } : undefined
+  const stdinFile = opts.stdin ? normalizePath(path.relative(root, path.resolve(root, opts.stdin.filename))) : null
+  const sources = opts.sources ?? (opts.stdin ? new Map([[stdinFile!, opts.stdin.text]]) : undefined)
+  const targets = sources ? [...sources.keys()].sort() : lintTargets(root, config, opts)
   const cache = new Map<string, ParsedFile | null>()
   const godot = godotProjects(root, targets)
   const parsed: ParsedFile[] = []
   for (const t of targets) {
-    const p = await readParsed(root, t, config, cache, stdin)
+    const p = await readParsed(root, t, config, cache, sources)
     if (p) parsed.push(p)
   }
-  const indexed = await indexFiles(root, config, parsed, godot, cache)
+  const indexed = await indexFiles(root, config, parsed, godot, cache, sources)
   const index = buildIndex(indexed, godot)
   const diagnostics = parsed.flatMap((f) => lintParsed(f, config, index)).sort(byPosition)
   return { files: parsed.length, diagnostics }
 }
 
 /** Targets, the project files they import (transitively), and Elixir test support modules. */
-async function indexFiles(root: string, config: BbyuConfig, targets: ParsedFile[], godot: GodotProject[], cache: Map<string, ParsedFile | null>): Promise<ParsedFile[]> {
+async function indexFiles(root: string, config: BbyuConfig, targets: ParsedFile[], godot: GodotProject[], cache: Map<string, ParsedFile | null>, sources?: Map<string, string>): Promise<ParsedFile[]> {
   const out = new Map(targets.map((t) => [t.path, t]))
   const queue = [...targets]
   const bases = new Set<string>()
@@ -180,7 +176,7 @@ async function indexFiles(root: string, config: BbyuConfig, targets: ParsedFile[
     const found: string[] = []
     walk(root, dir, found)
     for (const f of found.filter((x) => /\.exs?$/.test(x)).sort()) {
-      const p = await readParsed(root, f, config, cache)
+      const p = await readParsed(root, f, config, cache, sources)
       if (p && !out.has(f)) {
         out.set(f, p)
         queue.push(p)
@@ -190,9 +186,9 @@ async function indexFiles(root: string, config: BbyuConfig, targets: ParsedFile[
   while (queue.length) {
     const f = queue.shift()!
     for (const next of followable(f, godot)) {
-      const hit = (f.lang === 'javascript' ? JS_EXT.map((e) => next + e) : [next]).find((c) => languageOf(c) && existsSync(path.join(root, c)) && statSync(path.join(root, c)).isFile())
+      const hit = (f.lang === 'javascript' ? JS_EXT.map((e) => next + e) : [next]).find((c) => languageOf(c) && (sources?.has(c) || (existsSync(path.join(root, c)) && statSync(path.join(root, c)).isFile())))
       if (!hit || out.has(hit)) continue
-      const p = await readParsed(root, hit, config, cache)
+      const p = await readParsed(root, hit, config, cache, sources)
       if (p) {
         out.set(hit, p)
         queue.push(p)

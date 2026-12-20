@@ -12,6 +12,7 @@ suites:
     variants:
       slow: { run: "node run-tests.mjs --out {report_dir}/junit.xml --extra-ms 60" }
       fails: { run: "node run-tests.mjs --out {report_dir}/junit.xml --exit 1" }
+      busy: { run: "node run-tests.mjs --out {report_dir}/junit.xml --burn-ms 200" }
       hangs: { run: "node run-tests.mjs --hang" }
       silent: { run: "node run-tests.mjs --no-report" }
 # bbyu's own tests share a busy host: do not let the load gate stall them.

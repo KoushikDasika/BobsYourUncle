@@ -21,3 +21,9 @@ export function gitDirty(cwd: string): boolean | null {
   const s = git(cwd, ['status', '--porcelain', '--untracked-files=no'])
   return s === null ? null : s.length > 0
 }
+
+/** The merge base of HEAD with `main`, else `master`, else HEAD itself; null outside a repository. */
+export function defaultBase(cwd: string): string | null {
+  const branch = ['main', 'master'].find((b) => git(cwd, ['rev-parse', '--verify', '--quiet', `refs/heads/${b}`]) !== null)
+  return git(cwd, ['merge-base', 'HEAD', branch ?? 'HEAD'])
+}

@@ -34,6 +34,7 @@ State lives in `.bbyu/` (git-ignored; `bbyu init` adds it to `.git/info/exclude`
 | `bbyu run <suite> [--variant V] [--reps N] [--timeout S]` | Run a suite, record wall and CPU time, load, cores and commit, ingest its report |
 | `bbyu mutate [--suite S] [--since ref] [--cap N] [--json]` | Freeze a mutant set for the code tree and run it: killed, timed out, survived, invalid |
 | `bbyu ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--json]` | A/B experiment: speed-up with a 95% interval and the quality axes |
+| `bbyu diff [ref] [--json]` | Verdict on a change against `ref` (default: the merge base with the default branch): seconds added per suite, new findings, weakened tests, and whether each new test kills a mutant on the changed lines that no other test kills |
 | `bbyu lint [paths] [--changed] [--stdin --stdin-filename F] [--format text\|json\|sarif\|github]` | Static rules on test files, like a linter; writes nothing. `--print-docs` prints `docs/RULES.md` |
 | `bbyu scan` | Lint every test file and record findings in the store |
 | `bbyu findings [--new] [--json]` | Open findings (scans first); `--new`: new or worse since the baseline |
@@ -110,6 +111,126 @@ suppression without a reason silences nothing.
 A finding is one rule in one file; its value is the number of diagnostics.
 `scan` records findings, `baseline` marks them known, and `check --new` fails
 only on new or worse high and medium ones.
+
+### `bbyu diff`
+
+Compares the working tree, uncommitted edits included, with `ref`. It reads
+each changed test file at both ends, because a removed assertion leaves no
+trace in the final file. Weakened events:
+
+| Kind | Severity | Fires when |
+|---|---|---|
+| `assert-removed` | high | a case lost an assertion and nothing replaced it: not moved to another case, not into an asserting helper, not replaced by a check at least as strict |
+| `matcher-loosened` | high | an exact check became a pattern, range or truthiness check on the same value (`toEqual` to `toBeTruthy`, `is_equal` to `is_not_null`, `==` to a bare `assert`), or an `is_between` / `toBeCloseTo` range widened |
+| `skip-added` | high | a case or file gained skip, fixme, only or expected-failure, a tag the run excludes, or the run gained an exclusion (`ExUnit.start(exclude:)`, `testIgnore`, `grepInvert`) |
+| `test-deleted` | high | a case is gone, not renamed or moved, and every code file its test file maps to remains |
+| `timeout-raised` | medium | a timeout or retry count rose, or one was set above the framework default |
+| `expected-changed` | medium | a case now expects another literal, in the same change as the code it maps to |
+
+A test file maps to the code it refers to: Elixir modules (aliases expanded),
+GDScript `preload`, `load` and `class_name`, and relative JavaScript imports,
+followed through test support files. Seconds come from the ledger: a new test
+counts once it has run (`bbyu run` or `bbyu ingest`). A changed test counts
+only when the ledger also has a run at the base commit. `diff` always exits 0;
+blocking is `bbyu check`'s job.
+
+`--json` prints this shape (JSON Schema; the tests validate against it):
+
+```json
+{
+  "type": "object",
+  "required": ["version", "base", "commit", "tests", "code", "seconds", "findings", "weakened", "kills"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "base": { "type": "string", "description": "the ref as given, or merge-base" },
+    "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "tests": { "type": "array", "items": { "type": "string" } },
+    "code": { "type": "array", "items": { "type": "string" } },
+    "seconds": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["suite", "seconds", "new", "changed", "deleted"],
+        "additionalProperties": false,
+        "properties": {
+          "suite": { "type": "string" },
+          "seconds": { "type": "number", "description": "added to one run of the suite" },
+          "new": { "$ref": "#/$defs/count" },
+          "changed": { "$ref": "#/$defs/count" },
+          "deleted": { "$ref": "#/$defs/count" }
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["rule", "file", "line", "column", "level", "severity", "message", "fix"],
+        "additionalProperties": false,
+        "properties": {
+          "rule": { "type": "string" },
+          "file": { "type": "string" },
+          "line": { "type": "integer", "minimum": 1 },
+          "column": { "type": "integer", "minimum": 1 },
+          "level": { "enum": ["warn", "error"] },
+          "severity": { "enum": ["high", "medium", "low"] },
+          "message": { "type": "string" },
+          "fix": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "weakened": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["rule", "kind", "severity", "file", "line", "test", "message", "fix", "before", "after"],
+        "additionalProperties": false,
+        "properties": {
+          "rule": { "const": "weakened" },
+          "kind": { "enum": ["assert-removed", "matcher-loosened", "skip-added", "timeout-raised", "test-deleted", "expected-changed"] },
+          "severity": { "enum": ["high", "medium"] },
+          "file": { "type": "string" },
+          "line": { "type": "integer", "minimum": 1 },
+          "test": { "type": "string", "description": "empty for a file-wide change" },
+          "message": { "type": "string" },
+          "fix": { "type": "string", "minLength": 1 },
+          "before": { "type": ["string", "null"] },
+          "after": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "kills": {
+      "description": "null when no mutant set covers the changed code",
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "required": ["suite", "file", "test", "kills", "unique"],
+        "additionalProperties": false,
+        "properties": {
+          "suite": { "type": "string" },
+          "file": { "type": "string" },
+          "test": { "type": "string" },
+          "kills": { "type": "integer", "minimum": 0, "description": "mutants on the changed lines it kills" },
+          "unique": { "type": "integer", "minimum": 0, "description": "of those, the ones no other test kills" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "count": {
+      "type": "object",
+      "required": ["tests", "measured", "seconds"],
+      "additionalProperties": false,
+      "properties": {
+        "tests": { "type": "integer", "minimum": 0 },
+        "measured": { "type": "integer", "minimum": 0 },
+        "seconds": { "type": "number" }
+      }
+    }
+  }
+}
+```
 
 ### `bbyu ledger --json`
 

@@ -38,8 +38,9 @@ describe('bbyu run on the toy project', () => {
   })
 
   it('records CPU seconds when /usr/bin/time is present', async () => {
+    // /usr/bin/time counts in 10 ms steps, so an idle toy run can read 0: burn 200 ms first.
     const root = toyProject()
-    await bbyu(root, 'run', 'toy')
+    await bbyu(root, 'run', 'toy', '--variant', 'busy')
     const [run] = runs(root)
     if (existsSync('/usr/bin/time')) expect(run.cpu_s).toBeGreaterThan(0)
     else expect(run.cpu_s).toBeNull()

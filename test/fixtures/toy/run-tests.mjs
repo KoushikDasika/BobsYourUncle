@@ -7,6 +7,7 @@
 //   flaky: the test fails on every n-th run (a counter kept in .toy-runs)
 //
 // Options: --out <file>  --extra-ms <n> (per test)  --exit <code>  --hang  --no-report
+//          --burn-ms <n> (spin the CPU first, so CPU time is measurable)
 //          --only <test file>... (run only these files, relative to this directory)
 import { readFileSync, readdirSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
@@ -21,6 +22,9 @@ const out = opt('--out', 'junit.xml')
 const extra = Number(opt('--extra-ms', '0'))
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
+
+const burn = Number(opt('--burn-ms', '0'))
+for (const end = Date.now() + burn; Date.now() < end; );
 
 if (args.includes('--hang')) {
   await sleep(1e9)

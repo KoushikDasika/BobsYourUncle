@@ -19,6 +19,7 @@ import { buildLedger, formatLedger, loadLedgerTests } from '../engine/ledger.js'
 import { LINT_COMMANDS, LINT_USAGE } from './lint.js'
 import { LintError } from '../engine/lint.js'
 import { FindingError } from '../engine/baseline.js'
+import { diffReport, DiffError, formatDiff } from '../engine/diff.js'
 
 export const USAGE = `bbyu: test-suite evaluator (prove a suite got faster at the same quality)
 
@@ -42,6 +43,8 @@ Usage: bbyu <command> [options]
                              build or reuse the frozen mutant set and measure the working tree's kills
   ledger [--suite S] [--top N] [--last N] [--json]
                              measured cost: concentration, slowest, layers, sizes, generated groups
+  diff [ref] [--json]        verdict on a change against ref (default: the merge base): seconds added,
+                             new findings, weakened tests, and what new tests kill
 ${LINT_USAGE}  help, --help               this text
   version, --version         print the version
 
@@ -195,6 +198,16 @@ const COMMANDS: Record<string, Command> = {
     }
   },
 
+  async diff({ args, root, io }) {
+    const json = args.flag('--json')
+    const [ref, ...extra] = args.positionals()
+    if (extra.length) throw new UsageError('diff takes at most one ref')
+    const { config } = loadConfig(root)
+    const r = await diffReport(root, config, ref)
+    io.out(json ? JSON.stringify(r, null, 2) + '\n' : formatDiff(r))
+    return 0
+  },
+
   ledger({ args, root, io }) {
     const only = args.opt('--suite')
     const top = args.int('--top', 10, 1)
@@ -266,6 +279,9 @@ async function readStdin(): Promise<string> {
   return Buffer.concat(chunks).toString('utf8')
 }
 
+/** Errors that are the user's to fix: reported in one line with exit 1. */
+const REPORTED = [ParseError, RunError, AbError, WorktreeError, MutateError, LintError, FindingError, DiffError]
+
 /** Run the CLI. Returns the exit code; never calls process.exit. */
 export async function main(argv: readonly string[], opts: { cwd?: string; io?: Io; stdin?: () => Promise<string> } = {}): Promise<number> {
   const io: Io = opts.io ?? { out: (s) => process.stdout.write(s), err: (s) => process.stderr.write(s) }
@@ -294,7 +310,7 @@ export async function main(argv: readonly string[], opts: { cwd?: string; io?: I
       io.err(`bbyu ${cmd}: ${e.message}\n\n${USAGE}`)
       return 2
     }
-    if (e instanceof ParseError || e instanceof RunError || e instanceof AbError || e instanceof WorktreeError || e instanceof MutateError || e instanceof LintError || e instanceof FindingError) {
+    if (e instanceof Error && REPORTED.some((E) => e instanceof E)) {
       io.err(`bbyu ${cmd}: ${e.message}\n`)
       return 1
     }

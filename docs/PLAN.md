@@ -187,6 +187,17 @@ new test kills a mutant in the changed code that no existing test kills;
 changed lines whose mutants all survive; weakened tests; new shared state or
 real I/O; new copies of a claim held at a cheaper layer.
 
+As built in byu-2ef.9, `bbyu diff [ref]` (default: the merge base with main,
+else master) reports four parts and always exits 0; blocking belongs to
+`bbyu check`. Seconds per suite come from the ledger: the median of the last 3
+`suite` runs of each new, changed or deleted test, summed, with how many of
+each were measured. New tier-0 findings are the lint diagnostics the change
+adds (renamed files compared under their new path). Weakened events are below
+in §6.1. Kills, when a mutant set covers a changed line, give each new test's
+kills on those lines and how many of them no other test makes. Changed lines
+whose mutants all survive, new shared state and cheaper-layer copies are left
+to byu-2ef.6 and the tier-2 work.
+
 ## 6. Guards
 
 A guard is a rule with a fix instruction. Findings have stable ids, a baseline
@@ -307,6 +318,17 @@ rule also takes an `allow` option, a list of globs where it is off.
 - Exit codes: 1 on any error-level diagnostic. Lint writes nothing; `.bbyu/` is touched only by `scan` and the commands that scan first (`findings`, `check`, `baseline`).
 - Findings: a finding is one rule in one file. Its value is the number of diagnostics. An ack hides a finding until the value rises above the acked value.
 - Grammars: JavaScript and TypeScript specs parse with the vendored tree-sitter grammars.
+
+The `weakened` guard, as built in byu-2ef.9 (`src/rules/weakened.ts`, pure like the rules):
+
+- Cases are matched by name, then as renames: the same title under a renamed describe, the same body, the same checks on renamed variables, or a similar title sharing an assertion. A case that left one file and arrived in another moved.
+- An assertion that disappears from one case and appears in another moved. A removed assertion is compared with an added one on the same subject (resolved through local assignments), in the same case or another. A new call to an asserting helper (`assert*`, `expect*`, `check*`, `verify*`, or a helper the project index knows asserts) covers a removed assertion.
+- Strength is three levels: exact (`==`, `is_equal`, `toEqual`, keyed matchers with a value), partial (pattern with bindings, `=~`, comparisons, predicates, regex text matchers) and truthiness (`assert x`, `is_not_null`, `toBeTruthy`, negated exact). A move to a lower level is `matcher-loosened`; a widened `is_between`, `assert_in_delta` or `toBeCloseTo` range is too. A move up is silent.
+- Severity: assertion removed, matcher loosened, skip added and test deleted are high; timeout raised and expected changed are medium.
+- Timeouts: a raise is always reported; a new limit only above the framework default (ExUnit test 60 s, `assert_receive` 100 ms; GdUnit4 case 300 s, `wait_until` 2 s; Playwright test 30 s, `expect` 5 s), and any retries above 0. GdUnit4 defaults come from its docs (test-case and assert-signal pages).
+- Mapping a test file to code: Elixir by module name with aliases expanded; GDScript by `preload`/`load` paths and `class_name`, per Godot project, skipping `addons/`; JavaScript by relative imports. Test support files (Elixir `test/support`, GDScript under `tests/`, JS under `e2e/`, `tests/`, `__tests__/`) are followed, not reported.
+- A deleted test is reported only when every file it maps to remains, or it maps to none. An expected literal that changes is reported only when the code it maps to changed in the same diff.
+- Excludes: an ExUnit tag in `ExUnit.start/configure(exclude:)` (or a suite's `test_helper.exs`), Playwright `testIgnore` and `grepInvert` count as skips. A mark set on a whole file is reported once per case that inherits it, or once for the file when none does.
 
 ### 6.2 Tier 1: runtime, background
 
