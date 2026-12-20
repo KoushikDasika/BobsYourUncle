@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Koushik Dasika",
   "blocked_by": [
     "byu-2ef.1"
   ],
@@ -14,8 +14,8 @@
   "labels": [],
   "parent": "byu-2ef",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Ledger: ingest JUnit, Playwright and shard-times reports; byu ledger",
   "type": "feature",
-  "updated_at": "2026-12-20T20:22:18Z"
+  "updated_at": "2026-12-20T20:41:20Z"
 }
