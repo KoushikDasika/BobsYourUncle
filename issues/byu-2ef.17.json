@@ -7,9 +7,15 @@
   "id": "byu-2ef.17",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Decision: renamed everything the command owns, not just the bin (alt: keep .byu/, byu.config.yaml, byu:allow, Byu.Formatter; rejected because a bbyu command writing .byu/ is confusing and nothing has shipped, so there is no migration). Kept: project name BobsYourUncle, package name bobsyouruncle, ticket ids byu-* (tracker prefix). Open ticket bodies .6-.16 and the epic rewritten to bbyu. Verified: typecheck, 110 vitest, elixir formatter test, mix format check, bin --version/doctor (store at .bbyu/bbyu.db), grep -w byu in src/bin/test/docs finds no hits.",
+      "timestamp": "2026-12-20T21:18:53Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Rename the CLI from byu to bbyu",
   "type": "task",
-  "updated_at": "2026-12-20T21:17:46Z"
+  "updated_at": "2026-12-20T21:18:53Z"
 }
