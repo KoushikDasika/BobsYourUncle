@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Koushik Dasika",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-20T21:17:39Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "byu-2ef",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Rename the CLI from byu to bbyu",
   "type": "task",
-  "updated_at": "2026-12-20T21:17:39Z"
+  "updated_at": "2026-12-20T21:17:46Z"
 }
