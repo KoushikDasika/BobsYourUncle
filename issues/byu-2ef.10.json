@@ -13,6 +13,12 @@
   "id": "byu-2ef.10",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Order: byu-2ef.9 now blocks .10. The post-tool hook runs 'the weakened guard against the baseline' and the MCP server exposes bbyu_diff; both come from .9 (alt: ship .10 with a stub guard and fill it later, which a closed ticket may not hold).",
+      "timestamp": "2026-12-20T22:05:56Z"
+    }
+  ],
   "priority": 1,
   "status": "open",
   "title": "Harness adapters: hook contract, install for Claude, Codex, OpenCode, Grok and HoorayHarness, MCP server",
