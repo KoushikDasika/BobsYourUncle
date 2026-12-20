@@ -4,6 +4,7 @@
     "byu-2ef.3"
   ],
   "blocks": [
+    "byu-2ef.15",
     "byu-2ef.5",
     "byu-2ef.7"
   ],
@@ -16,5 +17,5 @@
   "status": "open",
   "title": "A/B experiment: interleaved arms, bootstrap speed-up, outcome and flake axes, verdict",
   "type": "feature",
-  "updated_at": "2026-12-20T20:17:18Z"
+  "updated_at": "2026-12-20T20:22:18Z"
 }
