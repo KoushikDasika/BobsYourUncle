@@ -14,6 +14,12 @@
   "id": "byu-2ef.2",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Landed. Decisions: (1) generated groups use token masks of 1-2 positions with \u003e=3 fixed tokens, greedy by coverage; each Playwright describe segment counts as ONE token, since a describe loop varies the whole segment. Alt: group by source line:col (rejected: the 240 contrast tests come from two loops, 43:7 and 88:9). (2) 'repeated across projects' grouped per file, not per title, to stay readable. (3) skipped tests count only in 'skipped'; time stats use tests that ran. (4) JUnit file resolution: testcase@file \u003e testsuite@file \u003e GdUnit4 package+classname+.gd \u003e dotted classname. (5) shard-times has no outcomes: cases stored as passed; ab must not use shard-times runs for the O axis. (6) misfiled-size = layer named 'unit' and \u003e medium_ms.",
+      "timestamp": "2026-12-20T20:48:13Z"
+    }
+  ],
   "priority": 1,
   "status": "closed",
   "title": "Ledger: ingest JUnit, Playwright and shard-times reports; byu ledger",
