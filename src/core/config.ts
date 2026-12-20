@@ -8,6 +8,7 @@ export const CONFIG_FILES = ['byu.config.yaml', 'byu.config.yml', '.byu/config.y
 
 export interface VariantConfig {
   run?: string
+  run_files?: string
   report?: string
   format?: ReportFormat
   env?: Record<string, string>
@@ -18,8 +19,15 @@ export interface SuiteConfig {
   /** Directory the suite runs in, relative to the project root. */
   cwd: string
   run?: string
+  /**
+   * Command that runs only some test files: `{files}` becomes the shell-quoted
+   * files, `{files:<fmt>}` repeats <fmt> per file with `%` replaced by it.
+   */
+  run_files?: string
   report?: string
   format?: ReportFormat
+  /** Explicit mutant list (JSON), relative to cwd. */
+  mutants?: string
   /** Globs of test files, relative to cwd. */
   tests: string[]
   /** Globs of non-test code the suite exercises, relative to cwd. */
@@ -39,7 +47,7 @@ export interface ByuConfig {
   suites: Record<string, SuiteConfig>
   budgets: { small_ms: number; medium_ms: number; top_percent: number; slow_factor: number }
   ab: { reps: number; max_load: number; min_gain: number; max_retries: number; seed: number }
-  mutate: { cap: number; seed: number }
+  mutate: { cap: number; seed: number; workers: number; map: Record<string, string[]> }
   embeddings: { url: string; model: string } | null
   /** `off` (the default) keeps byu fully deterministic: no model is ever asked. */
   inference: 'off' | 'on'
@@ -70,7 +78,7 @@ export function defaultConfig(): ByuConfig {
     suites: {},
     budgets: { small_ms: 100, medium_ms: 2000, top_percent: 1, slow_factor: 3 },
     ab: { reps: 5, max_load: 4.0, min_gain: 0.1, max_retries: 10, seed: 1 },
-    mutate: { cap: 200, seed: 1 },
+    mutate: { cap: 200, seed: 1, workers: 1, map: {} },
     embeddings: null,
     inference: 'off',
     preset: 'recommended',
@@ -167,8 +175,8 @@ function strMap(c: Ctx, key: string, v: unknown): Record<string, string> {
 }
 
 const TOP_KEYS = ['suites', 'budgets', 'ab', 'mutate', 'embeddings', 'inference', 'preset', 'rules', 'overrides'] as const
-const SUITE_KEYS = ['runner', 'cwd', 'run', 'report', 'format', 'tests', 'code', 'layers', 'variants', 'env', 'timeout'] as const
-const VARIANT_KEYS = ['run', 'report', 'format', 'env'] as const
+const SUITE_KEYS = ['runner', 'cwd', 'run', 'run_files', 'mutants', 'report', 'format', 'tests', 'code', 'layers', 'variants', 'env', 'timeout'] as const
+const VARIANT_KEYS = ['run', 'run_files', 'report', 'format', 'env'] as const
 const RULE_LEVELS: readonly RuleLevel[] = ['off', 'warn', 'error']
 
 function validate(raw: unknown, c: Ctx): ByuConfig {
@@ -193,7 +201,15 @@ function validate(raw: unknown, c: Ctx): ByuConfig {
     max_retries: (k, v) => int(c, k, v, 0),
     seed: (k, v) => int(c, k, v, 0),
   })
-  section(c, 'mutate', top.mutate, cfg.mutate, { cap: (k, v) => int(c, k, v, 1), seed: (k, v) => int(c, k, v, 0) })
+  section(c, 'mutate', top.mutate, cfg.mutate, {
+    cap: (k, v) => int(c, k, v, 1),
+    seed: (k, v) => int(c, k, v, 0),
+    workers: (k, v) => int(c, k, v, 1),
+    map: (k, v) => {
+      const o = obj(c, k, v, null)
+      return Object.fromEntries(Object.entries(o).map(([g, t]) => [g, strList(c, `${k}.${g}`, t)]))
+    },
+  })
   if (top.embeddings !== undefined && top.embeddings !== null) {
     const e = obj(c, 'embeddings', top.embeddings, ['url', 'model'])
     cfg.embeddings = { url: str(c, 'embeddings.url', e.url), model: str(c, 'embeddings.model', e.model) }
@@ -239,8 +255,7 @@ function suite(c: Ctx, key: string, raw: unknown): SuiteConfig {
     timeout: s.timeout === undefined ? SUITE_DEFAULTS.timeout : num(c, `${key}.timeout`, s.timeout, 1),
   }
   if (path.isAbsolute(out.cwd)) c.fail(`${key}.cwd`, 'must be relative to the project root')
-  if (s.run !== undefined) out.run = str(c, `${key}.run`, s.run)
-  if (s.report !== undefined) out.report = str(c, `${key}.report`, s.report)
+  for (const k of ['run', 'run_files', 'mutants', 'report'] as const) if (s[k] !== undefined) out[k] = str(c, `${key}.${k}`, s[k])
   if (s.format !== undefined) out.format = oneOf(c, `${key}.format`, s.format, REPORT_FORMATS)
   if (s.variants !== undefined && s.variants !== null) {
     const vs = obj(c, `${key}.variants`, s.variants, null)
@@ -253,6 +268,7 @@ function variant(c: Ctx, key: string, raw: unknown): VariantConfig {
   const o = obj(c, key, raw, VARIANT_KEYS)
   const out: VariantConfig = {}
   if (o.run !== undefined) out.run = str(c, `${key}.run`, o.run)
+  if (o.run_files !== undefined) out.run_files = str(c, `${key}.run_files`, o.run_files)
   if (o.report !== undefined) out.report = str(c, `${key}.report`, o.report)
   if (o.format !== undefined) out.format = oneOf(c, `${key}.format`, o.format, REPORT_FORMATS)
   if (o.env !== undefined) out.env = strMap(c, `${key}.env`, o.env)

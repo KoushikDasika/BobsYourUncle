@@ -403,6 +403,8 @@ suites:
     tests: ["tests/unit/**/*_test.gd", "tests/integration/**/*_test.gd"]
     code: ["scripts/**/*.gd"]
     layers: { unit: "tests/unit/**", integration: "tests/integration/**" }
+    run_files: "tests/run_parallel.sh -r {report_dir} {files:-a res://%}"  # for kill runs
+    # mutants: mutants.json      # explicit list instead of the GDScript mutator
     variants:
       headless: { run: "tests/run_parallel.sh --headless -r {report_dir}" }
   e2e:
@@ -412,7 +414,7 @@ suites:
     format: playwright-json
 budgets: { small_ms: 100, medium_ms: 2000, top_percent: 1, slow_factor: 3 }
 ab: { reps: 5, max_load: 4.0, min_gain: 0.10 }
-mutate: { cap: 200, seed: 1 }
+mutate: { cap: 200, seed: 1, workers: 2, map: { "data/table.json": ["tests/unit/table_test.gd"] } }
 embeddings: { url: "http://127.0.0.1:8080/v1/embeddings", model: "…" }
 ```
 
@@ -444,9 +446,9 @@ byu owns, loaded with `elixir -r <shim> -S mix test --formatter Byu.Formatter
 ```
 byu init | doctor | status | prime
 byu run <suite> [--variant V] [--reps N]
-byu ingest <report> --suite S --format junit|playwright-json|playwright-list|shard-times
+byu ingest <report> --suite S --format junit|playwright-json|playwright-list|shard-times|stryker|muex
 byu ledger [--suite S] [--top N] [--json]
-byu mutate [--suite S] [--since ref] [--matrix]
+byu mutate [--suite S] [--since ref] [--cap N] [--json]   (--matrix lands with byu-2ef.6)
 byu replay add <fix-commit> | list | run
 byu ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--json]
 byu lint [paths] [--changed] [--stdin] [--format text|json|sarif|github]
@@ -534,8 +536,26 @@ Defences against gaming: mutants the agent never sees, the replay axis, the
 
 ## 11. Open questions (resolve in the ticket that meets them)
 
-- Does Muex report which tests killed each mutant, or only the count?
-- Is there a prebuilt tree-sitter-gdscript WASM that web-tree-sitter 0.27 loads?
+- ~~Does Muex report which tests killed each mutant, or only the count?~~
+  Resolved in `byu-2ef.5` (Muex 0.13.2, hexdocs and changelog, December 2026).
+  `mix muex --format json --output <file>` writes `summary` and `mutations`.
+  Each mutation has `status` (killed, survived, invalid, timeout; the
+  changelog adds no_coverage and equivalent), `mutator`, `description`,
+  `location {file, line}`, `patch {before, after}` or null, `duration_ms`,
+  `error` and `test_files`. There is no killed-by field: `test_files` is the
+  set of files handed to `mix test`, and since 0.10.0 `error` holds the first
+  ExUnit failure block as text. byu reads the killing test from that block
+  (`N) test <name> (<Module>)` then `<file>:<line>`) and falls back to no
+  link. Kill links from Muex are therefore one test per mutant at most, which
+  is enough for K but understates redundancy for the kill matrix (`.6`).
+- ~~Is there a prebuilt tree-sitter-gdscript WASM that web-tree-sitter 0.27
+  loads?~~ Resolved in `byu-2ef.5`: no. The npm package (6.1.0) ships only
+  native sources and the GitHub release has no assets. byu builds it once from
+  the 6.1.0 source with `npx tree-sitter-cli@0.26 build --wasm` (ABI 14) and
+  commits `grammars/tree-sitter-gdscript.wasm`; it loads in web-tree-sitter
+  0.27 and parses the fixtures without error nodes. Rebuilding needs network
+  for wasi-sdk, not a native toolchain, so the package still has no native
+  build step.
 - Exact stdin payloads and context-injection envelopes for Codex and OpenCode.
   bmu's `src/cli/install.ts` and `main.ts` hold the working Claude, Grok and
   OpenCode versions.

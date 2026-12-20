@@ -34,6 +34,9 @@ export interface TestKey {
 
 export type RunStatus = 'passed' | 'failed' | 'timeout' | 'error' | 'ingested'
 
+/** Why a run happened. Only `suite` runs feed the ledger. */
+export type RunPurpose = 'suite' | 'experiment' | 'mutant' | 'baseline'
+
 /** Conditions a run happened under (PLAN 4.3). */
 export interface RunInfo {
   suite: string
@@ -54,6 +57,7 @@ export interface RunInfo {
   command?: string | null
   cwd?: string | null
   experimentId?: number | null
+  purpose?: RunPurpose
 }
 
 export type Severity = 'high' | 'medium' | 'low'

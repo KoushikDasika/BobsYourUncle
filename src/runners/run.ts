@@ -5,7 +5,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { ByuConfig, SuiteConfig } from '../core/config.js'
 import { gitDirty, gitHead } from '../core/git.js'
-import type { ReportFormat, RunStatus } from '../core/model.js'
+import type { ReportFormat, RunPurpose, RunStatus } from '../core/model.js'
 import { parseReport } from '../ingest/index.js'
 import type { Store } from '../store/db.js'
 
@@ -32,14 +32,29 @@ export function shellQuote(s: string): string {
   return /^[A-Za-z0-9_@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`
 }
 
-/** Turn a suite (and optional variant) into the command byu runs. */
-export function resolveCommand(name: string, suite: SuiteConfig, variant: string | undefined, reportDir: string): ResolvedCommand {
+/** Substitute `{files}` and `{files:<fmt>}` in a run_files template. */
+export function substituteFiles(template: string, files: string[]): string {
+  return template.replace(/\{files(?::([^}]*))?\}/g, (_, fmt: string | undefined) => files.map((f) => (fmt === undefined ? shellQuote(f) : fmt.split('%').join(shellQuote(f)))).join(' '))
+}
+
+/** Whether a suite can run a subset of its test files. */
+export function canRunFiles(suite: SuiteConfig, variant?: string): boolean {
+  return !!(variant && suite.variants[variant]?.run_files) || !!suite.run_files || suite.runner === 'exunit' || suite.runner === 'playwright'
+}
+
+/** Turn a suite (and optional variant) into the command byu runs, optionally for some test files only. */
+export function resolveCommand(name: string, suite: SuiteConfig, variant: string | undefined, reportDir: string, files?: string[]): ResolvedCommand {
   let v = {}
   if (variant) {
     if (!suite.variants[variant]) throw new RunError(`suite ${name} has no variant ${variant} (has: ${Object.keys(suite.variants).join(', ') || 'none'})`)
     v = suite.variants[variant]
   }
   const merged = { ...suite, ...v, env: { ...suite.env, ...(v as { env?: Record<string, string> }).env } }
+  if (files) {
+    if (!canRunFiles(suite, variant)) throw new RunError(`suite ${name}: needs run_files to run single test files`)
+    const template = merged.run_files ?? `${merged.run ?? (suite.runner === 'exunit' ? 'mix test' : 'npx playwright test')} {files}`
+    merged.run = substituteFiles(template, files)
+  }
   const env: Record<string, string> = {}
   for (const [k, x] of Object.entries(merged.env)) env[k] = sub(x, reportDir)
 
@@ -141,6 +156,9 @@ function readCpu(file: string): number | null {
 
 export interface RunOptions {
   variant?: string
+  /** Run only these test files (relative to the suite's cwd), through run_files. */
+  files?: string[]
+  purpose?: RunPurpose
   /** Directory standing in for the project root, e.g. a worktree. Defaults to `root`. */
   tree?: string
   experimentId?: number
@@ -172,7 +190,7 @@ export async function runSuite(root: string, config: ByuConfig, name: string, st
   const stamp = `${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}-${++seq}`
   const reportDir = path.join(root, '.byu', 'reports', name, stamp)
   mkdirSync(reportDir, { recursive: true })
-  const cmd = resolveCommand(name, suite, opts.variant, reportDir)
+  const cmd = resolveCommand(name, suite, opts.variant, reportDir, opts.files)
   const report = path.resolve(cwd, cmd.report)
 
   const loadBefore = os.loadavg()[0]
@@ -211,6 +229,7 @@ export async function runSuite(root: string, config: ByuConfig, name: string, st
       command: cmd.command,
       cwd: path.relative(root, cwd) || '.',
       experimentId: opts.experimentId ?? null,
+      purpose: opts.purpose ?? (opts.experimentId ? 'experiment' : 'suite'),
     },
     results,
   )

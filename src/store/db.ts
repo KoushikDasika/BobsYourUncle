@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
-import type { RunInfo, TestKey, TestResult, TestStatus } from '../core/model.js'
+import type { RunInfo, RunPurpose, TestKey, TestResult, TestStatus } from '../core/model.js'
 
 /**
  * Migrations, oldest first. The schema version is `PRAGMA user_version`, which
@@ -172,6 +172,18 @@ export const MIGRATIONS: readonly string[] = [
     reason TEXT
   );
   `,
+  // 3: run purpose, mutant ranges and kill outcomes
+  `
+  ALTER TABLE runs ADD COLUMN purpose TEXT NOT NULL DEFAULT 'suite';
+  ALTER TABLE mutants ADD COLUMN start_offset INTEGER;
+  ALTER TABLE mutants ADD COLUMN end_offset INTEGER;
+  ALTER TABLE mutants ADD COLUMN source TEXT;
+  ALTER TABLE mutants ADD COLUMN extreme INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE mutants ADD COLUMN invalid_reason TEXT;
+  ALTER TABLE kills ADD COLUMN outcome TEXT;
+  ALTER TABLE kills ADD COLUMN detail TEXT;
+  CREATE INDEX kills_context ON kills (context);
+  `,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length
@@ -244,6 +256,7 @@ export interface RunRow {
   command: string | null
   cwd: string | null
   experiment_id: number | null
+  purpose: string
 }
 
 export interface ResultRow {
@@ -330,8 +343,8 @@ export class Store {
   insertRun(r: RunInfo): number {
     const res = this.db
       .prepare(
-        `INSERT INTO runs(suite,variant,started_at,finished_at,wall_s,cpu_s,exit_code,status,load_before,load_after,cores,commit_sha,dirty,source,format,command,cwd,experiment_id)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO runs(suite,variant,started_at,finished_at,wall_s,cpu_s,exit_code,status,load_before,load_after,cores,commit_sha,dirty,source,format,command,cwd,experiment_id,purpose)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         ...[
@@ -353,6 +366,7 @@ export class Store {
           r.command,
           r.cwd,
           r.experimentId,
+          r.purpose ?? 'suite',
         ].map((v) => v ?? null),
       )
     return Number(res.lastInsertRowid)
@@ -384,10 +398,11 @@ export class Store {
     return r ? { ...r, id: Number(r.id) } : null
   }
 
-  runs(suite?: string): RunRow[] {
-    const sql = 'SELECT * FROM runs' + (suite ? ' WHERE suite=?' : '') + ' ORDER BY id'
-    const rows = (suite ? this.db.prepare(sql).all(suite) : this.db.prepare(sql).all()) as unknown as RunRow[]
-    return rows.map((r) => ({ ...r, id: Number(r.id) }))
+  runs(suite?: string, purpose?: RunPurpose): RunRow[] {
+    const where = [suite ? 'suite=?' : '', purpose ? 'purpose=?' : ''].filter(Boolean)
+    const sql = 'SELECT * FROM runs' + (where.length ? ` WHERE ${where.join(' AND ')}` : '') + ' ORDER BY id'
+    const params = [suite, purpose].filter((x): x is string => !!x)
+    return (this.db.prepare(sql).all(...params) as unknown as RunRow[]).map((r) => ({ ...r, id: Number(r.id) }))
   }
 
   results(runId: number): ResultRow[] {

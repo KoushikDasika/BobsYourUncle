@@ -2,8 +2,10 @@ suites:
   toy:
     runner: command
     run: "node run-tests.mjs --out {report_dir}/junit.xml"
+    run_files: "node run-tests.mjs --out {report_dir}/junit.xml --only {files}"
     report: "{report_dir}/junit.xml"
     format: junit
+    mutants: mutants.json
     tests: ["tests/**/*.tests"]
     code: ["src/**"]
     timeout: 60

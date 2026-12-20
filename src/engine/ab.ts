@@ -9,6 +9,8 @@ import { bootstrapRatioOfMedians, median, type RatioEstimate } from '../core/sta
 import { runSuite } from '../runners/run.js'
 import { applyWorkingChanges, createWorktree, removeWorktree, untrackedFiles } from '../runners/worktree.js'
 import type { Store } from '../store/db.js'
+import { measureKillAxis } from '../mutate/kaxis.js'
+import { MutateError } from '../mutate/generate.js'
 import { flakesAxis, outcomesAxis, testKey, unmeasuredAxis, type Axis, type AxisResult, type Outcomes } from './axes.js'
 
 export class AbError extends Error {
@@ -157,8 +159,10 @@ export interface AbOptions {
   load?: () => number
   sleep?: (ms: number) => Promise<void>
   runRep?: RepRunner
-  /** Extra axes (K from mutants, R from replay) supplied by later stages. */
+  /** Axes supplied by the caller (tests, or R from replay). A supplied K replaces the mutant run. */
   axes?: Axis[]
+  /** Measure K by running the frozen mutant set (default true; off with --speed-only). */
+  kills?: boolean
 }
 
 /** The default repetition runner: `runSuite` in the arm's worktree. */
@@ -283,9 +287,11 @@ export async function runExperiment(root: string, store: Store, opts: AbOptions)
     return { spec, tree: dir, commit: st.commits[spec.label], config: armConfig(root, dir) }
   }
   let run: Awaited<ReturnType<typeof execute>>
+  let kAxis: Axis | null = null
   try {
     const arms = { A: prepare(opts.a), B: prepare(opts.b) }
     run = await execute(arms, st, expId, opts.runRep ?? suiteRepRunner(root, opts.suite, store, opts.timeoutSeconds), opts.load ?? (() => os.loadavg()[0]), opts.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))
+    if (!opts.speedOnly && opts.kills !== false && !run.noise && !opts.axes?.some((ax) => ax.id === 'K')) kAxis = await killAxis(root, store, opts.suite, expId, arms, st)
   } finally {
     if (!opts.keepWorktrees) for (const t of trees) removeWorktree(root, t)
   }
@@ -295,7 +301,7 @@ export async function runExperiment(root: string, store: Store, opts: AbOptions)
   const noise = run.noise ?? (broken.length ? `${broken.length} repetition(s) produced no usable report (${broken.map((r) => `${r.arm}${r.rep}: ${r.result!.status}`).join(', ')})` : null)
   const speed = speedReport(done, st.minGain, st.seed)
   const observe = (label: ArmLabel) => ({ reps: done.filter((r) => r.arm === label && !unusable(r)).map((r) => r.result!.outcomes) })
-  const results = axesFor(store, opts.suite, opts.axes).map((ax) => ax.evaluate({ suite: opts.suite, a: observe('A'), b: observe('B') }))
+  const results = axesFor(store, opts.suite, [...(kAxis ? [kAxis] : []), ...(opts.axes ?? [])]).map((ax) => ax.evaluate({ suite: opts.suite, a: observe('A'), b: observe('B') }))
   const { verdict, reason } = decide(results, speed, noise, !!opts.speedOnly)
   const record: ExperimentRecord = {
     id: expId,
@@ -325,6 +331,18 @@ export async function runExperiment(root: string, store: Store, opts: AbOptions)
   }
   saveRecord(store, record)
   return record
+}
+
+/** K from the frozen mutant set; a failure to measure leaves K unmeasured, with the reason. */
+async function killAxis(root: string, store: Store, suite: string, expId: number, arms: Record<ArmLabel, PreparedArm>, st: Setup): Promise<Axis> {
+  const src = (p: PreparedArm) => ({ label: p.spec.label, ref: p.spec.ref, variant: p.spec.variant, tree: p.tree, config: p.config })
+  const cfg = arms.A.config.mutate
+  try {
+    return await measureKillAxis(root, store, suite, expId, src(arms.A), src(arms.B), { cap: cfg.cap, seed: cfg.seed })
+  } catch (e) {
+    if (!(e instanceof MutateError)) throw e
+    return unmeasuredAxis('K', true, `not measured: ${e.message}`)
+  }
 }
 
 function saveRecord(store: Store, record: ExperimentRecord) {

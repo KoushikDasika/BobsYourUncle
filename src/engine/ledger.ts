@@ -235,7 +235,7 @@ export function projectGroups(tests: LedgerTest[]): ProjectGroup[] {
  */
 export function loadLedgerTests(store: Store, suite: string, last = 1): { runs: number[]; tests: LedgerTest[] } {
   const runs = store
-    .runs(suite)
+    .runs(suite, 'suite')
     .map((r) => r.id)
     .slice(-last)
   if (!runs.length) return { runs, tests: [] }

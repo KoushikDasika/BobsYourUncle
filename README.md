@@ -29,9 +29,10 @@ State lives in `.byu/` (git-ignored; `byu init` adds it to `.git/info/exclude`).
 | `byu init [--local] [--force]` | Write `byu.config.yaml` (or `.byu/config.yaml` with `--local`) with detected ExUnit, GdUnit4 and Playwright suites |
 | `byu doctor` | Check Node, config, store and each suite's `cwd` |
 | `byu status` | One line: suites, tests, runs, open findings |
-| `byu ingest <report> --suite S --format F` | Store one run from a report. Formats: `junit`, `playwright-json`, `playwright-list`, `shard-times` |
+| `byu ingest <report> --suite S --format F` | Store one run from a report. Formats: `junit`, `playwright-json`, `playwright-list`, `shard-times`; `stryker` and `muex` store a mutant set with its kills |
 | `byu ledger [--suite S] [--top N] [--last N] [--json]` | Measured cost per suite |
 | `byu run <suite> [--variant V] [--reps N] [--timeout S]` | Run a suite, record wall and CPU time, load, cores and commit, ingest its report |
+| `byu mutate [--suite S] [--since ref] [--cap N] [--json]` | Freeze a mutant set for the code tree and run it: killed, timed out, survived, invalid |
 | `byu ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--json]` | A/B experiment: speed-up with a 95% interval and the quality axes |
 
 Exit codes: 0 ok, 1 a check or gate failed, 2 usage error.
@@ -58,6 +59,26 @@ clears `1 + ab.min_gain`. Arms whose non-test code differs are refused unless
 
 `--json` prints the whole record, which is also stored in `experiments` and
 `experiment_reps`.
+
+The K axis re-runs arm B on the mutants arm A killed (the frozen set for A's
+code, or an imported Stryker or Muex set whose files still hash the same). A
+kill lost in B is re-checked on A once; one that does not repeat is reported as
+unstable and left out. With no mutants for the suite, K stays unmeasured and the
+verdict is `inconclusive`.
+
+### `byu mutate`
+
+The set is frozen per code tree, seed and cap, so repeated runs reuse its
+mutants and stored kills. GDScript mutants come from byu's own tree-sitter
+mutator, extreme mutants (a body replaced by `pass` or the typed default)
+first, sampled round-robin across files. Any suite can give an explicit list
+with `mutants: <file>` (`[{file, start: {line, column}, end, replacement}]`,
+1-based). A mutant whose file no longer parses is dropped as invalid. Each
+mutant runs only the tests mapped to its file (`mutate.map`, then a static
+GDScript map through `preload`, `load` and `class_name`), cheapest first, using
+the suite's `run_files` command with `{files}` or `{files:<fmt>}`; a file with
+no map runs the whole suite. A kill is a test that passed in the baseline run
+and fails on the mutant; a timeout counts as killed.
 
 ### `byu ledger --json`
 

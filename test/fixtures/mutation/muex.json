@@ -1,0 +1,35 @@
+{
+  "summary": { "total": 3, "killed": 1, "survived": 1, "invalid": 0, "timeout": 0, "equivalent": 1 },
+  "mutations": [
+    {
+      "status": "killed",
+      "mutator": "Muex.Mutator.Arithmetic",
+      "description": "Arithmetic: + to -",
+      "location": { "file": "lib/calculator.ex", "line": 3 },
+      "patch": { "before": "a + b", "after": "a - b" },
+      "duration_ms": 234,
+      "error": "\n  1) test adds two numbers (CalculatorTest)\n     test/calculator_test.exs:5\n     Assertion with == failed\n",
+      "test_files": ["test/calculator_test.exs"]
+    },
+    {
+      "status": "survived",
+      "mutator": "Muex.Mutator.Comparison",
+      "description": "Comparison: > to >=",
+      "location": { "file": "lib/calculator.ex", "line": 6 },
+      "patch": { "before": "n > 0", "after": "n >= 0" },
+      "duration_ms": 120,
+      "error": null,
+      "test_files": ["test/calculator_test.exs"]
+    },
+    {
+      "status": "equivalent",
+      "mutator": "Muex.Mutator.Literal",
+      "description": "Literal: 0 to 1",
+      "location": { "file": "lib/calculator.ex", "line": 6 },
+      "patch": null,
+      "duration_ms": 0,
+      "error": null,
+      "test_files": []
+    }
+  ]
+}

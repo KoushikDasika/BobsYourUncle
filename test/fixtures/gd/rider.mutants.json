@@ -1,0 +1,121 @@
+[
+  {
+    "id": "m248c8a5d8a5",
+    "line": 12,
+    "operator": "body->pass",
+    "original": "set_process(true)",
+    "replacement": "pass"
+  },
+  {
+    "id": "md59c194304b",
+    "line": 16,
+    "operator": "body->return null",
+    "original": "var boost = func(v): return...",
+    "replacement": "return null"
+  },
+  {
+    "id": "m56314334818",
+    "line": 24,
+    "operator": "body->return \"\"",
+    "original": "match points:\n\t\t0:\n\t\t\tretur...",
+    "replacement": "return \"\""
+  },
+  {
+    "id": "m55a565cc006",
+    "line": 33,
+    "operator": "body->return {}",
+    "original": "return {\"speed\": speed, \"al...",
+    "replacement": "return {}"
+  },
+  {
+    "id": "mef413d8e9f4",
+    "line": 6,
+    "operator": "literal+1",
+    "original": "40",
+    "replacement": "41"
+  },
+  {
+    "id": "ma0f2c9cbc1c",
+    "line": 7,
+    "operator": "literal+1",
+    "original": "0.5",
+    "replacement": "1.5"
+  },
+  {
+    "id": "m29e71206759",
+    "line": 8,
+    "operator": "true->false",
+    "original": "true",
+    "replacement": "false"
+  },
+  {
+    "id": "mc41918d8e11",
+    "line": 12,
+    "operator": "true->false",
+    "original": "true",
+    "replacement": "false"
+  },
+  {
+    "id": "m1a3375dc312",
+    "line": 16,
+    "operator": "+->-",
+    "original": "+",
+    "replacement": "-"
+  },
+  {
+    "id": "m2f54b303d46",
+    "line": 16,
+    "operator": "literal+1",
+    "original": "1",
+    "replacement": "2"
+  },
+  {
+    "id": "m1918c516ffb",
+    "line": 17,
+    "operator": "+->-",
+    "original": "+",
+    "replacement": "-"
+  },
+  {
+    "id": "m281ad81ee2e",
+    "line": 17,
+    "operator": "literal+1",
+    "original": "2.0",
+    "replacement": "3.0"
+  },
+  {
+    "id": "m134c8438d0b",
+    "line": 18,
+    "operator": "&&->||",
+    "original": "&&",
+    "replacement": "||"
+  },
+  {
+    "id": "m268859ce8b7",
+    "line": 18,
+    "operator": ">=->>",
+    "original": ">=",
+    "replacement": ">"
+  },
+  {
+    "id": "mdad5f758a95",
+    "line": 25,
+    "operator": "literal+1",
+    "original": "0",
+    "replacement": "1"
+  },
+  {
+    "id": "m2535bf25f05",
+    "line": 28,
+    "operator": ">->>=",
+    "original": ">",
+    "replacement": ">="
+  },
+  {
+    "id": "m3b88a040c27",
+    "line": 28,
+    "operator": "literal+1",
+    "original": "9",
+    "replacement": "10"
+  }
+]

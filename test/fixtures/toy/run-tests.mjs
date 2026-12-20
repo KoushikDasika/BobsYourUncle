@@ -7,6 +7,7 @@
 //   flaky: the test fails on every n-th run (a counter kept in .toy-runs)
 //
 // Options: --out <file>  --extra-ms <n> (per test)  --exit <code>  --hang  --no-report
+//          --only <test file>... (run only these files, relative to this directory)
 import { readFileSync, readdirSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
 
@@ -30,9 +31,11 @@ const runNo = (existsSync(counterFile) ? Number(readFileSync(counterFile, 'utf8'
 writeFileSync(counterFile, String(runNo))
 
 const dir = path.join(here, 'tests')
+const onlyAt = args.indexOf('--only')
+const only = onlyAt < 0 ? null : args.slice(onlyAt + 1).filter((a, i, all) => !all.slice(0, i + 1).some((x) => x.startsWith('--'))).map((f) => path.basename(f))
 const suites = []
 let failed = 0
-for (const f of readdirSync(dir).filter((x) => x.endsWith('.tests')).sort()) {
+for (const f of readdirSync(dir).filter((x) => x.endsWith('.tests') && (!only || only.includes(x))).sort()) {
   const cases = []
   for (const line of readFileSync(path.join(dir, f), 'utf8').split('\n')) {
     const [name, ms, ...flags] = line.trim().split(/\s+/)

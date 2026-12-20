@@ -185,6 +185,9 @@ importers:
 
   .:
     dependencies:
+      web-tree-sitter:
+        specifier: ^0.27.3
+        version: 0.27.3
       yaml:
         specifier: ^2.9.1
         version: 2.9.1
@@ -653,6 +656,9 @@ packages:
       jsdom:
         optional: true
 
+  web-tree-sitter@0.27.3:
+    resolution: {integrity: sha512-SBd9kag4k16bwomKQ/vMEEAZGsgJkIGaDErvOrCPgRM9W1pPe5C3YOnmQnvEWovAEGEVccm+qgdt3rWkD8Q0pA==}
+
   why-is-node-running@3.2.1:
     resolution: {integrity: sha512-Tb2FUhB4vUsGQlfSquQLYkApkuPAFQXGFzxWKHHumVz2dK+X1RUm/HnID4+TfIGYJ1kTcwOaCk/buYCEJr6YjQ==}
     engines: {node: '>=20.11'}
@@ -965,6 +971,8 @@ snapshots:
       '@vitest/coverage-v8': 5.1.2(vitest@5.1.2)
     transitivePeerDependencies:
       - msw
+
+  web-tree-sitter@0.27.3: {}
 
   why-is-node-running@3.2.1: {}
 

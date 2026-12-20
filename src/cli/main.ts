@@ -12,6 +12,9 @@ import { parseReport, ParseError } from '../ingest/index.js'
 import { runSuite, RunError } from '../runners/run.js'
 import { AbError, defaultBaseRef, formatExperiment, parseArm, runExperiment } from '../engine/ab.js'
 import { WorktreeError } from '../runners/worktree.js'
+import { MUTATION_FORMATS, parseMuex, parseStryker, storeImported, type MutationFormat } from '../ingest/mutation.js'
+import { formatMutate, mutateSuite } from '../mutate/report.js'
+import { MutateError } from '../mutate/generate.js'
 import { buildLedger, formatLedger, loadLedgerTests } from '../engine/ledger.js'
 
 export const USAGE = `byu: test-suite evaluator (prove a suite got faster at the same quality)
@@ -23,6 +26,8 @@ Usage: byu <command> [options]
   status                     one-line summary
   ingest <report> --suite S --format junit|playwright-json|playwright-list|shard-times [--variant V]
                              store one run and its results
+  ingest <report> --suite S --format stryker|muex
+                             import a mutation report: mutants, outcomes and killing tests
   run <suite> [--variant V] [--reps N] [--timeout S]
                              run a suite, record its conditions and ingest its report
   ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--seed N]
@@ -30,6 +35,8 @@ Usage: byu <command> [options]
                              A/B experiment: speed-up with a 95% CI and the quality axes.
                              A defaults to the merge-base with the default branch, B to the
                              working tree. Exit 0 only for same-quality-faster.
+  mutate [--suite S] [--since ref] [--cap N] [--json]
+                             build or reuse the frozen mutant set and measure the working tree's kills
   ledger [--suite S] [--top N] [--last N] [--json]
                              measured cost: concentration, slowest, layers, sizes, generated groups
   help, --help               this text
@@ -67,9 +74,22 @@ const COMMANDS: Record<string, Command> = {
     const [report, ...extra] = args.positionals()
     if (!report || extra.length) throw new UsageError('ingest takes exactly one report file')
     if (!suite) throw new UsageError('ingest needs --suite')
-    if (!format || !REPORT_FORMATS.includes(format as ReportFormat)) throw new UsageError(`--format must be one of: ${REPORT_FORMATS.join(', ')}`)
-    loadConfig(root)
+    if (!format || ![...REPORT_FORMATS, ...MUTATION_FORMATS].includes(format as ReportFormat)) throw new UsageError(`--format must be one of: ${[...REPORT_FORMATS, ...MUTATION_FORMATS].join(', ')}`)
+    const { config } = loadConfig(root)
     const file = path.resolve(root, report)
+    if (MUTATION_FORMATS.includes(format as MutationFormat)) {
+      const cwd = path.resolve(root, config.suites[suite]?.cwd ?? '.')
+      const text = readText(file, 'utf8')
+      const set = format === 'stryker' ? parseStryker(text) : parseMuex(text, cwd)
+      const store = new Store(root)
+      try {
+        const r = storeImported(store, suite, cwd, set, text)
+        line(io, `mutant set #${r.setId} (${format}): ${r.mutants} mutants, ${r.kills} killed, ${r.linked} kill(s) linked to a test`)
+      } finally {
+        store.close()
+      }
+      return 0
+    }
     const results = parseReport(readText(file, 'utf8'), format as ReportFormat, suite)
     const store = new Store(root)
     try {
@@ -148,6 +168,29 @@ const COMMANDS: Record<string, Command> = {
     }
   },
 
+  async mutate({ args, root, io }) {
+    const only = args.opt('--suite')
+    const since = args.opt('--since')
+    const capOpt = args.opt('--cap')
+    const json = args.flag('--json')
+    args.done()
+    const { config } = loadConfig(root)
+    const names = Object.keys(config.suites)
+    const suite = only ?? (names.length === 1 ? names[0] : undefined)
+    if (!suite) throw new UsageError(`mutate needs --suite (have: ${names.join(', ') || 'none'})`)
+    if (!config.suites[suite]) throw new UsageError(`no suite ${suite} in config`)
+    const cap = capOpt === undefined ? config.mutate.cap : Number(capOpt)
+    if (!Number.isInteger(cap) || cap < 1) throw new UsageError('--cap expects a whole number of at least 1')
+    const store = new Store(root)
+    try {
+      const r = await mutateSuite(root, store, config, suite, { cap, seed: config.mutate.seed, ...(since ? { since } : {}) })
+      io.out(json ? JSON.stringify(r, null, 2) + '\n' : formatMutate(r))
+      return 0
+    } finally {
+      store.close()
+    }
+  },
+
   ledger({ args, root, io }) {
     const only = args.opt('--suite')
     const top = args.int('--top', 10, 1)
@@ -157,7 +200,7 @@ const COMMANDS: Record<string, Command> = {
     const { config } = loadConfig(root)
     const store = new Store(root)
     try {
-      const suites = only ? [only] : [...new Set(store.runs().map((r) => r.suite))].sort()
+      const suites = only ? [only] : [...new Set(store.runs(undefined, 'suite').map((r) => r.suite))].sort()
       const reports = suites.map((suite) => {
         const { runs, tests } = loadLedgerTests(store, suite, last)
         if (!runs.length) throw new UsageError(`no runs for suite ${suite}; use byu ingest or byu run first`)
@@ -240,7 +283,7 @@ export async function main(argv: readonly string[], opts: { cwd?: string; io?: I
       io.err(`byu ${cmd}: ${e.message}\n\n${USAGE}`)
       return 2
     }
-    if (e instanceof ParseError || e instanceof RunError || e instanceof AbError || e instanceof WorktreeError) {
+    if (e instanceof ParseError || e instanceof RunError || e instanceof AbError || e instanceof WorktreeError || e instanceof MutateError) {
       io.err(`byu ${cmd}: ${e.message}\n`)
       return 1
     }

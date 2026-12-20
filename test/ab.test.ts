@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { existsSync, readFileSync, writeFileSync, appendFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { byu } from './helpers/cli.js'
 import { toyProject } from './helpers/toy.js'
 import { Store } from '../src/store/db.js'
@@ -33,16 +34,46 @@ describe('byu ab on the toy project', () => {
     expect(r.stdout.toLowerCase()).not.toContain('same-quality')
   })
 
-  it('never calls two identical arms faster, and says K was not measured', async () => {
+  it('never calls two identical arms faster', async () => {
     const root = toyProject()
     const r = await byu(root, 'ab', '--suite', 'toy')
     expect(r.code).toBe(1)
-    expect(r.stdout).toContain('K kills: NOT MEASURED')
-    expect(r.stdout).toContain('verdict: inconclusive: K not measured')
-    expect(r.stdout).not.toContain('same-quality-faster')
+    expect(r.stdout).toContain('K kills: ok, A kills 1 of 2 mutants; B keeps 1')
+    expect(r.stdout).toMatch(/verdict: same-quality-not-faster/)
     const { record } = await abJson(root, '--a', 'HEAD', '--b', 'HEAD')
     expect(['inconclusive', 'same-quality-not-faster']).toContain(record.verdict)
     expect(record.speed.faster).toBe(false)
+  })
+
+  it('says K was not measured when the suite has no mutants', async () => {
+    const root = toyProject()
+    edit(root, 'byu.config.yaml', '    mutants: mutants.json\n', '')
+    execFileSync('git', ['commit', '-qam', 'no mutants'], { cwd: root })
+    const r = await byu(root, 'ab', '--suite', 'toy', '--a', 'HEAD@slow', '--b', 'HEAD')
+    expect(r.code).toBe(1)
+    expect(r.stdout).toContain('K kills: NOT MEASURED')
+    expect(r.stdout).toContain('verdict: inconclusive: K not measured')
+  })
+
+  it('returns same-quality-faster for an arm B that is only faster', async () => {
+    const root = toyProject()
+    const { code, record } = await abJson(root, '--a', 'HEAD@slow', '--b', 'HEAD')
+    const k = record.axes.find((a) => a.axis === 'K')!
+    expect(k).toMatchObject({ measured: true, ok: true })
+    expect(record.verdict).toBe('same-quality-faster')
+    expect(code).toBe(0)
+  })
+
+  it('returns quality-lost naming the mutant and the arm-A test when B removes the killing assertion', async () => {
+    const root = toyProject()
+    edit(root, 'tests/math.tests', 'adds 20 check:src/sum.txt=4', 'adds 20')
+    const { code, record } = await abJson(root)
+    expect(code).toBe(1)
+    expect(record.verdict).toBe('quality-lost')
+    const k = record.axes.find((a) => a.axis === 'K')!
+    expect(k.items).toHaveLength(1)
+    expect(k.items[0]).toMatch(/^src\/sum\.txt:1 sum 4 becomes 5 \[byu m[0-9a-f]{11}\]: killed in A by tests\/math\.tests › adds; survives in B$/)
+    expect(record.axes.find((a) => a.axis === 'O')!.ok).toBe(true)
   })
 
   it('gives quality-lost and names the test when a shared test changes from pass to fail', async () => {
@@ -135,7 +166,7 @@ describe('runExperiment with an injected runner', () => {
     const fast = await runExperiment(root, s, { suite: 'toy', a: parseArm('A', 'HEAD'), b: parseArm('B', 'HEAD'), reps: 5, runRep: fakeRunner(2, 1, 1), axes: [passingK] })
     expect(fast.verdict).toBe('same-quality-faster')
     expect(fast.exitCode).toBe(0)
-    const noK = await runExperiment(root, s, { suite: 'toy', a: parseArm('A', 'HEAD'), b: parseArm('B', 'HEAD'), reps: 5, runRep: fakeRunner(2, 1, 1) })
+    const noK = await runExperiment(root, s, { suite: 'toy', a: parseArm('A', 'HEAD'), b: parseArm('B', 'HEAD'), reps: 5, runRep: fakeRunner(2, 1, 1), kills: false })
     expect(noK.verdict).toBe('inconclusive')
     expect(noK.reason).toBe('K not measured')
     s.db.prepare("INSERT INTO replay_cases(suite, fix_commit, created_at) VALUES('toy', 'abc', 1)").run()
@@ -148,7 +179,7 @@ describe('runExperiment with an injected runner', () => {
   it('produces identical bootstrap output for the same seed', async () => {
     const root = toyProject()
     const s = new Store(root)
-    const run = () => runExperiment(root, s, { suite: 'toy', a: parseArm('A', 'HEAD'), b: parseArm('B', 'HEAD'), reps: 5, seed: 11, runRep: fakeRunner(1.5, 1, 9) })
+    const run = () => runExperiment(root, s, { suite: 'toy', a: parseArm('A', 'HEAD'), b: parseArm('B', 'HEAD'), reps: 5, seed: 11, runRep: fakeRunner(1.5, 1, 9), kills: false })
     const x = await run()
     const y = await run()
     s.close()
@@ -167,6 +198,7 @@ describe('runExperiment with an injected runner', () => {
       b: parseArm('B', 'HEAD'),
       reps: 2,
       runRep: fakeRunner(1, 1, 1),
+      kills: false,
       load: () => loads.shift() ?? 1,
       sleep: async (ms) => void slept.push(ms),
     })

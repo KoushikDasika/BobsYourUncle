@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "2.0",
+  "thresholds": { "high": 80, "low": 60 },
+  "files": {
+    "src/math.js": {
+      "language": "javascript",
+      "source": "export function add(a, b) {\n  return a + b\n}\nexport const isPos = (n) => n > 0\n",
+      "mutants": [
+        { "id": "1", "mutatorName": "ArithmeticOperator", "replacement": "a - b", "location": { "start": { "line": 2, "column": 10 }, "end": { "line": 2, "column": 15 } }, "status": "Killed", "killedBy": ["t1"], "coveredBy": ["t1", "t2"] },
+        { "id": "2", "mutatorName": "EqualityOperator", "replacement": "n >= 0", "location": { "start": { "line": 4, "column": 29 }, "end": { "line": 4, "column": 34 } }, "status": "Survived", "coveredBy": ["t2"] },
+        { "id": "3", "mutatorName": "BlockStatement", "replacement": "{}", "location": { "start": { "line": 1, "column": 27 }, "end": { "line": 3, "column": 2 } }, "status": "Killed", "killedBy": ["t1", "t2"] },
+        { "id": "4", "mutatorName": "BooleanLiteral", "replacement": "false", "location": { "start": { "line": 4, "column": 29 }, "end": { "line": 4, "column": 34 } }, "status": "CompileError" },
+        { "id": "5", "mutatorName": "StringLiteral", "replacement": "\"\"", "location": { "start": { "line": 1, "column": 1 }, "end": { "line": 1, "column": 2 } }, "status": "Ignored" }
+      ]
+    }
+  },
+  "testFiles": {
+    "test/math.test.js": {
+      "tests": [
+        { "id": "t1", "name": "math › adds" },
+        { "id": "t2", "name": "math › signs" }
+      ]
+    }
+  }
+}
