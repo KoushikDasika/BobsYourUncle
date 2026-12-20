@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-20T21:17:39Z",
+  "description": "## Why\nThe user asked for the command to be `bbyu` so it is not confused with Brigham Young University. Nothing has shipped, so renaming everything now is the cheapest moment.\n\n## Files\nbin/byu.js -\u003e bin/bbyu.js, package.json, src/** (usage, messages, config file names, state dir, env var, Elixir formatter module), test/**, README.md, docs/PLAN.md, docs/READING.md, THIRD_PARTY.md, .gitignore, open ticket bodies under byu-2ef.\n\n## Action items\n- Command `bbyu`: bin file and package bin key, USAGE and every user-facing message.\n- Same name for everything the command owns: `bbyu.config.yaml` / `.bbyu/config.yaml`, state dir `.bbyu/` and `bbyu.db`, `bbyu:allow` suppressions, `BBYU_JUNIT_OUT`, `Bbyu.Formatter`, finding ids `bbyu-xxxxx`.\n- Keep: the project name BobsYourUncle, the package name, and beadwork ticket ids `byu-*` (tracker prefix).\n- Update open tickets' Verification commands that say `node bin/byu.js` or `byu ...`.\n\n## Verification\n- `pnpm typecheck \u0026\u0026 pnpm test \u0026\u0026 pnpm test:elixir`\n- `pnpm build \u0026\u0026 node bin/bbyu.js --version \u0026\u0026 node bin/bbyu.js doctor`\n- `grep -rnwE 'byu|Byu|BYU' src bin test README.md docs package.json` shows only ticket ids\n\n## Acceptance\n- [ ] `bbyu` is the only command the package installs, and its help says `bbyu`.\n- [ ] Config, state dir, env var and formatter module use the bbyu name; tests pass.\n- [ ] No user-facing string or doc still calls the command `byu`.\n- [ ] Open ticket bodies use `bbyu`.",
+  "id": "byu-2ef.17",
+  "labels": [],
+  "parent": "byu-2ef",
+  "priority": 1,
+  "status": "open",
+  "title": "Rename the CLI from byu to bbyu",
+  "type": "task",
+  "updated_at": "2026-12-20T21:17:39Z"
+}
