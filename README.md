@@ -31,8 +31,33 @@ State lives in `.byu/` (git-ignored; `byu init` adds it to `.git/info/exclude`).
 | `byu status` | One line: suites, tests, runs, open findings |
 | `byu ingest <report> --suite S --format F` | Store one run from a report. Formats: `junit`, `playwright-json`, `playwright-list`, `shard-times` |
 | `byu ledger [--suite S] [--top N] [--last N] [--json]` | Measured cost per suite |
+| `byu run <suite> [--variant V] [--reps N] [--timeout S]` | Run a suite, record wall and CPU time, load, cores and commit, ingest its report |
+| `byu ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--json]` | A/B experiment: speed-up with a 95% interval and the quality axes |
 
 Exit codes: 0 ok, 1 a check or gate failed, 2 usage error.
+
+### `byu ab`
+
+Arm A defaults to the merge-base with the default branch, arm B to the working
+tree (HEAD plus uncommitted changes). `--b @slow` is the working tree run with
+variant `slow`. Each arm runs in its own worktree under `.byu/worktrees/`: one
+cold run each, reported apart, then `--reps` interleaved repetitions (A B B A …).
+A repetition that would start above `ab.max_load` is skipped and retried, up to
+`ab.max_retries`. The speed-up is `median(A) / median(B)` with a seeded 95%
+bootstrap interval over paired repetitions; B is faster when the lower bound
+clears `1 + ab.min_gain`. Arms whose non-test code differs are refused unless
+`--allow-code-diff`.
+
+| Verdict | Meaning | Exit |
+|---|---|---|
+| `same-quality-faster` | Every required axis measured and held, and B is faster | 0 |
+| `same-quality-not-faster` | Every required axis held; the speed-up did not clear the bar | 1 |
+| `quality-lost` | An axis got worse; the report names each lost item | 1 |
+| `inconclusive` | A required axis was not measured (K always, R once replay cases exist), or noise | 1 |
+| `speed-only` | `--speed-only`: speed report only, quality not assessed | 3 if B is faster, else 1 |
+
+`--json` prints the whole record, which is also stored in `experiments` and
+`experiment_reps`.
 
 ### `byu ledger --json`
 

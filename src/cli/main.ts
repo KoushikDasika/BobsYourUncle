@@ -10,6 +10,8 @@ import { readFileSync as readText } from 'node:fs'
 import { REPORT_FORMATS, type ReportFormat } from '../core/model.js'
 import { parseReport, ParseError } from '../ingest/index.js'
 import { runSuite, RunError } from '../runners/run.js'
+import { AbError, defaultBaseRef, formatExperiment, parseArm, runExperiment } from '../engine/ab.js'
+import { WorktreeError } from '../runners/worktree.js'
 import { buildLedger, formatLedger, loadLedgerTests } from '../engine/ledger.js'
 
 export const USAGE = `byu: test-suite evaluator (prove a suite got faster at the same quality)
@@ -23,6 +25,11 @@ Usage: byu <command> [options]
                              store one run and its results
   run <suite> [--variant V] [--reps N] [--timeout S]
                              run a suite, record its conditions and ingest its report
+  ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--seed N]
+     [--speed-only] [--allow-code-diff] [--keep] [--timeout S] [--json]
+                             A/B experiment: speed-up with a 95% CI and the quality axes.
+                             A defaults to the merge-base with the default branch, B to the
+                             working tree. Exit 0 only for same-quality-faster.
   ledger [--suite S] [--top N] [--last N] [--json]
                              measured cost: concentration, slowest, layers, sizes, generated groups
   help, --help               this text
@@ -98,6 +105,47 @@ const COMMANDS: Record<string, Command> = {
       store.close()
     }
     return worst
+  },
+
+  async ab({ args, root, io }) {
+    const suite = args.opt('--suite')
+    const aSpec = args.opt('--a')
+    const bSpec = args.opt('--b')
+    const repsOpt = args.opt('--reps')
+    const seedOpt = args.opt('--seed')
+    const timeout = args.opt('--timeout')
+    const speedOnly = args.flag('--speed-only')
+    const allowCodeDiff = args.flag('--allow-code-diff')
+    const keepWorktrees = args.flag('--keep')
+    const json = args.flag('--json')
+    args.done()
+    if (!suite) throw new UsageError('ab needs --suite')
+    const whole = (name: string, v: string | undefined, min: number) => {
+      if (v === undefined) return undefined
+      const n = Number(v)
+      if (!Number.isInteger(n) || n < min) throw new UsageError(`${name} expects a whole number of at least ${min}`)
+      return n
+    }
+    const timeoutSeconds = timeout === undefined ? undefined : Number(timeout)
+    if (timeoutSeconds !== undefined && !(timeoutSeconds > 0)) throw new UsageError('--timeout expects seconds above 0')
+    const store = new Store(root)
+    try {
+      const record = await runExperiment(root, store, {
+        suite,
+        a: aSpec !== undefined ? parseArm('A', aSpec) : { label: 'A', ref: defaultBaseRef(root), variant: null },
+        b: bSpec !== undefined ? parseArm('B', bSpec) : { label: 'B', ref: null, variant: null },
+        reps: whole('--reps', repsOpt, 1),
+        seed: whole('--seed', seedOpt, 0),
+        speedOnly,
+        allowCodeDiff,
+        keepWorktrees,
+        timeoutSeconds,
+      })
+      io.out(json ? JSON.stringify(record, null, 2) + '\n' : formatExperiment(record))
+      return record.exitCode
+    } finally {
+      store.close()
+    }
   },
 
   ledger({ args, root, io }) {
@@ -192,7 +240,7 @@ export async function main(argv: readonly string[], opts: { cwd?: string; io?: I
       io.err(`byu ${cmd}: ${e.message}\n\n${USAGE}`)
       return 2
     }
-    if (e instanceof ParseError || e instanceof RunError) {
+    if (e instanceof ParseError || e instanceof RunError || e instanceof AbError || e instanceof WorktreeError) {
       io.err(`byu ${cmd}: ${e.message}\n`)
       return 1
     }

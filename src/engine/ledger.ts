@@ -3,6 +3,9 @@ import { matchGlob } from '../core/glob.js'
 import type { TestStatus } from '../core/model.js'
 import { TITLE_SEP } from '../ingest/playwright.js'
 import type { Store } from '../store/db.js'
+import { median } from '../core/stats.js'
+
+export { median }
 
 /** One test's measured cost, as the ledger sees it. */
 export interface LedgerTest {
@@ -255,12 +258,6 @@ export function loadLedgerTests(store: Store, suite: string, last = 1): { runs: 
   return { runs, tests }
 }
 
-export function median(xs: number[]): number {
-  if (!xs.length) return NaN
-  const s = [...xs].sort((a, b) => a - b)
-  const m = s.length >> 1
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2
-}
 
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`
 

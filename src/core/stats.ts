@@ -1,0 +1,74 @@
+/** Small, seeded statistics for byu. Pure; no clock, no Math.random. */
+
+export function median(xs: readonly number[]): number {
+  if (!xs.length) return NaN
+  const s = [...xs].sort((a, b) => a - b)
+  const m = s.length >> 1
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2
+}
+
+/** mulberry32: a tiny seeded PRNG returning floats in [0, 1). */
+export function prng(seed: number): () => number {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+/** The q-quantile (0..1) of sorted values, linear between ranks. */
+export function quantile(sorted: readonly number[], q: number): number {
+  if (!sorted.length) return NaN
+  const pos = (sorted.length - 1) * q
+  const lo = Math.floor(pos)
+  const hi = Math.ceil(pos)
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo)
+}
+
+export interface RatioEstimate {
+  /** median(a) / median(b): above 1 means b is faster. */
+  ratio: number
+  low: number
+  high: number
+  level: number
+  resamples: number
+  seed: number
+  pairs: number
+}
+
+/**
+ * Ratio of medians with a percentile bootstrap interval over paired
+ * repetitions: pair i is (a[i], b[i]), and a resample draws whole pairs.
+ */
+export function bootstrapRatioOfMedians(a: readonly number[], b: readonly number[], opts: { seed: number; resamples?: number; level?: number }): RatioEstimate {
+  const n = Math.min(a.length, b.length)
+  if (n === 0) throw new Error('bootstrap needs at least one pair')
+  const resamples = opts.resamples ?? 4000
+  const level = opts.level ?? 0.95
+  const rand = prng(opts.seed)
+  const ratios: number[] = new Array(resamples)
+  const ra: number[] = new Array(n)
+  const rb: number[] = new Array(n)
+  for (let r = 0; r < resamples; r++) {
+    for (let i = 0; i < n; i++) {
+      const k = Math.floor(rand() * n)
+      ra[i] = a[k]
+      rb[i] = b[k]
+    }
+    ratios[r] = median(ra) / median(rb)
+  }
+  ratios.sort((x, y) => x - y)
+  const tail = (1 - level) / 2
+  return {
+    ratio: median(a.slice(0, n)) / median(b.slice(0, n)),
+    low: quantile(ratios, tail),
+    high: quantile(ratios, 1 - tail),
+    level,
+    resamples,
+    seed: opts.seed,
+    pairs: n,
+  }
+}

@@ -1,0 +1,213 @@
+import { describe, expect, it } from 'vitest'
+import { existsSync, readFileSync, writeFileSync, appendFileSync, readdirSync } from 'node:fs'
+import path from 'node:path'
+import { byu } from './helpers/cli.js'
+import { toyProject } from './helpers/toy.js'
+import { Store } from '../src/store/db.js'
+import { interleave, parseArm, runExperiment, type ExperimentRecord, type RepRunner } from '../src/engine/ab.js'
+import { prng } from '../src/core/stats.js'
+import type { Axis } from '../src/engine/axes.js'
+
+async function abJson(root: string, ...args: string[]): Promise<{ code: number; record: ExperimentRecord; text: string }> {
+  const r = await byu(root, 'ab', '--suite', 'toy', '--json', ...args)
+  if (!r.stdout.startsWith('{')) throw new Error(`byu ab failed (${r.code}): ${r.stderr}`)
+  return { code: r.code, record: JSON.parse(r.stdout), text: r.stdout }
+}
+
+const edit = (root: string, file: string, from: string, to: string) => {
+  const p = path.join(root, file)
+  writeFileSync(p, readFileSync(p, 'utf8').replace(from, to))
+}
+
+describe('byu ab on the toy project', () => {
+  it('reports a variant slower by a fixed amount with an interval that excludes 1 (--speed-only)', async () => {
+    const root = toyProject()
+    const r = await byu(root, 'ab', '--suite', 'toy', '--a', 'HEAD@slow', '--b', 'HEAD', '--speed-only')
+    expect(r.code).toBe(3)
+    expect(r.stdout).toMatch(/speed-up A\/B [\d.]+× \[95% CI ([\d.]+)–([\d.]+)/)
+    const [, low] = /CI ([\d.]+)–/.exec(r.stdout)!
+    expect(Number(low)).toBeGreaterThan(1)
+    expect(r.stdout).toContain('B is faster')
+    expect(r.stdout).toContain('quality: not assessed (--speed-only)')
+    expect(r.stdout.toLowerCase()).not.toContain('same quality')
+    expect(r.stdout.toLowerCase()).not.toContain('same-quality')
+  })
+
+  it('never calls two identical arms faster, and says K was not measured', async () => {
+    const root = toyProject()
+    const r = await byu(root, 'ab', '--suite', 'toy')
+    expect(r.code).toBe(1)
+    expect(r.stdout).toContain('K kills: NOT MEASURED')
+    expect(r.stdout).toContain('verdict: inconclusive: K not measured')
+    expect(r.stdout).not.toContain('same-quality-faster')
+    const { record } = await abJson(root, '--a', 'HEAD', '--b', 'HEAD')
+    expect(['inconclusive', 'same-quality-not-faster']).toContain(record.verdict)
+    expect(record.speed.faster).toBe(false)
+  })
+
+  it('gives quality-lost and names the test when a shared test changes from pass to fail', async () => {
+    const root = toyProject()
+    edit(root, 'tests/math.tests', 'check:src/sum.txt=4', 'check:src/sum.txt=5')
+    const { code, record } = await abJson(root)
+    expect(code).toBe(1)
+    expect(record.verdict).toBe('quality-lost')
+    const o = record.axes.find((a) => a.axis === 'O')!
+    expect(o.items).toEqual(['tests/math.tests › adds: passed → failed'])
+    expect(record.reason).toContain('tests/math.tests › adds')
+  })
+
+  it('lists a test that passes in one repetition and fails in another under F', async () => {
+    const root = toyProject()
+    appendFileSync(path.join(root, 'tests/text.tests'), 'wobbles 10 flaky:2\n')
+    const { record } = await abJson(root)
+    const f = record.axes.find((a) => a.axis === 'F')!
+    expect(f.data).toEqual({ a: [], b: ['tests/text.tests › wobbles'] })
+    expect(f.items).toEqual(['tests/text.tests › wobbles: flaky in B'])
+    expect(record.verdict).toBe('quality-lost')
+    const o = record.axes.find((a) => a.axis === 'O')!
+    expect(o.data?.added).toEqual(['tests/text.tests › wobbles'])
+  })
+
+  it('refuses arms whose non-test files differ unless --allow-code-diff', async () => {
+    const root = toyProject()
+    writeFileSync(path.join(root, 'src/sum.txt'), '4\n\n')
+    const r = await byu(root, 'ab', '--suite', 'toy')
+    expect(r.code).toBe(1)
+    expect(r.stderr).toContain('differ in non-test files')
+    expect(r.stderr).toContain('src/sum.txt')
+    const ok = await abJson(root, '--allow-code-diff', '--reps', '2')
+    expect(ok.record.protocol.codeChanges).toEqual(['src/sum.txt'])
+  })
+
+  it('stores the experiment, every repetition, and removes its worktrees', async () => {
+    const root = toyProject()
+    const { record } = await abJson(root, '--reps', '2')
+    expect(record.reps.map((r) => `${r.arm}${r.rep}${r.cold ? 'c' : ''}`)).toEqual(['A0c', 'B0c', 'A1', 'B1', 'B2', 'A2'])
+    const s = new Store(root)
+    const exp = s.db.prepare('SELECT * FROM experiments WHERE id=?').get(record.id) as { verdict: string; record: string }
+    expect(exp.verdict).toBe(record.verdict)
+    expect(JSON.parse(exp.record)).toEqual(record)
+    expect(s.db.prepare('SELECT COUNT(*) n FROM experiment_reps WHERE experiment_id=?').get(record.id)).toEqual({ n: 6 })
+    expect(s.db.prepare('SELECT COUNT(*) n FROM runs WHERE experiment_id=?').get(record.id)).toEqual({ n: 6 })
+    s.close()
+    const wt = path.join(root, '.byu', 'worktrees')
+    expect(existsSync(wt) ? readdirSync(wt) : []).toEqual([])
+    expect(record.speed.A.cold).toBeGreaterThan(0)
+    expect(record.speed.A.walls).toHaveLength(2)
+  })
+
+  it('uses the merge-base with the default branch for A', async () => {
+    const root = toyProject()
+    const { record } = await abJson(root, '--reps', '1')
+    expect(record.arms.A.ref).toMatch(/^[0-9a-f]{40}$/)
+    expect(record.arms.A.commit).toBe(record.arms.B.commit)
+    expect(record.arms.B.spec).toMatch(/^working tree/)
+  })
+})
+
+/** A fake runner: walls drawn from a seeded distribution per arm; every test passes. */
+function fakeRunner(meanA: number, meanB: number, seed: number): RepRunner {
+  const rand = prng(seed)
+  return async (arm) => {
+    const mean = arm.spec.label === 'A' ? meanA : meanB
+    const wall = mean * (1 + (rand() - 0.5) * 0.1)
+    return { runId: null, status: 'passed', wallSeconds: wall, cpuSeconds: null, testSeconds: wall * 0.8, outcomes: new Map([['t.tests › x', 'passed' as const]]) }
+  }
+}
+
+const passingK: Axis = { id: 'K', evaluate: () => ({ axis: 'K', name: 'kills', required: true, measured: true, ok: true, summary: '3 of 3 kept', items: [] }) }
+
+describe('runExperiment with an injected runner', () => {
+  it('gives two identical arms an interval that includes 1, and never same-quality-faster', async () => {
+    const root = toyProject()
+    const s = new Store(root)
+    const r = await runExperiment(root, s, { suite: 'toy', a: parseArm('A', 'HEAD'), b: parseArm('B', 'HEAD'), reps: 7, runRep: fakeRunner(1, 1, 5), axes: [passingK] })
+    s.close()
+    expect(r.speed.estimate!.low).toBeLessThan(1)
+    expect(r.speed.estimate!.high).toBeGreaterThan(1)
+    expect(r.verdict).toBe('same-quality-not-faster')
+    expect(r.exitCode).toBe(1)
+  })
+
+  it('gives same-quality-faster, exit 0, only when every required axis holds and B is faster', async () => {
+    const root = toyProject()
+    const s = new Store(root)
+    const fast = await runExperiment(root, s, { suite: 'toy', a: parseArm('A', 'HEAD'), b: parseArm('B', 'HEAD'), reps: 5, runRep: fakeRunner(2, 1, 1), axes: [passingK] })
+    expect(fast.verdict).toBe('same-quality-faster')
+    expect(fast.exitCode).toBe(0)
+    const noK = await runExperiment(root, s, { suite: 'toy', a: parseArm('A', 'HEAD'), b: parseArm('B', 'HEAD'), reps: 5, runRep: fakeRunner(2, 1, 1) })
+    expect(noK.verdict).toBe('inconclusive')
+    expect(noK.reason).toBe('K not measured')
+    s.db.prepare("INSERT INTO replay_cases(suite, fix_commit, created_at) VALUES('toy', 'abc', 1)").run()
+    const noR = await runExperiment(root, s, { suite: 'toy', a: parseArm('A', 'HEAD'), b: parseArm('B', 'HEAD'), reps: 5, runRep: fakeRunner(2, 1, 1), axes: [passingK] })
+    expect(noR.verdict).toBe('inconclusive')
+    expect(noR.reason).toBe('R not measured')
+    s.close()
+  })
+
+  it('produces identical bootstrap output for the same seed', async () => {
+    const root = toyProject()
+    const s = new Store(root)
+    const run = () => runExperiment(root, s, { suite: 'toy', a: parseArm('A', 'HEAD'), b: parseArm('B', 'HEAD'), reps: 5, seed: 11, runRep: fakeRunner(1.5, 1, 9) })
+    const x = await run()
+    const y = await run()
+    s.close()
+    expect(y.speed).toEqual(x.speed)
+  })
+
+  it('skips repetitions that start above ab.max_load and retries them', async () => {
+    const root = toyProject()
+    writeFileSync(path.join(root, 'byu.config.yaml'), readFileSync(path.join(root, 'byu.config.yaml'), 'utf8').replace('max_load: 1000', 'max_load: 4, max_retries: 3'))
+    const loads = [9, 9, 1, 1, 1, 1, 1, 1]
+    const slept: number[] = []
+    const s = new Store(root)
+    const r = await runExperiment(root, s, {
+      suite: 'toy',
+      a: parseArm('A', 'HEAD'),
+      b: parseArm('B', 'HEAD'),
+      reps: 2,
+      runRep: fakeRunner(1, 1, 1),
+      load: () => loads.shift() ?? 1,
+      sleep: async (ms) => void slept.push(ms),
+    })
+    expect(r.protocol.skipped).toBe(2)
+    expect(r.reps.filter((x) => x.skipped).map((x) => x.reason)).toEqual(['load 9.00 above ab.max_load 4', 'load 9.00 above ab.max_load 4'])
+    expect(slept).toHaveLength(2)
+    expect(r.reps.filter((x) => !x.skipped)).toHaveLength(6)
+
+    const always = await runExperiment(root, s, { suite: 'toy', a: parseArm('A', 'HEAD'), b: parseArm('B', 'HEAD'), reps: 2, runRep: fakeRunner(2, 1, 1), axes: [passingK], load: () => 9, sleep: async () => {} })
+    s.close()
+    expect(always.verdict).toBe('inconclusive')
+    expect(always.reason).toContain('gave up after ab.max_retries 3')
+  })
+
+  it('is inconclusive when a repetition produced no usable report', async () => {
+    const root = toyProject()
+    const s = new Store(root)
+    let n = 0
+    const base = fakeRunner(2, 1, 1)
+    const r = await runExperiment(root, s, {
+      suite: 'toy',
+      a: parseArm('A', 'HEAD'),
+      b: parseArm('B', 'HEAD'),
+      reps: 3,
+      axes: [passingK],
+      runRep: async (arm, info) => (++n === 4 ? { runId: null, status: 'timeout', wallSeconds: 9, cpuSeconds: null, testSeconds: 0, outcomes: new Map() } : base(arm, info)),
+    })
+    s.close()
+    expect(r.verdict).toBe('inconclusive')
+    expect(r.reason).toContain('no usable report')
+  })
+})
+
+describe('arms and schedule', () => {
+  it('parses ref@variant, a bare variant and a bare ref', () => {
+    expect(parseArm('A', 'main@slow')).toEqual({ label: 'A', ref: 'main', variant: 'slow' })
+    expect(parseArm('B', '@slow')).toEqual({ label: 'B', ref: null, variant: 'slow' })
+    expect(parseArm('B', 'HEAD~1')).toEqual({ label: 'B', ref: 'HEAD~1', variant: null })
+  })
+
+  it('interleaves A B B A', () => {
+    expect(interleave(4).map((x) => x.arm).join('')).toBe('ABBAABBA')
+  })
+})

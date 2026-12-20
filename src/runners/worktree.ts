@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 
@@ -62,4 +62,32 @@ export function removeWorktree(root: string, dir: string): void {
     rmSync(dir, { recursive: true, force: true })
   }
   gitRun(root, ['worktree', 'prune'])
+}
+
+/**
+ * Bring the uncommitted state of `root` into worktree `dir` (made at HEAD):
+ * the tracked diff against HEAD, then untracked files that git does not ignore.
+ */
+export function applyWorkingChanges(root: string, dir: string): { patched: boolean; untracked: string[] } {
+  if (!insideWorktrees(root, dir)) throw new WorktreeError(`refusing to patch ${dir}: not inside ${worktreesDir(root)}`)
+  const diff = execFileSync('git', ['diff', 'HEAD', '--binary'], { cwd: root, maxBuffer: 1 << 30 })
+  if (diff.length) {
+    try {
+      execFileSync('git', ['apply', '--whitespace=nowarn', '-'], { cwd: dir, input: diff, stdio: ['pipe', 'ignore', 'pipe'] })
+    } catch (e) {
+      throw new WorktreeError(`could not apply the working-tree diff: ${String((e as { stderr?: Buffer }).stderr ?? e).trim()}`)
+    }
+  }
+  const untracked = untrackedFiles(root)
+  for (const f of untracked) {
+    mkdirSync(path.dirname(path.join(dir, f)), { recursive: true })
+    cpSync(path.join(root, f), path.join(dir, f))
+  }
+  return { patched: diff.length > 0, untracked }
+}
+
+/** Untracked files git does not ignore, relative to the repo root. */
+export function untrackedFiles(root: string): string[] {
+  const out = execFileSync('git', ['ls-files', '--others', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8' })
+  return out.split('\0').filter(Boolean)
 }
