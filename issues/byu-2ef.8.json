@@ -17,9 +17,15 @@
   "id": "byu-2ef.8",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Decisions (alternatives in parens):\n- Vendored elixir/javascript/typescript WASM unchanged from npm (sha256 in THIRD_PARTY): the npm packages run node-gyp at install, a native build (alt: build from source with tree-sitter-cli, as for gdscript; same bytes, more steps).\n- A reasonless bbyu:allow silences nothing and reports allow-reason; an allow naming no rule, or silencing nothing, reports unused-allow (alt: silence anyway and warn, as ESLint does, which lets agents mute rules silently).\n- Generic 'allow' option on every rule is a glob list where it is off (alt: only overrides:).\n- layer-reason is off in recommended: it needs a project convention first.\n- generated-count: default max 10 in all stacks. In GD a literal loop up to max_rows (32) is a row dimension and a longer one is a step loop that is looked through. Overdrive frame loops counted 21600 rows before this change.\n- Monotonic clocks are left out of wall-clock (they measure, they do not decide). Date.now inside a template substitution is skipped (unique names).\n- network reports only a literal remote host. The harness pilot's computed local URLs were all false positives.\n- weak-assert reports {:ok, _} but not {:error, _}, which is usually the point of the test. ExUnit literal pattern matches count as assertions.\n- GD assert_* counts on any receiver (helpers take the suite). An unknown relative import in Playwright counts as asserting unless the index knows the function.\n- Findings are grouped per (rule, file) with value = count. findings/check/baseline rescan first.\n- Added a 'suppression' category, and seed/check/restore/process/reason rows to idioms (PLAN 13.7 updated).\n- Formatter check: mix format and prettier (--no-config --single-quote, Playwright's doc style) on PATH. gdformat 4.8.0 was not on PATH; verified once via uvx: all GD snippets come out unchanged. NB 'gdformat --check -' exits 0 on bad input, so the test compares stdout.\n- SARIF validated with the OASIS errata01 draft-04 schema via ajv-draft-04 (devDeps). prettier is a devDep.\n- Pilot: Overdrive 21 files 0.29 s. Harness 542 files ~6 s. With tmp:[ram_dir, disk_dir...] the remaining harness findings are real (cache.spec afterEach global write, a deliberate sleep in a slow double).",
+      "timestamp": "2026-12-20T22:05:36Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Static rules as a linter: bbyu lint for ExUnit, GdUnit4 and Playwright; findings, baseline, ack, check",
   "type": "feature",
-  "updated_at": "2026-12-20T21:21:35Z"
+  "updated_at": "2026-12-20T22:05:36Z"
 }
