@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "byu-2ef.8"
+    "byu-2ef.8",
+    "byu-2ef.9"
   ],
   "blocks": [
     "byu-2ef.12",
@@ -16,5 +17,5 @@
   "status": "open",
   "title": "Harness adapters: hook contract, install for Claude, Codex, OpenCode, Grok and HoorayHarness, MCP server",
   "type": "feature",
-  "updated_at": "2026-12-20T21:18:41Z"
+  "updated_at": "2026-12-20T22:05:56Z"
 }

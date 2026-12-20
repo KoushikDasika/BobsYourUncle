@@ -5,6 +5,7 @@
     "byu-2ef.8"
   ],
   "blocks": [
+    "byu-2ef.10",
     "byu-2ef.16"
   ],
   "created": "2026-12-20T20:17:18Z",
@@ -16,5 +17,5 @@
   "status": "open",
   "title": "bbyu diff: verdict on a change and the weakened-test guard",
   "type": "feature",
-  "updated_at": "2026-12-20T21:18:41Z"
+  "updated_at": "2026-12-20T22:05:56Z"
 }
