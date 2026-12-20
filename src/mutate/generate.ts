@@ -4,7 +4,7 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import type { SuiteConfig } from '../core/config.js'
 import { matchAny, normalizePath } from '../core/glob.js'
-import { prng } from '../core/stats.js'
+import { prng, shuffled } from '../core/stats.js'
 import type { Store } from '../store/db.js'
 import { gdscriptMutants, gdscriptParses, isMutable } from './gdscript.js'
 import { makeMutant, offsetOf, type Mutant, type MutantSource } from './model.js'
@@ -90,15 +90,6 @@ export async function stillParses(file: string, text: string): Promise<boolean> 
     }
   }
   return true
-}
-
-function shuffled<T>(xs: T[], rand: () => number): T[] {
-  const a = [...xs]
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(rand() * (i + 1))
-    ;[a[i], a[j]] = [a[j], a[i]]
-  }
-  return a
 }
 
 /**

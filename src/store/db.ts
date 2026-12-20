@@ -184,6 +184,17 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE kills ADD COLUMN detail TEXT;
   CREATE INDEX kills_context ON kills (context);
   `,
+  // 4: runtime probe records (PLAN 6.2)
+  `
+  CREATE TABLE probes (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL,
+    suite TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    record TEXT NOT NULL
+  );
+  CREATE INDEX probes_suite ON probes (suite, kind);
+  `,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length
@@ -205,6 +216,7 @@ export const TABLES = [
   'baselines',
   'experiments',
   'experiment_reps',
+  'probes',
   'meta',
 ] as const
 

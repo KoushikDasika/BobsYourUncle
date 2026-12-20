@@ -347,7 +347,7 @@ All of these are `measured`. They are deterministic given the stored reports.
 | `misfiled-size`, `budget`, `slow-regression` | The ledger: measured size against declared layer; a new test in the slowest 1%; a test that got 3× slower |
 | `non-hermetic` | Run under `bwrap --unshare-net`, read-only root, tmpfs. A test that fails there needed the network or the disk |
 | `polluter` | Snapshot before and after each test. BEAM: ETS tables, registered names, app env, persistent terms, process count, temp entries, committed rows. Godot: orphan nodes, autoload properties, `user://` entries, time scale, input map. Browser: storage left behind, requests off localhost |
-| `order-dependent` | Several shuffled seeds, then suspects alone. Victim and polluter named as in iFixFlakies |
+| `order-dependent` | Several shuffled file orders (ExUnit also with `--seed`), then suspects alone, then bisection of the files before them. Victim and polluter (or brittle test and state-setter) named as in iFixFlakies |
 | `contention` | CPU time over wall × workers; Postgres lock waits attributed to test pairs |
 | `needs-display` | GdUnit4 suites that pass under `--headless` do not need Xvfb |
 | `factory-cascade` | Rows inserted per test; top-level against total factory calls (TestProf's metric) |
@@ -500,7 +500,7 @@ bbyu lint [paths] [--changed] [--stdin] [--format text|json|sarif|github]
 bbyu scan | findings [--new] | explain <id> | ack <id> <reason> | baseline | check [--new]
 bbyu advise [--suite S] [--top N]
 bbyu diff [ref]
-bbyu probe hermetic|order|pollution|display --suite S
+bbyu probe hermetic|order|pollution|display [--suite S] [--seeds K] [--json]   (docs/PROBES.md)
 bbyu claims pending | set | pairs
 bbyu hook <event> --harness <name> | install <name> | mcp
 bbyu selftest
@@ -628,8 +628,21 @@ Defences against gaming: mutants the agent never sees, the replay axis, the
 - Per-test coverage on the BEAM with async tests: function-level call tracing
   per test process is the likely route. Not needed before the kill matrix.
 - Which GdUnit4 suites pass under `--headless`. The existing note says to run
-  Hooray Godot tests on Xvfb; the probe measures it per suite.
-- How to snapshot Godot global state cheaply between cases.
+  Hooray Godot tests on Xvfb; `bbyu probe display` measures it per file and
+  shard (byu-2ef.11). The Overdrive answer comes with the pilot report.
+- How to snapshot Godot global state cheaply between cases. Resolved
+  (byu-2ef.11): a GdUnit4 test session hook (`GdUnitTestSessionHook`, since
+  5.1) gets `TESTCASE_BEFORE` and `TESTCASE_AFTER` through
+  `session.test_event`, synchronously, and `session.find_test_by_id` names the
+  case. Hooks are project settings (`gdunit4/hooks/session_hooks`, a typed
+  `Dictionary[String, bool]`), so the probe registers one in an `override.cfg`
+  inside a scratch worktree. Checked against gdUnit4 6.2.3 on Godot 4.7.2.
+- ExUnit formatter events arrive by cast, after later tests may have run, so a
+  formatter cannot credit state to the test that changed it. The shim records
+  where a resource first appeared and the probe bisects the tests from there
+  with `mix test file:line`. `--seed` shuffles tests within a module only;
+  module order follows the parallel load of test files (checked in Elixir
+  1.20.2 `ExUnit.Runner`).
 
 ## 12. Phases and tickets
 

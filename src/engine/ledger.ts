@@ -55,6 +55,31 @@ export interface LedgerReport {
   sizes: { limits: { small_ms: number; medium_ms: number }; small: TimeShare; medium: TimeShare; large: TimeShare }
   groups: { titles: TitleGroup[]; projects: ProjectGroup[] }
   misfiled: { file: string; case: string; project: string; seconds: number; layer: string }[]
+  /** Parallel efficiency of the latest run; absent when not computed. */
+  parallel?: ParallelEfficiency | null
+}
+
+export interface ParallelEfficiency {
+  run: number
+  workers: number
+  wall: number
+  /** Test time summed over every result, attempts included. */
+  summed: number
+  /** summed / (wall × workers), 0..1 for a runner that uses its workers fully. */
+  efficiency: number
+}
+
+/** Parallel efficiency (PLAN 5): summed test time over wall time times workers. Pure. */
+export function parallelEfficiency(summed: number, wall: number, workers: number): number {
+  return wall > 0 && workers > 0 ? round(summed / (wall * workers), 4) : 0
+}
+
+/** Parallel efficiency of one stored run, or null when it has no wall time. */
+export function runParallel(store: Store, runId: number, workers: number): ParallelEfficiency | null {
+  const run = store.getRun(runId)
+  if (!run || !run.wall_s) return null
+  const summed = Number((store.db.prepare('SELECT COALESCE(SUM(seconds), 0) s FROM results WHERE run_id=?').get(runId) as { s: number }).s)
+  return { run: runId, workers, wall: run.wall_s, summed: round(summed), efficiency: parallelEfficiency(summed, run.wall_s, workers) }
 }
 
 export interface LedgerOptions {
@@ -277,6 +302,7 @@ export function formatLedger(r: LedgerReport): string {
     `${r.suite}: ${r.tests} tests, ${r.seconds.toFixed(1)} s, mean ${r.mean.toFixed(2)} s${extra} (run ${r.runs.join(', ')})`,
     `  concentration: ${c.n50} tests make 50% of the time, ${c.n80} make 80%; slowest 1% (${c.top1.tests}) hold ${pct(c.top1.share)}, slowest 5% (${c.top5.tests}) hold ${pct(c.top5.share)}`,
     `  sizes: small ≤${s.limits.small_ms} ms ${s.small.tests} tests ${s.small.seconds.toFixed(1)} s · medium ≤${s.limits.medium_ms} ms ${s.medium.tests} tests ${s.medium.seconds.toFixed(1)} s · large ${s.large.tests} tests ${s.large.seconds.toFixed(1)} s`,
+    ...(r.parallel ? [`  parallel efficiency: ${pct(r.parallel.efficiency)} (${r.parallel.summed.toFixed(1)} s of test time over ${r.parallel.wall.toFixed(1)} s wall × ${r.parallel.workers} worker${r.parallel.workers === 1 ? '' : 's'}, run ${r.parallel.run})`] : []),
     ...(hasLayers ? ['  layers: ' + r.layers.map((l) => `${l.layer} ${l.tests} tests ${l.seconds.toFixed(1)} s mean ${l.mean.toFixed(2)} s`).join(' · ')] : []),
     ...section('slowest files:', r.slowestFiles, Infinity, (f) => `${f.seconds.toFixed(1).padStart(8)} s  ${f.tests} tests  ${f.file}`),
     ...section('slowest tests:', r.slowest, Infinity, (t) => `${t.seconds.toFixed(2).padStart(8)} s  ${t.file} › ${t.case}${t.project ? ` [${t.project}]` : ''}`),

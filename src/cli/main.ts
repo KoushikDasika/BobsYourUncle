@@ -16,10 +16,12 @@ import { WorktreeError } from '../runners/worktree.js'
 import { MUTATION_FORMATS, parseMuex, parseStryker, storeImported, type MutationFormat } from '../ingest/mutation.js'
 import { formatMutate, mutateSuite } from '../mutate/report.js'
 import { MutateError } from '../mutate/generate.js'
-import { buildLedger, formatLedger, loadLedgerTests } from '../engine/ledger.js'
+import { buildLedger, formatLedger, loadLedgerTests, runParallel } from '../engine/ledger.js'
 import { formatMatrix, formatValue } from '../engine/matrix.js'
 import { latestMatrix, matrixSuite } from '../mutate/matrix.js'
 import { LINT_COMMANDS, LINT_USAGE } from './lint.js'
+import { probeCommand, PROBE_USAGE } from './probe.js'
+import { ProbeError } from '../probes/common.js'
 import { LintError } from '../engine/lint.js'
 import { FindingError } from '../engine/baseline.js'
 import { diffReport, DiffError, formatDiff } from '../engine/diff.js'
@@ -69,7 +71,7 @@ Usage: bbyu <command> [options]
   uninstall <harness>        take out what install wrote
   mcp                        MCP server over stdio (bbyu_prime, bbyu_status, bbyu_findings, bbyu_explain,
                              bbyu_ack, bbyu_ledger, bbyu_diff, bbyu_ab_last)
-${LINT_USAGE}  help, --help               this text
+${PROBE_USAGE}${LINT_USAGE}  help, --help               this text
   version, --version         print the version
 
 Global options: --root <dir>
@@ -213,6 +215,8 @@ const COMMANDS: Record<string, Command> = {
     }
   },
 
+  probe: (ctx) => probeCommand(ctx),
+
   async mutate({ args, root, io }) {
     const only = args.opt('--suite')
     const since = args.opt('--since')
@@ -324,7 +328,7 @@ const COMMANDS: Record<string, Command> = {
       const reports = suites.map((suite) => {
         const { runs, tests } = loadLedgerTests(store, suite, last)
         if (!runs.length) throw new UsageError(`no runs for suite ${suite}; use bbyu ingest or bbyu run first`)
-        const ledger = buildLedger(tests, { suite, runs, budgets: config.budgets, layers: config.suites[suite]?.layers ?? {}, top })
+        const ledger = { ...buildLedger(tests, { suite, runs, budgets: config.budgets, layers: config.suites[suite]?.layers ?? {}, top }), parallel: runParallel(store, runs.at(-1)!, config.suites[suite]?.workers ?? 1) }
         return value ? { ...ledger, value: latestMatrix(store, suite) } : ledger
       })
       if (json) io.out(JSON.stringify(only ? reports[0] : reports, null, 2) + '\n')
@@ -384,7 +388,7 @@ async function readStdin(): Promise<string> {
 }
 
 /** Errors that are the user's to fix: reported in one line with exit 1. */
-const REPORTED = [ParseError, RunError, AbError, WorktreeError, MutateError, LintError, FindingError, DiffError]
+const REPORTED = [ParseError, RunError, AbError, WorktreeError, MutateError, LintError, FindingError, DiffError, ProbeError]
 
 /** Run the CLI. Returns the exit code; never calls process.exit. */
 export async function main(argv: readonly string[], opts: { cwd?: string; io?: Io; stdin?: () => Promise<string>; streams?: Ctx['streams'] } = {}): Promise<number> {

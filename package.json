@@ -38,6 +38,8 @@
     "LICENSE",
     "THIRD_PARTY.md",
     "src/runners/*.exs",
+    "src/probes/*.gd",
+    "src/probes/*.js",
     "grammars",
     "licenses",
     "plugins",

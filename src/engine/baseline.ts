@@ -41,12 +41,14 @@ export async function scan(root: string, store: Store, config: BbyuConfig, now =
       fixed++
     }
   })
-  return { findings: storedFindings(store).filter((f) => seen.has(f.id)), fixed }
+  // Measured findings come from the probes, not the lint: they stay as the last probe left them.
+  return { findings: storedFindings(store).filter((f) => seen.has(f.id) || (f.kind === 'measured' && f.status === 'open')), fixed }
 }
 
 interface Row {
   id: string
   rule: string
+  kind: Finding['kind']
   subject: string
   file: string
   line: number
@@ -60,20 +62,20 @@ interface Row {
   ack_value: number | null
 }
 
-/** Every static finding in the store, with its baseline value and ack. */
+/** Every static and measured finding in the store, with its baseline value and ack. */
 export function storedFindings(store: Store): StoredFinding[] {
   const rows = store.db
     .prepare(
-      `SELECT f.id, f.rule, f.subject, f.file, f.line, f.value, f.severity, f.message, f.fix, f.status,
+      `SELECT f.id, f.rule, f.kind, f.subject, f.file, f.line, f.value, f.severity, f.message, f.fix, f.status,
               b.value AS base, a.reason AS ack_reason, a.value AS ack_value
        FROM findings f LEFT JOIN baselines b ON b.finding_id = f.id LEFT JOIN acks a ON a.finding_id = f.id
-       WHERE f.kind = 'static' ORDER BY f.id`,
+       WHERE f.kind IN ('static', 'measured') ORDER BY f.id`,
     )
     .all() as unknown as Row[]
   return rows.map((r) => ({
     id: r.id,
     rule: r.rule,
-    kind: 'static',
+    kind: r.kind,
     subject: r.subject,
     file: r.file,
     line: r.line,

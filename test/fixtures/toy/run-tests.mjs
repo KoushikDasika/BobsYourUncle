@@ -5,11 +5,21 @@
 // Each line of a .tests file: <case> <ms> [check:<file>=<text>] [flaky:<n>]
 //   check: the test fails unless <file> (relative to this directory) holds <text>
 //   flaky: the test fails on every n-th run (a counter kept in .toy-runs)
+//   pollute:<key>      sets <key> in the run's in-memory state (a polluter)
+//   needs-clean:<key>  fails if <key> is set (a victim of that polluter)
+//   needs:<key>        fails unless <key> is set (a brittle test)
+//   leaves:<file>      writes <file> (relative to this directory) and leaves it behind
+//   net                opens a TCP socket to this host's own non-loopback address:
+//                      fails where there is no network, sends nothing off the host
+//   display            fails under --headless
 //
 // Options: --out <file>  --extra-ms <n> (per test)  --exit <code>  --hang  --no-report
 //          --burn-ms <n> (spin the CPU first, so CPU time is measurable)
-//          --only <test file>... (run only these files, relative to this directory)
+//          --only <test file>... (run only these files, in the order given)
+//          --headless (no display)
 import { readFileSync, readdirSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
 import path from 'node:path'
 
 const args = process.argv.slice(2)
@@ -39,7 +49,9 @@ const onlyAt = args.indexOf('--only')
 const only = onlyAt < 0 ? null : args.slice(onlyAt + 1).filter((a, i, all) => !all.slice(0, i + 1).some((x) => x.startsWith('--'))).map((f) => path.basename(f))
 const suites = []
 let failed = 0
-for (const f of readdirSync(dir).filter((x) => x.endsWith('.tests') && (!only || only.includes(x))).sort()) {
+const state = new Set()
+const all = readdirSync(dir).filter((x) => x.endsWith('.tests')).sort()
+for (const f of only ? only.filter((x) => all.includes(x)) : all) {
   const cases = []
   for (const line of readFileSync(path.join(dir, f), 'utf8').split('\n')) {
     const [name, ms, ...flags] = line.trim().split(/\s+/)
@@ -53,11 +65,37 @@ for (const f of readdirSync(dir).filter((x) => x.endsWith('.tests') && (!only ||
         const got = existsSync(path.join(here, file)) ? readFileSync(path.join(here, file), 'utf8').trim() : ''
         if (got !== want) fail = `expected ${file} to hold ${want}, got ${got}`
       } else if (flag.startsWith('flaky:') && runNo % Number(flag.slice(6)) === 0) fail = 'flaked'
+      else if (flag.startsWith('pollute:')) state.add(flag.slice(8))
+      else if (flag.startsWith('needs-clean:') && state.has(flag.slice(12))) fail = `${flag.slice(12)} was left set`
+      else if (flag.startsWith('needs:') && !state.has(flag.slice(6))) fail = `${flag.slice(6)} is not set`
+      else if (flag.startsWith('leaves:')) writeFileSync(path.join(here, flag.slice(7)), 'left behind\n')
+      else if (flag === 'net') fail = await connectOwnAddress()
+      else if (flag === 'display' && args.includes('--headless')) fail = 'no display'
     }
     if (fail) failed++
     cases.push({ name, seconds: Number(process.hrtime.bigint() - t0) / 1e9, fail })
   }
   suites.push({ file: `tests/${f}`, cases })
+}
+
+/** Connect to a listener on this host's first non-loopback IPv4 address. Null when it works. */
+async function connectOwnAddress() {
+  const addr = Object.values(os.networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal)?.address
+  if (!addr) return 'no non-loopback address'
+  const server = net.createServer((c) => c.end())
+  try {
+    await new Promise((res, rej) => server.once('error', rej).listen(0, '0.0.0.0', res))
+    const port = server.address().port
+    return await new Promise((res) => {
+      const c = net.connect({ host: addr, port, timeout: 2000 }, () => (c.end(), res(null)))
+      c.once('error', (e) => res(`connect ${addr}: ${e.code}`))
+      c.once('timeout', () => (c.destroy(), res(`connect ${addr}: timeout`)))
+    })
+  } catch (e) {
+    return `listen: ${e.code}`
+  } finally {
+    server.close()
+  }
 }
 
 if (!args.includes('--no-report')) {

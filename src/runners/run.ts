@@ -43,7 +43,7 @@ export function canRunFiles(suite: SuiteConfig, variant?: string): boolean {
 }
 
 /** Turn a suite (and optional variant) into the command bbyu runs, optionally for some test files only. */
-export function resolveCommand(name: string, suite: SuiteConfig, variant: string | undefined, reportDir: string, files?: string[]): ResolvedCommand {
+export function resolveCommand(name: string, suite: SuiteConfig, variant: string | undefined, reportDir: string, files?: string[], seed?: number): ResolvedCommand {
   let v = {}
   if (variant) {
     if (!suite.variants[variant]) throw new RunError(`suite ${name} has no variant ${variant} (has: ${Object.keys(suite.variants).join(', ') || 'none'})`)
@@ -63,7 +63,7 @@ export function resolveCommand(name: string, suite: SuiteConfig, variant: string
       const run = merged.run ?? 'mix test'
       if (!/(^|\s)mix test(\s|$)/.test(run)) throw new RunError(`suite ${name}: an exunit run command must contain "mix test" (got ${JSON.stringify(run)})`)
       const report = merged.report ? sub(merged.report, reportDir) : path.join(reportDir, 'exunit.xml')
-      const shim = `elixir -r ${shellQuote(EXUNIT_SHIM)} -S mix test --formatter Bbyu.Formatter --formatter ExUnit.CLIFormatter`
+      const shim = `elixir -r ${shellQuote(EXUNIT_SHIM)} -S mix test --formatter Bbyu.Formatter --formatter ExUnit.CLIFormatter${seed === undefined ? '' : ` --seed ${seed}`}`
       return { command: sub(run, reportDir).replace(/(^|\s)mix test(?=\s|$)/, `$1${shim}`), report, format: 'junit', env: { ...env, BBYU_JUNIT_OUT: report } }
     }
     case 'playwright': {
@@ -163,6 +163,12 @@ export interface RunOptions {
   tree?: string
   experimentId?: number
   timeoutSeconds?: number
+  /** Extra environment for the run (probe helpers read theirs from here). */
+  env?: Record<string, string>
+  /** ExUnit only: the `--seed` to pass (0 runs files in the order given). */
+  seed?: number
+  /** Wrap the resolved shell command, e.g. in a sandbox. */
+  wrap?: (command: string, ctx: { cwd: string; reportDir: string }) => string
 }
 
 export interface RunOutcome {
@@ -190,12 +196,13 @@ export async function runSuite(root: string, config: BbyuConfig, name: string, s
   const stamp = `${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}-${++seq}`
   const reportDir = path.join(root, '.bbyu', 'reports', name, stamp)
   mkdirSync(reportDir, { recursive: true })
-  const cmd = resolveCommand(name, suite, opts.variant, reportDir, opts.files)
+  const cmd = resolveCommand(name, suite, opts.variant, reportDir, opts.files, opts.seed)
+  const command = opts.wrap ? opts.wrap(cmd.command, { cwd, reportDir }) : cmd.command
   const report = path.resolve(cwd, cmd.report)
 
   const loadBefore = os.loadavg()[0]
   const startedAt = Date.now()
-  const exec = await execCommand(cmd.command, { cwd, env: cmd.env, timeoutSeconds: opts.timeoutSeconds ?? suite.timeout, logFile: path.join(reportDir, 'output.log') })
+  const exec = await execCommand(command, { cwd, env: { ...cmd.env, ...opts.env }, timeoutSeconds: opts.timeoutSeconds ?? suite.timeout, logFile: path.join(reportDir, 'output.log') })
   const loadAfter = os.loadavg()[0]
 
   let results: ReturnType<typeof parseReport> = []
@@ -226,7 +233,7 @@ export async function runSuite(root: string, config: BbyuConfig, name: string, s
       dirty: gitDirty(tree),
       source: path.relative(root, report),
       format: cmd.format,
-      command: cmd.command,
+      command,
       cwd: path.relative(root, cwd) || '.',
       experimentId: opts.experimentId ?? null,
       purpose: opts.purpose ?? (opts.experimentId ? 'experiment' : 'suite'),

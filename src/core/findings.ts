@@ -9,7 +9,8 @@ import type { Diagnostic, Severity } from '../rules/types.js'
 export interface Finding {
   id: string
   rule: string
-  kind: 'static'
+  /** `static` from the lint rules; `measured` from a runtime probe (PLAN 6.0). */
+  kind: 'static' | 'measured'
   subject: string
   file: string
   line: number

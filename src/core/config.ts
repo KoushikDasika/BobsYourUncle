@@ -38,6 +38,8 @@ export interface SuiteConfig {
   env: Record<string, string>
   /** Seconds before a run is killed. */
   timeout: number
+  /** Test workers the runner uses, for parallel efficiency. */
+  workers: number
 }
 
 export type RuleLevel = 'off' | 'warn' | 'error'
@@ -54,6 +56,19 @@ export interface BbyuConfig {
   preset: 'recommended' | 'strict'
   rules: Record<string, RuleSetting>
   overrides: { files: string[]; rules: Record<string, RuleSetting> }[]
+  probe: ProbeConfig
+}
+
+export interface ProbeConfig {
+  /** Paths (relative to the project root) the hermetic sandbox leaves writable. */
+  writable: string[]
+  /** Shuffled runs the order probe makes. */
+  seeds: number
+  seed: number
+  /** The suite variant that runs GdUnit4 under `--headless`, for the display probe. */
+  headless_variant: string
+  /** Shard name to test-file globs (relative to the suite's cwd); by default each test file is a shard. */
+  shards: Record<string, string[]>
 }
 
 export interface LoadedConfig {
@@ -84,10 +99,11 @@ export function defaultConfig(): BbyuConfig {
     preset: 'recommended',
     rules: {},
     overrides: [],
+    probe: { writable: [], seeds: 3, seed: 1, headless_variant: 'headless', shards: {} },
   }
 }
 
-export const SUITE_DEFAULTS = { timeout: 3600 }
+export const SUITE_DEFAULTS = { timeout: 3600, workers: 1 }
 
 /** Find the config file for a project root. */
 export function findConfigFile(root: string): string | null {
@@ -174,8 +190,8 @@ function strMap(c: Ctx, key: string, v: unknown): Record<string, string> {
   return out
 }
 
-const TOP_KEYS = ['suites', 'budgets', 'ab', 'mutate', 'embeddings', 'inference', 'preset', 'rules', 'overrides'] as const
-const SUITE_KEYS = ['runner', 'cwd', 'run', 'run_files', 'mutants', 'report', 'format', 'tests', 'code', 'layers', 'variants', 'env', 'timeout'] as const
+const TOP_KEYS = ['suites', 'budgets', 'ab', 'mutate', 'embeddings', 'inference', 'preset', 'rules', 'overrides', 'probe'] as const
+const SUITE_KEYS = ['runner', 'cwd', 'run', 'run_files', 'mutants', 'report', 'format', 'tests', 'code', 'layers', 'variants', 'env', 'timeout', 'workers'] as const
 const VARIANT_KEYS = ['run', 'run_files', 'report', 'format', 'env'] as const
 const RULE_LEVELS: readonly RuleLevel[] = ['off', 'warn', 'error']
 
@@ -208,6 +224,16 @@ function validate(raw: unknown, c: Ctx): BbyuConfig {
     map: (k, v) => {
       const o = obj(c, k, v, null)
       return Object.fromEntries(Object.entries(o).map(([g, t]) => [g, strList(c, `${k}.${g}`, t)]))
+    },
+  })
+  section(c, 'probe', top.probe, cfg.probe, {
+    writable: (k, v) => strList(c, k, v),
+    seeds: (k, v) => int(c, k, v, 1),
+    seed: (k, v) => int(c, k, v, 0),
+    headless_variant: (k, v) => str(c, k, v),
+    shards: (k, v) => {
+      const o = obj(c, k, v, null)
+      return Object.fromEntries(Object.entries(o).map(([name, globs]) => [name, strList(c, `${k}.${name}`, globs)]))
     },
   })
   if (top.embeddings !== undefined && top.embeddings !== null) {
@@ -253,6 +279,7 @@ function suite(c: Ctx, key: string, raw: unknown): SuiteConfig {
     variants: {},
     env: s.env === undefined ? {} : strMap(c, `${key}.env`, s.env),
     timeout: s.timeout === undefined ? SUITE_DEFAULTS.timeout : num(c, `${key}.timeout`, s.timeout, 1),
+    workers: s.workers === undefined ? SUITE_DEFAULTS.workers : int(c, `${key}.workers`, s.workers, 1),
   }
   if (path.isAbsolute(out.cwd)) c.fail(`${key}.cwd`, 'must be relative to the project root')
   for (const k of ['run', 'run_files', 'mutants', 'report'] as const) if (s[k] !== undefined) out[k] = str(c, `${key}.${k}`, s[k])

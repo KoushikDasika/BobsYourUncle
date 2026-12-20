@@ -6,6 +6,7 @@ import { unknownRules } from '../rules/engine.js'
 import { formatLint, LINT_FORMATS, type LintFormat } from '../rules/format.js'
 import { idiom } from '../rules/idioms.js'
 import { ENGINE_RULES, META } from '../rules/registry.js'
+import { PROBE_META } from '../probes/common.js'
 import { rulesMarkdown } from '../rules/tester.js'
 import { languageOf } from '../lang/source.js'
 import { Store } from '../store/db.js'
@@ -118,8 +119,14 @@ export const LINT_COMMANDS: Record<string, (ctx: LintCtx) => Promise<number>> = 
     if (!id || extra.length) throw new UsageError('explain takes one finding id')
     const f = withStore(root, (s) => storedFindings(s).find((x) => x.id === id))
     if (!f) throw new FindingError(`no finding ${id}; run bbyu scan first`)
-    const meta = META.get(f.rule)
+    const meta = META.get(f.rule) ?? PROBE_META.get(f.rule)
     const lines = [`${f.id} ${f.severity.toUpperCase()} ${f.rule} (${meta?.category ?? 'unknown'}) ${f.file}`, `why: ${meta?.rationale ?? ''}`, `status: ${f.status}${f.ack ? `, acked at ${f.ack.value}: ${f.ack.reason}` : ''}${isNew(f) ? ', new since baseline' : ''}`]
+    if (f.kind === 'measured') {
+      // A probe measured it: the stored message and fix are the whole story; rerun the probe to refresh.
+      lines.push(`measured: ${f.message}`, `  fix: ${f.fix}`)
+      io.out(lines.join('\n') + '\n')
+      return 0
+    }
     const lang = languageOf(f.file)?.lang
     if (lang && !ENGINE_RULES.has(f.rule)) {
       const i = idiom(f.rule, lang)

@@ -8,6 +8,16 @@ export function median(xs: readonly number[]): number {
 }
 
 /** mulberry32: a tiny seeded PRNG returning floats in [0, 1). */
+/** A Fisher-Yates shuffle with the given generator; the input is not changed. */
+export function shuffled<T>(xs: readonly T[], rand: () => number): T[] {
+  const a = [...xs]
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1))
+    ;[a[i], a[j]] = [a[j]!, a[i]!]
+  }
+  return a
+}
+
 export function prng(seed: number): () => number {
   let a = seed >>> 0
   return () => {

@@ -48,6 +48,7 @@ State lives in `.bbyu/` (git-ignored; `bbyu init` adds it to `.git/info/exclude`
 | `bbyu hook <event> --harness H` | The hook contract: reads the harness's JSON on stdin, prints its envelope, never blocks, always exits 0 |
 | `bbyu install <harness> [--shared] [--write]` | Wire bbyu into Claude Code, Codex, OpenCode, Grok Build or HoorayHarness. Local by default |
 | `bbyu uninstall <harness>` | Take out exactly what install wrote |
+| `bbyu probe hermetic\|order\|pollution\|display [--suite S] [--seeds K] [--json]` | Runtime probes: a sandbox with no network or writable disk, shuffled order with victim and polluter named, state a test leaves behind, which GdUnit4 files pass headless. Findings are `measured`; see [docs/PROBES.md](docs/PROBES.md) |
 | `bbyu mcp` | MCP server over stdio: `bbyu_prime`, `bbyu_status`, `bbyu_findings`, `bbyu_explain`, `bbyu_ack`, `bbyu_ledger`, `bbyu_diff`, `bbyu_ab_last` |
 
 Exit codes: 0 ok, 1 a check or gate failed, 2 usage error.
@@ -300,6 +301,21 @@ leaves the same files. `bbyu uninstall <harness>` takes out only what install
 wrote, and a section two harnesses share stays until the last of them is
 uninstalled. The payloads and envelopes, and the date each was checked against
 the harness's documentation, are in `docs/HARNESSES.md`.
+
+### `bbyu probe`
+
+What each probe measures, what it cannot see, and how bbyu loads the ExUnit,
+GdUnit4 and Playwright helpers without a change to the project are in
+[docs/PROBES.md](docs/PROBES.md). In short:
+
+- `hermetic` needs `bwrap`; without it the command fails and says so.
+- `order` reruns a changed test alone and bisects the files before it.
+- `pollution` diffs `git status` stamps for files and asks the runner's helper
+  for in-memory state; leftovers are credited to a test, not just a file.
+- `display` only measures; gates keep running as they do.
+
+`bbyu ledger` also prints the latest run's parallel efficiency: summed test
+time over wall time times `suites.<name>.workers`.
 
 ### `bbyu ledger --json`
 
