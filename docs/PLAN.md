@@ -157,6 +157,14 @@ code must be identical, or the experiment is restricted to files that are.
   the first kill. That is enough for K.
 - The full kill matrix (every test against every mutant) is a separate,
   sampled, nightly job. It feeds unique kills and the budget curve.
+  `bbyu mutate --matrix [--sample N]` runs each mutant's mapped test files in
+  one run with no early stop and stores a row per test that ran, under a
+  `matrix:<tree>@<variant>` context kept apart from early-stop kills.
+  Subsuming mutants are found by dynamic subsumption (classes of equal kill
+  sets, minimal under strict subset); kills with no test to credit stay out of
+  the classes. The greedy cover picks by marginal kills per second (ties: more
+  new kills, then fewer seconds); the budget curve is the greedy prefix that
+  fits each budget.
 - Extreme mutants first: empty a function body or return a default
   (Niedermayr et al. 2016, Vera-Pérez et al. 2019).
 
@@ -179,8 +187,8 @@ Numbers computed from runs. Each test gets a ledger row; each suite a card.
 Suite card: wall time per gate, parallel efficiency, share of time by measured
 size, time concentration (share in the slowest 1% and 5%), generated-test
 groups, mutation score on changed lines, dead-weight seconds (time in tests
-with no unique kill), confirmed duplicates, polluters, flake count, and the
-budget curve (kill score kept at 25%, 50% and 75% of the time).
+that add no kill to the greedy cover; advisory, §4.6), confirmed duplicates,
+polluters, flake count, and the budget curve (kill score kept at 25%, 50% and 75% of the time).
 
 Verdict on a change (`bbyu diff <ref>`): seconds added per gate; whether each
 new test kills a mutant in the changed code that no existing test kills;

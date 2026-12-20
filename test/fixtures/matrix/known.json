@@ -1,0 +1,38 @@
+{
+  "_comment": "A worked kill matrix. T5 kills only what the cheaper T4 kills; m1 and m7 are redundant (same kill set) and m1, m3, m5 are subsumed. m8 survived; m9 was killed by a timeout, with no test to credit.",
+  "tests": [
+    { "id": 1, "label": "t1", "seconds": 1 },
+    { "id": 2, "label": "t2", "seconds": 2 },
+    { "id": 3, "label": "t3", "seconds": 4 },
+    { "id": 4, "label": "t4", "seconds": 0.5 },
+    { "id": 5, "label": "t5", "seconds": 3 }
+  ],
+  "mutants": [
+    { "key": "m1", "killed": true, "killers": [1, 2] },
+    { "key": "m2", "killed": true, "killers": [1] },
+    { "key": "m3", "killed": true, "killers": [2, 3] },
+    { "key": "m4", "killed": true, "killers": [3] },
+    { "key": "m5", "killed": true, "killers": [4, 5] },
+    { "key": "m6", "killed": true, "killers": [4] },
+    { "key": "m7", "killed": true, "killers": [1, 2] },
+    { "key": "m8", "killed": false, "killers": [] },
+    { "key": "m9", "killed": true, "killers": [] }
+  ],
+  "expected": {
+    "score": 0.8888888888888888,
+    "subsuming": { "classes": [["m2"], ["m4"], ["m6"]], "score": 0.75 },
+    "tests": [
+      { "label": "t4", "kills": 2, "unique": 1, "uniquePerSecond": 2, "marginal": 2, "rank": 1 },
+      { "label": "t1", "kills": 3, "unique": 1, "uniquePerSecond": 1, "marginal": 3, "rank": 2 },
+      { "label": "t3", "kills": 2, "unique": 1, "uniquePerSecond": 0.25, "marginal": 2, "rank": 3 },
+      { "label": "t5", "kills": 1, "unique": 0, "uniquePerSecond": 0, "marginal": 0, "rank": null },
+      { "label": "t2", "kills": 3, "unique": 0, "uniquePerSecond": 0, "marginal": 0, "rank": null }
+    ],
+    "curve": [
+      { "budget": 0.25, "seconds": 1.5, "kept": 0.7142857142857143 },
+      { "budget": 0.5, "seconds": 1.5, "kept": 0.7142857142857143 },
+      { "budget": 0.75, "seconds": 5.5, "kept": 1 }
+    ],
+    "deadWeight": { "tests": 2, "seconds": 5 }
+  }
+}

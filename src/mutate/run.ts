@@ -16,6 +16,8 @@ export interface KillResult {
   outcome: KillOutcome
   /** Test ids that passed on the unmutated tree and failed on the mutant. */
   killers: number[]
+  /** Exhaustive runs only: test ids that ran against the mutant (and passed on the unmutated tree). */
+  ran?: number[]
   detail?: string
 }
 
@@ -35,6 +37,8 @@ export interface KillRunOptions {
   workers?: number
   /** Floor for a per-mutant timeout, in seconds. */
   minTimeout?: number
+  /** Kill matrix: run every mapped test in one go, with no early stop, and record which ran. */
+  exhaustive?: boolean
 }
 
 interface Baseline {
@@ -75,35 +79,57 @@ async function baseline(root: string, store: Store, o: KillRunOptions, tree: str
   return { passing, fileSeconds, overhead: Math.max(0, run.wallSeconds - sum) }
 }
 
-/** Apply one mutant in `tree`, run its mapped tests cheapest first, stop at the first kill, restore the file. */
+/** The file's text with the mutant applied, or why the mutant is invalid: the file is gone, the original text moved, or it no longer parses. */
+export async function mutatedText(dir: string, m: Mutant): Promise<{ ok: true; original: string; text: string } | { ok: false; reason: string }> {
+  let original: string
+  try {
+    original = readFileSync(path.join(dir, m.file), 'utf8')
+  } catch {
+    return { ok: false, reason: 'file not found' }
+  }
+  const applied = applyMutant(original, m)
+  if (!applied.ok) return applied
+  if (!(await stillParses(m.file, applied.text))) return { ok: false, reason: 'does not parse' }
+  return { ok: true, original, text: applied.text }
+}
+
+/**
+ * The test-file groups to run a mutant against: undefined is the whole suite.
+ * Early stop runs one file at a time, cheapest first; the matrix runs every mapped file at once.
+ */
+function fileGroups(o: KillRunOptions, mapped: string[] | null, base: Baseline): (string[] | undefined)[] {
+  if (!mapped || !canRunFiles(o.config.suites[o.suite], o.variant ?? undefined)) return [undefined]
+  const sorted = [...mapped].sort((a, b) => (base.fileSeconds.get(a) ?? 0) - (base.fileSeconds.get(b) ?? 0) || a.localeCompare(b))
+  return o.exhaustive ? [sorted] : sorted.map((f) => [f])
+}
+
+/** Apply one mutant in `tree`, run its mapped tests cheapest first, stop at the first kill (or, for the matrix, run them all), restore the file. */
 async function killOne(root: string, store: Store, o: KillRunOptions, tree: string, m: Mutant, base: Baseline, map: ReturnType<typeof buildTestMap>): Promise<KillResult> {
   const suite = o.config.suites[o.suite]
   const file = path.join(tree, suite.cwd, m.file)
-  let original: string
-  try {
-    original = readFileSync(file, 'utf8')
-  } catch {
-    return { mutant: m, outcome: 'invalid', killers: [], detail: 'file not found' }
-  }
-  const applied = applyMutant(original, m)
-  if (!applied.ok) return { mutant: m, outcome: 'invalid', killers: [], detail: applied.reason }
-  if (!(await stillParses(m.file, applied.text))) return { mutant: m, outcome: 'invalid', killers: [], detail: 'does not parse' }
+  const checked = await mutatedText(path.join(tree, suite.cwd), m)
+  if (!checked.ok) return { mutant: m, outcome: 'invalid', killers: [], detail: checked.reason }
+  const { original, text } = checked
   const mapped = map(m.file)
   if (mapped && mapped.length === 0) return { mutant: m, outcome: 'survived', killers: [], detail: 'no test reaches this file' }
 
-  const groups: (string[] | undefined)[] = mapped && canRunFiles(suite, o.variant ?? undefined) ? [...mapped].sort((a, b) => (base.fileSeconds.get(a) ?? 0) - (base.fileSeconds.get(b) ?? 0) || a.localeCompare(b)).map((f) => [f]) : [undefined]
-  writeFileSync(file, applied.text)
+  const groups = fileGroups(o, mapped, base)
+  const ran = o.exhaustive ? ([] as number[]) : undefined
+  const done = (outcome: KillOutcome, killers: number[], detail?: string): KillResult => ({ mutant: m, outcome, killers, ...(ran ? { ran } : {}), ...(detail ? { detail } : {}) })
+  writeFileSync(file, text)
   try {
     for (const files of groups) {
       const recorded = files ? files.reduce((s, f) => s + (base.fileSeconds.get(f) ?? 0), 0) : [...base.fileSeconds.values()].reduce((s, x) => s + x, 0)
       const timeoutSeconds = Math.max(o.minTimeout ?? 5, 3 * (recorded + base.overhead))
       const run: RunOutcome = await runSuite(root, o.config, o.suite, store, { tree, variant: o.variant ?? undefined, files, purpose: 'mutant', timeoutSeconds })
-      if (run.status === 'timeout') return { mutant: m, outcome: 'timeout', killers: [], detail: `over ${timeoutSeconds.toFixed(1)} s` }
-      const killers = [...statuses(store, run.runId)].filter(([id, s]) => (s === 'failed' || s === 'error') && base.passing.has(id)).map(([id]) => id)
-      if (killers.length) return { mutant: m, outcome: 'killed', killers }
-      if (run.status === 'error' && run.exitCode !== 0) return { mutant: m, outcome: 'killed', killers: [], detail: 'the suite failed without a report' }
+      if (run.status === 'timeout') return done('timeout', [], `over ${timeoutSeconds.toFixed(1)} s`)
+      const seen = [...statuses(store, run.runId)].filter(([id]) => base.passing.has(id))
+      ran?.push(...seen.map(([id]) => id))
+      const killers = seen.filter(([, st]) => st === 'failed' || st === 'error').map(([id]) => id)
+      if (killers.length) return done('killed', killers)
+      if (run.status === 'error' && run.exitCode !== 0) return done('killed', [], 'the suite failed without a report')
     }
-    return { mutant: m, outcome: 'survived', killers: [] }
+    return done('survived', [])
   } finally {
     writeFileSync(file, original)
   }
@@ -155,7 +181,11 @@ function saveKills(store: Store, o: KillRunOptions, results: KillResult[]) {
       del.run(row.id, o.context)
       if (r.outcome === 'invalid') markInvalid(store, o.setId, r.mutant.id, r.detail ?? 'invalid')
       const killed = isKill(r.outcome) ? 1 : 0
-      if (r.killers.length) for (const t of r.killers) ins.run(row.id, t, o.context, killed, r.outcome, r.detail ?? null, now)
+      if (r.ran?.length) {
+        // A matrix row per test that ran: killed is 1 for the tests that killed it.
+        const by = new Set(r.killers)
+        for (const t of r.ran) ins.run(row.id, t, o.context, by.has(t) ? 1 : 0, r.outcome, r.detail ?? null, now)
+      } else if (r.killers.length) for (const t of r.killers) ins.run(row.id, t, o.context, killed, r.outcome, r.detail ?? null, now)
       else ins.run(row.id, null, o.context, killed, r.outcome, r.detail ?? null, now)
     }
   })
@@ -170,6 +200,29 @@ export function storedKills(store: Store, setId: number, context: string): Map<s
   for (const r of rows) {
     const e = out.get(r.key) ?? { outcome: r.outcome, killers: [], detail: r.detail }
     if (r.test_id !== null) e.killers.push(Number(r.test_id))
+    out.set(r.key, e)
+  }
+  return out
+}
+
+export interface MatrixRow {
+  outcome: KillOutcome
+  killers: number[]
+  ran: number[]
+}
+
+/** A kill matrix stored by an exhaustive run, by mutant key. */
+export function storedMatrix(store: Store, setId: number, context: string): Map<string, MatrixRow> {
+  const rows = store.db
+    .prepare('SELECT m.key, k.test_id, k.killed, k.outcome FROM kills k JOIN mutants m ON m.id = k.mutant_id WHERE m.set_id=? AND k.context=? AND m.invalid_reason IS NULL ORDER BY k.id')
+    .all(setId, context) as { key: string; test_id: number | null; killed: number; outcome: KillOutcome }[]
+  const out = new Map<string, MatrixRow>()
+  for (const r of rows) {
+    const e = out.get(r.key) ?? { outcome: r.outcome, killers: [], ran: [] }
+    if (r.test_id !== null) {
+      e.ran.push(Number(r.test_id))
+      if (r.killed) e.killers.push(Number(r.test_id))
+    }
     out.set(r.key, e)
   }
   return out

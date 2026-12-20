@@ -30,9 +30,10 @@ State lives in `.bbyu/` (git-ignored; `bbyu init` adds it to `.git/info/exclude`
 | `bbyu doctor` | Check Node, config, store and each suite's `cwd` |
 | `bbyu status` | One line: suites, tests, runs, open findings |
 | `bbyu ingest <report> --suite S --format F` | Store one run from a report. Formats: `junit`, `playwright-json`, `playwright-list`, `shard-times`; `stryker` and `muex` store a mutant set with its kills |
-| `bbyu ledger [--suite S] [--top N] [--last N] [--json]` | Measured cost per suite |
+| `bbyu ledger [--suite S] [--top N] [--last N] [--value] [--json]` | Measured cost per suite; `--value` adds what each test is worth from the last kill matrix |
 | `bbyu run <suite> [--variant V] [--reps N] [--timeout S]` | Run a suite, record wall and CPU time, load, cores and commit, ingest its report |
 | `bbyu mutate [--suite S] [--since ref] [--cap N] [--json]` | Freeze a mutant set for the code tree and run it: killed, timed out, survived, invalid |
+| `bbyu mutate --matrix [--suite S] [--sample N] [--cap N] [--json]` | Kill matrix: every mapped test on each sampled mutant, no early stop; unique kills per second, greedy order, budget curve, dead weight |
 | `bbyu ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--json]` | A/B experiment: speed-up with a 95% interval and the quality axes |
 | `bbyu diff [ref] [--json]` | Verdict on a change against `ref` (default: the merge base with the default branch): seconds added per suite, new findings, weakened tests, and whether each new test kills a mutant on the changed lines that no other test kills |
 | `bbyu lint [paths] [--changed] [--stdin --stdin-filename F] [--format text\|json\|sarif\|github]` | Static rules on test files, like a linter; writes nothing. `--print-docs` prints `docs/RULES.md` |
@@ -93,6 +94,37 @@ GDScript map through `preload`, `load` and `class_name`), cheapest first, using
 the suite's `run_files` command with `{files}` or `{files:<fmt>}`; a file with
 no map runs the whole suite. A kill is a test that passed in the baseline run
 and fails on the mutant; a timeout counts as killed.
+
+### `bbyu mutate --matrix`
+
+The kill matrix runs each sampled mutant against all of its mapped test files
+in one run, with no early stop, and stores a row per test that ran: killed or
+not. `--sample N` takes N valid mutants from the frozen set with the same
+stratified, seeded sampler (default: the whole set); mutants already in the
+matrix for the same tree are not run again. From the matrix:
+
+- **Subsuming mutants.** Killed mutants with the same set of killing tests form
+  a class; a class is subsuming when no other class is killed by a strict
+  subset of its tests. The score on subsuming mutants (classes over classes
+  plus survivors) is printed next to the raw score, because redundant and
+  easy mutants inflate the raw one. Kills with no test to credit (a timeout)
+  count in the raw score only.
+- **Per test:** kills, unique kills (mutants no other test kills), unique kills
+  per second. Seconds are the median over the latest three suite and baseline
+  runs.
+- **Greedy order:** tests picked by most new kills per second; a tie goes to
+  more new kills, then fewer seconds. `adds` is what a test adds when picked.
+- **Budget curve:** the share of credited kills kept by the longest greedy
+  prefix that fits in 25%, 50% and 75% of the matrix's test time.
+- **Dead weight:** tests that add no kill once the greedy cover is done, and
+  their seconds. This is advisory: the test adds no kill *in the sampled set*.
+  It may still check something no mutant reaches, so look at what it asserts
+  before changing it, and prefer merging it into a test with the same setup.
+
+`bbyu ledger --value` adds kills, unique kills, unique kills per second and
+`adds` to the slowest tests, then the curve and dead weight, from the newest
+matrix for the suite. In `--json` the matrix report is under `value` (null when
+there is no matrix yet).
 
 ### `bbyu lint`
 

@@ -17,6 +17,8 @@ import { MUTATION_FORMATS, parseMuex, parseStryker, storeImported, type Mutation
 import { formatMutate, mutateSuite } from '../mutate/report.js'
 import { MutateError } from '../mutate/generate.js'
 import { buildLedger, formatLedger, loadLedgerTests } from '../engine/ledger.js'
+import { formatMatrix, formatValue } from '../engine/matrix.js'
+import { latestMatrix, matrixSuite } from '../mutate/matrix.js'
 import { LINT_COMMANDS, LINT_USAGE } from './lint.js'
 import { LintError } from '../engine/lint.js'
 import { FindingError } from '../engine/baseline.js'
@@ -49,8 +51,12 @@ Usage: bbyu <command> [options]
                              print the last finished experiment
   mutate [--suite S] [--since ref] [--cap N] [--json]
                              build or reuse the frozen mutant set and measure the working tree's kills
-  ledger [--suite S] [--top N] [--last N] [--json]
-                             measured cost: concentration, slowest, layers, sizes, generated groups
+  mutate --matrix [--suite S] [--sample N] [--cap N] [--json]
+                             kill matrix: every test on each sampled mutant, no early stop; per test
+                             kills, unique kills per second, greedy order, budget curve, dead weight
+  ledger [--suite S] [--top N] [--last N] [--value] [--json]
+                             measured cost: concentration, slowest, layers, sizes, generated groups;
+                             --value adds what each test is worth from the last kill matrix
   diff [ref] [--json]        verdict on a change against ref (default: the merge base): seconds added,
                              new findings, weakened tests, and what new tests kill
   prime [--files a b ...]    start-of-task brief: suite cost, budgets, rules, top findings,
@@ -211,8 +217,14 @@ const COMMANDS: Record<string, Command> = {
     const only = args.opt('--suite')
     const since = args.opt('--since')
     const capOpt = args.opt('--cap')
+    const matrix = args.flag('--matrix')
+    const sampleOpt = args.opt('--sample')
     const json = args.flag('--json')
     args.done()
+    if (sampleOpt !== undefined && !matrix) throw new UsageError('--sample goes with --matrix')
+    if (matrix && since) throw new UsageError('--matrix samples the whole frozen set; it does not take --since')
+    const sample = sampleOpt === undefined ? undefined : Number(sampleOpt)
+    if (sample !== undefined && (!Number.isInteger(sample) || sample < 1)) throw new UsageError('--sample expects a whole number of at least 1')
     const { config } = loadConfig(root)
     const names = Object.keys(config.suites)
     const suite = only ?? (names.length === 1 ? names[0] : undefined)
@@ -222,6 +234,11 @@ const COMMANDS: Record<string, Command> = {
     if (!Number.isInteger(cap) || cap < 1) throw new UsageError('--cap expects a whole number of at least 1')
     const store = new Store(root)
     try {
+      if (matrix) {
+        const m = await matrixSuite(root, store, config, suite, { cap, seed: config.mutate.seed, ...(sample !== undefined ? { sample } : {}) })
+        io.out(json ? JSON.stringify(m, null, 2) + '\n' : formatMatrix(m, `${suite}: kill matrix, mutant set #${m.setId}, ${m.mutants} mutants, every test run on each`))
+        return 0
+      }
       const r = await mutateSuite(root, store, config, suite, { cap, seed: config.mutate.seed, ...(since ? { since } : {}) })
       io.out(json ? JSON.stringify(r, null, 2) + '\n' : formatMutate(r))
       return 0
@@ -297,6 +314,7 @@ const COMMANDS: Record<string, Command> = {
     const only = args.opt('--suite')
     const top = args.int('--top', 10, 1)
     const last = args.int('--last', 1, 1)
+    const value = args.flag('--value')
     const json = args.flag('--json')
     args.done()
     const { config } = loadConfig(root)
@@ -306,10 +324,11 @@ const COMMANDS: Record<string, Command> = {
       const reports = suites.map((suite) => {
         const { runs, tests } = loadLedgerTests(store, suite, last)
         if (!runs.length) throw new UsageError(`no runs for suite ${suite}; use bbyu ingest or bbyu run first`)
-        return buildLedger(tests, { suite, runs, budgets: config.budgets, layers: config.suites[suite]?.layers ?? {}, top })
+        const ledger = buildLedger(tests, { suite, runs, budgets: config.budgets, layers: config.suites[suite]?.layers ?? {}, top })
+        return value ? { ...ledger, value: latestMatrix(store, suite) } : ledger
       })
       if (json) io.out(JSON.stringify(only ? reports[0] : reports, null, 2) + '\n')
-      else io.out(reports.length ? reports.map(formatLedger).join('\n') : 'no runs yet; use bbyu ingest or bbyu run\n')
+      else io.out(reports.length ? reports.map((r) => formatLedger(r) + ('value' in r ? formatValue(r.value, r.slowest, top) : '')).join('\n') : 'no runs yet; use bbyu ingest or bbyu run\n')
     } finally {
       store.close()
     }
