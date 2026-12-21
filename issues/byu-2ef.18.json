@@ -11,9 +11,15 @@
   "id": "byu-2ef.18",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Decisions (byu-2ef.18):\n- tree_hash = HEAD^{tree}, plus '+'+16 hex of sha1(git diff HEAD --binary + untracked paths and blob hashes) when dirty; .bbyu excluded; nothing written to the object store. Alternative: snapshot write-tree via a temp index (exact tree id, but writes blobs into the pilot's .git).\n- ingest --commit \u003csha\u003e: tree of that commit when the clone has it, else 'commit:\u003csha\u003e' so reports of one commit still group.\n- Group key (suite, variant, tree). Purposes counted: suite, experiment, baseline; mutant/probe/replay left out. A/B reps count on the tree their arm checked out.\n- Flip rate = failed first attempts / runs on trees where the test passed at least once (a tree where it never passed is broken, not flaky). Runs with no tree are their own group, so only in-run retries can flip there.\n- Detection floor counts only runs on trees run more than once (conservative; a lone run cannot show that the same code also passes). Noted in FLAKINESS 3.\n- Seconds lost: whole wall of a failed run whose every final failure is a flipping test, else the flipping tests' failed attempts + retries.\n- Cold = experiment rep marked cold, or the first run on its tree. Conditions need \u003e=2 failing and \u003e=2 passing runs and a clean separation; worded as association. Shard not recorded per run, so not a condition yet.\n- Clusters: single linkage, join when Jaccard distance \u003c= flake.cluster_distance (inclusive).\n- Fingerprint detail: Playwright error.stack, JUnit failure body (first 8 KiB), ExUnit shim now writes Exception.format_stacktrace into the failure body. Host:port normalization only for localhost/IPs/URLs so file:line frames stay readable.\n- ProbeRule.need made optional: flaky has no idiom until the cause is known. MeasuredFinding gains value (flaky: flip rate; flaky-cluster: size).\n- bbyu flakes records findings on each call (full history, so closing missing ones is sound). Out of scope (ticket decides): keeping evidence output per flake -\u003e .19.\nVerified: pnpm test (602 + 2 elixir), typecheck, bmu clean (shifted lines acked).",
+      "timestamp": "2026-12-21T03:19:02Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Flake record: flips from history, retry passes, failure fingerprints and clusters; bbyu flakes",
   "type": "feature",
-  "updated_at": "2026-12-21T03:02:27Z"
+  "updated_at": "2026-12-21T03:19:02Z"
 }
