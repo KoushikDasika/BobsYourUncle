@@ -15,6 +15,8 @@
 //   self:<key>         fails if <key> is set, then sets it (fails on its second run in one process)
 //   cpus               fails when TOY_CPUS=1 (a stand-in for a wait missed on one core)
 //   quota-at-most:<n>  fails when TOY_QUOTA is set to <n> or less (a CPU quota stand-in)
+//   mem                fails when TOY_MEM is set (a memory cap stand-in)
+//   gpu                fails when TOY_GPU=1 (a busy-GPU stand-in)
 //   tz-west            fails when the local zone is twelve hours behind UTC
 //   seed-fails:<n>     fails when run with --seed <n>
 //   crowd              fails when the run selects two files or more, in any order
@@ -94,6 +96,8 @@ for (const f of only ? only.filter((x) => all.includes(x)) : all) {
         if (state.has(flag.slice(5))) fail = `${flag.slice(5)} was left set by this test's last run`
         state.add(flag.slice(5))
       } else if (flag === 'cpus' && process.env.TOY_CPUS === '1') fail = 'timed out waiting for the worker'
+      else if (flag === 'mem' && process.env.TOY_MEM) fail = `out of memory under MemoryMax=${process.env.TOY_MEM}`
+      else if (flag === 'gpu' && process.env.TOY_GPU === '1') fail = 'frame budget missed on a busy GPU'
       else if (flag.startsWith('quota-at-most:') && process.env.TOY_QUOTA && Number(process.env.TOY_QUOTA) <= Number(flag.slice(14))) fail = `timed out at ${process.env.TOY_QUOTA}% CPU`
       else if (flag === 'tz-west' && new Date(Date.UTC(2026, 0, 1, 6)).getTimezoneOffset() >= 720) fail = 'due date is the day before'
       else if (flag.startsWith('seed-fails:') && seed === flag.slice(11)) fail = `random pick collided (seed ${seed})`

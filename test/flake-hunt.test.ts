@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { appendFileSync, existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { appendFileSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { bbyu } from './helpers/cli.js'
 import { toyProject } from './helpers/toy.js'
@@ -13,17 +13,20 @@ import { doctor } from '../src/report/doctor.js'
 
 /**
  * Every wrapper is injected: these tests never run taskset, systemd-run,
- * stress-ng, faketime or bwrap. `{cmd}` alone runs the suite unchanged.
+ * stress-ng, faketime or bwrap. `{cmd}` alone runs the suite unchanged. A
+ * wrapper set to null is left out, so the perturbation runs on its hardware
+ * profile, through the stand-in tools of test/fixtures/profile/bin.
  */
-const NO_OP_WRAPPERS = { 'one-core': '{cmd}', 'cpu-quota': '{cmd}', stress: '{cmd}', clock: '{cmd}', hermetic: '{cmd}' }
+const NO_OP_WRAPPERS = { 'one-core': '{cmd}', 'cpu-quota': '{cmd}', stress: '{cmd}', clock: '{cmd}', hermetic: '{cmd}', 'memory-cap': '{cmd}', 'gpu-busy': '{cmd}' }
+const STAND_INS = path.join(import.meta.dirname, 'fixtures', 'profile', 'bin')
 
 /** The toy project with only these test files, and a hunt config. */
-function toy(files: Record<string, string>, flake: { reps?: number; wrappers?: Record<string, string> } = {}, seeds = 3): string {
+function toy(files: Record<string, string>, flake: { reps?: number; wrappers?: Record<string, string | null> } = {}, seeds = 3): string {
   const root = toyProject()
   const dir = path.join(root, 'tests')
   for (const f of readdirSync(dir)) rmSync(path.join(dir, f))
   for (const [f, body] of Object.entries(files)) writeFileSync(path.join(dir, f), body)
-  const wrappers = { ...NO_OP_WRAPPERS, ...flake.wrappers }
+  const wrappers = Object.fromEntries(Object.entries({ ...NO_OP_WRAPPERS, ...flake.wrappers }).filter(([, v]) => v !== null))
   appendFileSync(path.join(root, 'bbyu.config.yaml'), `flake:\n  reps: ${flake.reps ?? 3}\n  wrappers:\n${Object.entries(wrappers).map(([k, v]) => `    ${k}: ${JSON.stringify(v)}\n`).join('')}probe: { seeds: ${seeds} }\n`)
   return root
 }
@@ -129,6 +132,15 @@ describe('bbyu flake hunt', () => {
     expect(r.results[0]).toMatchObject({ class: 'async-wait', perturbation: 'cpu-quota', quota: 59, condition: { label: 'CPUQuota=59%' } })
     expect(r.results[0].repro).toContain('TOY_QUOTA=59 /bin/sh -c')
     expect((await bbyu(root, 'flake', 'hunt', '--tests', 'tests/c_quota.tests:drains')).stdout).toContain('fails at CPUQuota=59% and below')
+  })
+
+  it('classes a test that fails only under the memory cap as memory-pressure, and one that fails only with the GPU busy as gpu-contention', async () => {
+    const root = toy({ 'h_mem.tests': 'loads 5 mem\n', 'h_gpu.tests': 'draws 5 gpu\n' }, { reps: 2, wrappers: { 'memory-cap': 'TOY_MEM=1G {cmd}', 'gpu-busy': 'TOY_GPU=1 {cmd}' } })
+    await seen(root)
+    const r = await hunt(root, '--tests', 'tests/h_mem.tests', 'tests/h_gpu.tests')
+    const by = new Map(r.results.map((x: { test: string }) => [x.test, x]))
+    expect(by.get('tests/h_mem.tests › loads')).toMatchObject({ class: 'memory-pressure', perturbation: 'memory-cap', condition: { label: 'MemoryMax=1G, no swap' }, fix: 'Free what the test allocates and keep its data small' })
+    expect(by.get('tests/h_gpu.tests › draws')).toMatchObject({ class: 'gpu-contention', perturbation: 'gpu-busy', condition: { label: 'GPU busy alongside' }, fix: 'Assert on state and count game ticks, not frames, pixels or wall time' })
   })
 
   it('classes a test that fails only in one zone as time, with the zone in the repro', async () => {
@@ -303,8 +315,11 @@ describe('perturbations', () => {
 
   it('skip with the tool named when the tool is missing, without running anything', () => {
     const none = () => null
-    const missing = ['one-core', 'cpu-quota', 'stress', 'clock', 'hermetic'].map((p) => conditionsFor(p as (typeof PERTURBATIONS)[number], { suite: sc, config, allFiles: ['a', 'b'], which: none }))
-    expect(missing.map((m) => ('tool' in m ? m.tool : m))).toEqual(['taskset', 'systemd-run', 'stress-ng', 'faketime', 'bwrap'])
+    const missing = ['one-core', 'cpu-quota', 'stress', 'clock', 'hermetic', 'memory-cap', 'gpu-busy'].map((p) => conditionsFor(p as (typeof PERTURBATIONS)[number], { suite: sc, config, allFiles: ['a', 'b'], which: none }))
+    expect(missing.map((m) => ('tool' in m ? m.tool : m))).toEqual(['taskset', 'systemd-run', 'stress-ng', 'faketime', 'bwrap', 'systemd-run', 'stress-ng'])
+    // A controller the user's systemd was not delegated makes a perturbation unavailable, with the reason.
+    const noMemory = conditionsFor('memory-cap', { suite: sc, config, allFiles: [], which: () => '/usr/bin/x', machine: { cores: 20, controllers: new Set(['cpu']), which: () => '/usr/bin/x', ioDevice: () => null } })
+    expect(noMemory).toEqual({ perturbation: 'memory-cap', reason: "the memory controller is not delegated to the user's systemd (delegated: cpu)" })
     expect(toolOf('TOY_CPUS=1 {cmd}')).toBeNull()
     expect(toolOf('A=1 B=2 nice -n 19 {cmd}')).toBe('nice')
   })
@@ -346,8 +361,10 @@ describe('perturbations', () => {
   })
 
   it('read the flake section and the repeat, copies and seed templates, and reject bad ones', () => {
-    const c = parseConfig('suites:\n  s:\n    runner: command\n    run: x\n    run_copies: "x --copies {n}"\nflake: { reps: 5, budget: 60, copies: 3, cpu_quota: 40, wrappers: { stress: "nice {cmd}" } }\n')
-    expect(c.flake).toEqual({ cluster_distance: 0.5, reps: 5, budget: 60, copies: 3, cpu_quota: 40, wrappers: { stress: 'nice {cmd}' }, verify_max: 60, quarantine_max: 5, hook_budget_s: 60 })
+    const c = parseConfig('suites:\n  s:\n    runner: command\n    run: x\n    run_copies: "x --copies {n}"\nflake: { reps: 5, budget: 60, copies: 3, cpu_quota: 40, memory_cap: 512M, gpu_stress: "glmark2 --run-forever", gpu_busy_min: 70, sweep_stop: 0.3, wrappers: { stress: "nice {cmd}" } }\n')
+    expect(c.flake).toEqual({ cluster_distance: 0.5, reps: 5, budget: 60, copies: 3, cpu_quota: 40, wrappers: { stress: 'nice {cmd}' }, verify_max: 60, quarantine_max: 5, hook_budget_s: 60, memory_cap: '512M', gpu_stress: 'glmark2 --run-forever', gpu_busy_min: 70, sweep_stop: 0.3 })
+    expect(() => parseConfig('flake: { memory_cap: lots }\n')).toThrow(/flake.memory_cap/)
+    expect(() => parseConfig('flake: { sweep_stop: 2 }\n')).toThrow(/flake.sweep_stop/)
     expect(c.suites.s!.run_copies).toBe('x --copies {n}')
     expect(() => parseConfig('flake: { wrappers: { stress: "nice" } }\n')).toThrow(/flake.wrappers.stress: must contain \{cmd\}/)
     expect(() => parseConfig('flake: { cpu_quota: 0 }\n')).toThrow(/flake.cpu_quota/)
@@ -370,5 +387,59 @@ describe('perturbations', () => {
   it('number a test that appears again in one report on from its earlier attempts', () => {
     const r = (attempt: number, status: 'passed' | 'failed') => ({ suite: 's', file: 'f', case: 'c', status, seconds: 0, attempt })
     expect(numberRepeats([r(1, 'failed'), r(2, 'passed'), r(1, 'passed'), r(1, 'failed')]).map((x) => x.attempt)).toEqual([1, 2, 3, 4])
+  })
+})
+
+describe('the hardware perturbations on profiles', () => {
+  const saved = process.env.PATH
+  beforeEach(() => {
+    process.env.PATH = `${STAND_INS}${path.delimiter}${saved}`
+  })
+  afterEach(() => {
+    process.env.PATH = saved
+  })
+
+  it('one-core gives the result its wrapper gave', async () => {
+    const root = toy({ 'c_wait.tests': 'waits 5 cpus\n' }, { wrappers: { 'one-core': null } })
+    await seen(root)
+    const r = await hunt(root, '--tests', 'tests/c_wait.tests:waits')
+    expect(r.results[0]).toMatchObject({ class: 'async-wait', perturbation: 'one-core', baseline: { k: 0 }, condition: { label: 'one core (taskset -c 0)', profile: { name: 'one-core', wrapper: 'taskset -c 0 {cmd}' } } })
+    expect(r.results[0].repro).toContain("taskset -c 0 /bin/sh -c 'node run-tests.mjs")
+  })
+
+  it('cpu-quota finds the same quota its wrapper found', async () => {
+    const root = toy({ 'c_quota.tests': 'drains 5 quota-at-most:60\n' }, { reps: 2, wrappers: { 'cpu-quota': null } })
+    await seen(root)
+    const r = await hunt(root, '--tests', 'tests/c_quota.tests:drains')
+    expect(r.results[0]).toMatchObject({ class: 'async-wait', perturbation: 'cpu-quota', quota: 59, condition: { label: 'CPUQuota=59%', profile: { spec: { cpu_quota: 59 } } } })
+    expect(r.results[0].repro).toContain('systemd-run --user --scope --quiet -p CPUQuota=59% -- /bin/sh -c')
+  })
+
+  it('stress runs its stressor beside the suite and stops it after each run', async () => {
+    const root = toy({ 'f_stable.tests': 'steady 5\n' }, { reps: 2, wrappers: { stress: null } })
+    await seen(root)
+    const { config } = loadConfig(root)
+    const store = new Store(root)
+    const r = await huntFlakes(root, store, config, 'toy', { tests: ['tests/f_stable.tests'], only: ['stress'] })
+    store.close()
+    expect(r.results[0]!.class).toBe('unknown')
+    expect(readFileSync(path.join(root, 'stress.log'), 'utf8')).toBe('stress-ng stand-in --cpu 0 --quiet\n'.repeat(2))
+  })
+
+  it('memory-cap applies the cap on its profile', async () => {
+    const root = toy({ 'h_mem.tests': 'loads 5 mem\n' }, { reps: 2, wrappers: { 'memory-cap': null } })
+    await seen(root)
+    const r = await hunt(root, '--tests', 'tests/h_mem.tests')
+    expect(r.results[0]).toMatchObject({ class: 'memory-pressure', perturbation: 'memory-cap', condition: { label: 'MemoryMax=1G, no swap' } })
+    expect(r.results[0].repro).toContain('systemd-run --user --scope --quiet -p MemoryMax=1G -p MemorySwapMax=0 -- /bin/sh -c')
+  })
+
+  it('gpu-busy discards a run whose GPU the sampler never saw busy, and classes nothing from it', async () => {
+    const root = toy({ 'h_gpu.tests': 'draws 5 gpu\n' }, { reps: 2, wrappers: { 'gpu-busy': null } })
+    await seen(root)
+    const r = await hunt(root, '--tests', 'tests/h_gpu.tests')
+    expect(r.results[0].class).toBe('unknown')
+    const skip = r.skipped.find((s: { perturbation: string }) => s.perturbation === 'gpu-busy')
+    expect(skip.reason).toMatch(/^a hunt run under "GPU busy alongside" was discarded: condition not reached: the sampler measured no foreign GPU utilisation/)
   })
 })

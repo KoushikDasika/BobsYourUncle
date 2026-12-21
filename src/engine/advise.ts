@@ -63,6 +63,8 @@ export interface AdviseFlakeTest {
   /** The hunt's class and fix, when a hunt named one. */
   class: string | null
   fix: string | null
+  /** An open `load-sensitive` finding: its failures go with host load. */
+  loadSensitive?: boolean
 }
 
 /** A flake cluster (tests failing in the same runs) or fingerprint group from the flake record. */
@@ -286,11 +288,13 @@ const fixFlake: Detector = ({ flakes, suite }) =>
     const cls = classes.length ? `class ${classes.join(', ')}` : 'no class named yet'
     const files = [...new Set(g.tests.map((t) => t.file))].sort()
     const repro = lead.class ? `bbyu flake repro ${lead.finding}` : `bbyu flake hunt --suite ${quote(suite)} --tests ${files.map(quote).join(' ')}`
+    // A flake no hunt classed, or one that goes with load, may be about hardware: the sweep finds the resource and the level.
+    const sweep = !classes.length || g.tests.some((t) => t.loadSensitive) ? `; bbyu probe hardware --suite ${quote(suite)} runs the suite on less hardware to find the resource it needs` : ''
     return {
       strategy: 'fix-flake',
       tests: g.tests.map((t) => ({ file: t.file, ...caseOf(t), seconds: t.secondsLost })).sort(bySlowest),
       secondsAtStake: g.secondsLost,
-      evidence: `${head} (${cls}), ${s1(g.secondsLost)} lost to failed attempts and reruns over ${g.runs} run${g.runs === 1 ? '' : 's'}${g.fingerprint ? `; failure ${g.fingerprint}` : ''}`,
+      evidence: `${head} (${cls}), ${s1(g.secondsLost)} lost to failed attempts and reruns over ${g.runs} run${g.runs === 1 ? '' : 's'}${g.fingerprint ? `; failure ${g.fingerprint}` : ''}${sweep}`,
       flake: {
         instruction: `${lead.fix ? `${lead.fix}. ` : 'Run the repro command first: it names the cause class and keeps a failing and a passing log. '}${strategy('fix-flake').instruction('elixir', null)}`,
         command: `bbyu flake verify ${lead.finding}`,
@@ -471,6 +475,7 @@ export function adviseFlakes(store: Store, config: BbyuConfig, suite: string): A
   const r = analyzeFlakes(store, suite, { clusterDistance: config.flake.cluster_distance })
   const verified = verifiedAt(store, suite)
   const hunts = openHunts(store, suite)
+  const loaded = new Set((store.db.prepare("SELECT subject FROM findings WHERE rule='load-sensitive' AND status='open' AND subject LIKE ?").all(`${suite}:%`) as { subject: string }[]).map((r) => r.subject.slice(suite.length + 1)))
   return r.groups.flatMap((g) => {
     const tests = g.tests.filter((t) => t.lastFlip > (verified.get(t.test) ?? -1))
     if (!tests.length) return []
@@ -481,7 +486,7 @@ export function adviseFlakes(store: Store, config: BbyuConfig, suite: string): A
         fingerprint: g.fingerprint,
         runs: g.runs,
         secondsLost: kept,
-        tests: tests.map((t) => ({ test: t.test, file: t.file, finding: findingId('flaky', `${suite}:${t.test}`), secondsLost: t.secondsLost, class: hunts.get(t.test)?.class ?? null, fix: hunts.get(t.test)?.fix ?? null })),
+        tests: tests.map((t) => ({ test: t.test, file: t.file, finding: findingId('flaky', `${suite}:${t.test}`), secondsLost: t.secondsLost, class: hunts.get(t.test)?.class ?? null, fix: hunts.get(t.test)?.fix ?? null, ...(loaded.has(t.test) ? { loadSensitive: true } : {}) })),
       },
     ]
   })

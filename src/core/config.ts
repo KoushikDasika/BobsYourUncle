@@ -90,6 +90,31 @@ export interface BbyuConfig {
   lint_sources: LintSourceConfig[]
   /** Host load sampled during runs, and its association with flakes (docs/FLAKINESS.md 14). */
   load: LoadConfig
+  /** Reduced-hardware profiles by name, beside the built-in ones (docs/FLAKINESS.md 14.3). */
+  profiles: Record<string, ProfileConfig>
+  /** The profile that matches the hardware CI really has: failures at or above it are real flakes. */
+  ci_profile: string | null
+}
+
+/** A reduced-hardware profile (docs/FLAKINESS.md 14.3). Every field is optional; an empty profile is full hardware. */
+export interface ProfileConfig {
+  /** A core count (1 or more), or a share of the machine's cores (below 1). */
+  cpus?: number
+  /** CPU quota in percent of one core (systemd CPUQuota=; 200 is two cores' worth). */
+  cpu_quota?: number
+  /** A CPU stressor runs beside the suite (stress-ng --cpu 0). */
+  cpu_stress?: boolean
+  /** A hard memory cap with swap off, as systemd reads it: `4G`, `512M`. */
+  memory?: string
+  /** Read and write bandwidth on the suite's disk, as systemd reads it: `50M`. */
+  io?: string
+  /** `busy`: flake.gpu_stress runs beside the suite. `software`: software rendering. */
+  gpu?: 'busy' | 'software'
+  env?: Record<string, string>
+  /** A command template around everything else, with `{cmd}`: a container command, say. */
+  wrap?: string
+  /** The suite's timeout is multiplied by this; the default is the inverse of the CPU share. */
+  timeout_factor?: number
 }
 
 export interface LoadConfig {
@@ -128,6 +153,14 @@ export interface FlakeConfig {
   quarantine_max: number
   /** Seconds of test runs the turn-end hunt of changed tests may spend. */
   hook_budget_s: number
+  /** The memory cap of the memory-cap perturbation, as systemd reads it. */
+  memory_cap: string
+  /** The command a `gpu: busy` profile runs beside the suite; null picks `stress-ng --gpu 1` when installed. */
+  gpu_stress: string | null
+  /** A `gpu: busy` run counts only when the sampled foreign GPU utilisation averaged at least this (percent). */
+  gpu_busy_min: number
+  /** The hardware sweep stops descending once more than this share of the suite's tests fail. */
+  sweep_stop: number
 }
 
 export const LINT_TOOLS = ['credo', 'eslint', 'biome'] as const
@@ -207,9 +240,11 @@ export function defaultConfig(): BbyuConfig {
     probe: { writable: [], seeds: 3, seed: 1, headless_variant: 'headless', shards: {}, memo: [] },
     claims: { threshold: 0.85, token_threshold: 0.5 },
     advise: { matrix_share: 0.1, shard_factor: 1.25 },
-    flake: { cluster_distance: 0.5, reps: 3, budget: 900, copies: 4, cpu_quota: 25, wrappers: {}, verify_max: 60, quarantine_max: 5, hook_budget_s: 60 },
+    flake: { cluster_distance: 0.5, reps: 3, budget: 900, copies: 4, cpu_quota: 25, wrappers: {}, verify_max: 60, quarantine_max: 5, hook_budget_s: 60, memory_cap: '1G', gpu_stress: null, gpu_busy_min: 50, sweep_stop: 0.2 },
     lint_sources: [],
     load: { sample_ms: 1000, keep_runs: 200, min_effect: 0.15, min_obs: 3, arm_gap: 0.2 },
+    profiles: {},
+    ci_profile: null,
   }
 }
 
@@ -300,7 +335,7 @@ function strMap(c: Ctx, key: string, v: unknown): Record<string, string> {
   return out
 }
 
-const TOP_KEYS = ['suites', 'budgets', 'ab', 'mutate', 'embeddings', 'inference', 'preset', 'rules', 'overrides', 'probe', 'claims', 'advise', 'flake', 'lint_sources', 'load'] as const
+const TOP_KEYS = ['suites', 'budgets', 'ab', 'mutate', 'embeddings', 'inference', 'preset', 'rules', 'overrides', 'probe', 'claims', 'advise', 'flake', 'lint_sources', 'load', 'profiles', 'ci_profile'] as const
 const SUITE_KEYS = ['runner', 'cwd', 'run', 'run_files', 'run_except', 'run_repeat', 'run_copies', 'run_seed', 'mutants', 'report', 'format', 'tests', 'code', 'layers', 'variants', 'env', 'timeout', 'workers', 'quarantine'] as const
 const VARIANT_KEYS = ['run', 'run_files', 'run_except', 'report', 'format', 'env'] as const
 const RULE_LEVELS: readonly RuleLevel[] = ['off', 'warn', 'error']
@@ -341,6 +376,80 @@ function loadSection(c: Ctx, raw: unknown, into: LoadConfig) {
     min_obs: (k, v) => int(c, k, v, 2),
     arm_gap: (k, v) => num(c, k, v, 0, 1),
   })
+}
+
+/** The `flake` section (docs/FLAKINESS.md 4, 5, 14.3). */
+function flakeSection(c: Ctx, raw: unknown, into: FlakeConfig) {
+  section(c, 'flake', raw, into, {
+    cluster_distance: (k, v) => num(c, k, v, 0, 1),
+    reps: (k, v) => int(c, k, v, 1),
+    budget: (k, v) => num(c, k, v, 1),
+    copies: (k, v) => int(c, k, v, 2),
+    cpu_quota: (k, v) => num(c, k, v, 1, 100),
+    verify_max: (k, v) => int(c, k, v, 2),
+    quarantine_max: (k, v) => int(c, k, v, 0),
+    hook_budget_s: (k, v) => num(c, k, v, 1),
+    memory_cap: (k, v) => size(c, k, v),
+    gpu_stress: (k, v) => (v === null ? null : str(c, k, v)),
+    gpu_busy_min: (k, v) => num(c, k, v, 0, 100),
+    sweep_stop: (k, v) => num(c, k, v, 0, 1),
+    wrappers: (k, v) => {
+      const o = strMap(c, k, v)
+      for (const [name, t] of Object.entries(o)) if (!t.includes('{cmd}')) c.fail(`${k}.${name}`, 'must contain {cmd}')
+      return o
+    },
+  })
+}
+
+/** `profiles` and `ci_profile` (docs/FLAKINESS.md 14.3). */
+function profilesSection(c: Ctx, top: Obj, cfg: BbyuConfig) {
+  if (top.profiles !== undefined && top.profiles !== null) for (const [name, p] of Object.entries(obj(c, 'profiles', top.profiles, null))) cfg.profiles[name] = profile(c, `profiles.${name}`, p)
+  if (top.ci_profile !== undefined && top.ci_profile !== null) {
+    cfg.ci_profile = str(c, 'ci_profile', top.ci_profile)
+    const known = [...Object.keys(BUILTIN_PROFILES), ...Object.keys(cfg.profiles)]
+    if (!known.includes(cfg.ci_profile)) c.fail('ci_profile', `no profile ${cfg.ci_profile} (has: ${[...new Set(known)].join(', ')})`)
+  }
+}
+
+/** Profiles every project has; a configured profile of the same name replaces one (docs/FLAKINESS.md 14.3). */
+export const BUILTIN_PROFILES: Readonly<Record<string, ProfileConfig>> = {
+  half: { cpus: 0.5 },
+  quarter: { cpus: 0.25 },
+  '2c': { cpus: 2 },
+  '1c': { cpus: 1 },
+}
+
+const PROFILE_KEYS = ['cpus', 'cpu_quota', 'cpu_stress', 'memory', 'io', 'gpu', 'env', 'wrap', 'timeout_factor'] as const
+
+/** A size as systemd reads it: a number with an optional K, M, G or T. */
+function size(c: Ctx, key: string, v: unknown): string {
+  const s = typeof v === 'number' ? String(v) : str(c, key, v)
+  if (!/^\d+(\.\d+)?[KMGT]?$/.test(s)) c.fail(key, `expected a size such as 512M or 4G, got ${JSON.stringify(v)}`)
+  return s
+}
+
+function profile(c: Ctx, key: string, v: unknown): ProfileConfig {
+  const o = obj(c, key, v, PROFILE_KEYS)
+  const p: ProfileConfig = {}
+  if (o.cpus !== undefined) {
+    p.cpus = num(c, `${key}.cpus`, o.cpus, 0)
+    if (p.cpus <= 0 || (p.cpus > 1 && !Number.isInteger(p.cpus))) c.fail(`${key}.cpus`, 'a whole number of cores, or a share between 0 and 1')
+  }
+  if (o.cpu_quota !== undefined) p.cpu_quota = num(c, `${key}.cpu_quota`, o.cpu_quota, 1)
+  if (o.cpu_stress !== undefined) {
+    if (typeof o.cpu_stress !== 'boolean') c.fail(`${key}.cpu_stress`, 'expected true or false')
+    p.cpu_stress = o.cpu_stress as boolean
+  }
+  if (o.memory !== undefined) p.memory = size(c, `${key}.memory`, o.memory)
+  if (o.io !== undefined) p.io = size(c, `${key}.io`, o.io)
+  if (o.gpu !== undefined) p.gpu = oneOf(c, `${key}.gpu`, o.gpu, ['busy', 'software'] as const)
+  if (o.env !== undefined) p.env = strMap(c, `${key}.env`, o.env)
+  if (o.wrap !== undefined) {
+    p.wrap = str(c, `${key}.wrap`, o.wrap)
+    if (!p.wrap.includes('{cmd}')) c.fail(`${key}.wrap`, 'must contain {cmd}')
+  }
+  if (o.timeout_factor !== undefined) p.timeout_factor = num(c, `${key}.timeout_factor`, o.timeout_factor, 1)
+  return p
 }
 
 function validate(raw: unknown, c: Ctx): BbyuConfig {
@@ -400,21 +509,8 @@ function validate(raw: unknown, c: Ctx): BbyuConfig {
     matrix_share: (k, v) => num(c, k, v, 0, 1),
     shard_factor: (k, v) => num(c, k, v, 1),
   })
-  section(c, 'flake', top.flake, cfg.flake, {
-    cluster_distance: (k, v) => num(c, k, v, 0, 1),
-    reps: (k, v) => int(c, k, v, 1),
-    budget: (k, v) => num(c, k, v, 1),
-    copies: (k, v) => int(c, k, v, 2),
-    cpu_quota: (k, v) => num(c, k, v, 1, 100),
-    verify_max: (k, v) => int(c, k, v, 2),
-    quarantine_max: (k, v) => int(c, k, v, 0),
-    hook_budget_s: (k, v) => num(c, k, v, 1),
-    wrappers: (k, v) => {
-      const o = strMap(c, k, v)
-      for (const [name, t] of Object.entries(o)) if (!t.includes('{cmd}')) c.fail(`${k}.${name}`, 'must contain {cmd}')
-      return o
-    },
-  })
+  flakeSection(c, top.flake, cfg.flake)
+  profilesSection(c, top, cfg)
   if (top.embeddings !== undefined && top.embeddings !== null) {
     const e = obj(c, 'embeddings', top.embeddings, ['url', 'model'])
     cfg.embeddings = { url: str(c, 'embeddings.url', e.url), model: str(c, 'embeddings.model', e.model) }

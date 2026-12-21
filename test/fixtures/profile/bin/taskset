@@ -1,0 +1,12 @@
+#!/bin/sh
+# Stands in for taskset in bbyu's tests: `taskset -c LIST cmd...` pins
+# nothing; it tells the toy runner how many cores it would have had.
+[ "$1" = -c ] || { echo "taskset stand-in: expected -c" >&2; exit 64; }
+case "$2" in
+  0) TOY_CPUS=1 ;;
+  0-*) TOY_CPUS=$(( ${2#0-} + 1 )) ;;
+  *) TOY_CPUS=$2 ;;
+esac
+export TOY_CPUS
+shift 2
+exec "$@"

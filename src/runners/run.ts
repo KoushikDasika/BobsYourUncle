@@ -9,6 +9,7 @@ import type { ReportFormat, RunPurpose, RunStatus } from '../core/model.js'
 import { parseReport } from '../ingest/index.js'
 import type { Store } from '../store/db.js'
 import { holdSuite } from './hold.js'
+import type { AppliedProfile } from './profile.js'
 import { checkStarts, startSampling, type LoadSummary, type Sample, type SamplerOptions } from './sampler.js'
 
 export class RunError extends Error {
@@ -237,6 +238,8 @@ export interface RunOptions {
   template?: string
   /** Readers for the load sampler (tests inject fixtures; docs/FLAKINESS.md 14). */
   sampling?: Partial<SamplerOptions>
+  /** Run under a reduced-hardware profile (docs/FLAKINESS.md 14.3): its wrapper outermost, its environment, its stressor beside, its timeout factor. */
+  profile?: AppliedProfile
 }
 
 export interface RunOutcome {
@@ -252,9 +255,53 @@ export interface RunOutcome {
   reportError?: string
   /** The host's load during the run, when it was sampled. */
   load?: LoadSummary
+  /** Why a profile's condition was not reached (a busy GPU the sampler did not see busy); the run's results were not kept. */
+  unreached?: string
 }
 
 let seq = 0
+
+/** The profile's wrapper around the whole command, which runs as `/bin/sh -c '...'`. */
+function withProfile(command: string, profile: AppliedProfile | undefined): string {
+  return profile?.wrapper ? profile.wrapper.split('{cmd}').join(`/bin/sh -c ${shellQuote(command)}`) : command
+}
+
+/**
+ * The command a person runs to repeat a run under a profile: the wrapper, and
+ * the stressor in the background, it and its children stopped when the run
+ * ends. (`set -m` would give it a group of its own, but sh refuses job control
+ * without a terminal.)
+ */
+export function profileCommand(command: string, profile: AppliedProfile | undefined): string {
+  const c = withProfile(command, profile)
+  return profile?.beside ? `(${profile.beside}) & s=$!; ${c}; r=$?; pkill -P $s 2>/dev/null; kill $s 2>/dev/null; exit $r` : c
+}
+
+/**
+ * Start a stressor beside the run in its own process group, so the sampler
+ * counts its load as foreign. Returns the function that stops it.
+ */
+export function startBeside(command: string | null, cwd: string, logFile: string): () => void {
+  if (!command) return () => {}
+  const fd = openSync(logFile, 'a')
+  const child = spawn('/bin/sh', ['-c', command], { cwd, stdio: ['ignore', fd, fd], detached: true })
+  closeSync(fd)
+  child.on('error', () => {})
+  child.unref()
+  return () => {
+    killGroup(child.pid, 'SIGTERM')
+    setTimeout(() => killGroup(child.pid, 'SIGKILL'), 2000).unref()
+  }
+}
+
+/** Why a busy-GPU run does not count: the sampler measured no GPU, or saw too little foreign GPU load. Null when it was busy enough. */
+export function gpuNotReached(config: BbyuConfig, samples: readonly Sample[]): string | null {
+  if (config.load.sample_ms <= 0) return 'the load sampler is off (load.sample_ms 0), so the busy GPU could not be confirmed'
+  const xs = samples.map((s) => s.gpu_util_foreign).filter((x): x is number => x !== null)
+  if (!xs.length) return 'the sampler measured no foreign GPU utilisation (no nvidia-smi, or it stopped)'
+  const mean = (xs.reduce((a, b) => a + b, 0) / xs.length) * 100
+  return mean < config.flake.gpu_busy_min ? `foreign GPU utilisation averaged ${Math.round(mean)}%, below flake.gpu_busy_min ${config.flake.gpu_busy_min}%` : null
+}
 
 function readReport(report: string, format: ReportFormat, suite: string, cwd: string): { results: ReturnType<typeof parseReport>; reportError?: string } {
   if (!existsSync(report)) return { results: [], reportError: `no report at ${report}` }
@@ -263,6 +310,30 @@ function readReport(report: string, format: ReportFormat, suite: string, cwd: st
   } catch (e) {
     return { results: [], reportError: (e as Error).message }
   }
+}
+
+/** Run the command with the sampler attached and any stressor beside it; the suite is held meanwhile. */
+async function execSampled(root: string, config: BbyuConfig, name: string, command: string, o: { cwd: string; env: Record<string, string>; timeoutSeconds: number; reportDir: string; startedAt: number; opts: RunOptions }) {
+  const release = holdSuite(root, name)
+  const sampling = startSampling(config.load.sample_ms, o.opts.sampling)
+  const stopBeside = startBeside(o.opts.profile?.beside ?? null, o.cwd, path.join(o.reportDir, 'beside.log'))
+  try {
+    const exec = await execCommand(command, { cwd: o.cwd, env: o.env, timeoutSeconds: o.timeoutSeconds, logFile: path.join(o.reportDir, 'output.log'), onSpawn: (pid) => sampling.attach(pid) })
+    return { exec, samples: sampling.stop(o.startedAt) }
+  } catch (e) {
+    sampling.stop()
+    throw e
+  } finally {
+    stopBeside()
+    release()
+  }
+}
+
+/** The results that count. A busy-GPU run the sampler did not see busy is not a run under that profile: none of its results count. */
+function runResults(config: BbyuConfig, profile: AppliedProfile | undefined, samples: Sample[], read: ReturnType<typeof readReport>, startedAt: number, finishedAt: number) {
+  const unreached = profile?.gpuBusy ? gpuNotReached(config, samples) : null
+  if (unreached) return { results: [], reportError: `condition not reached: ${unreached}`, unreached }
+  return { results: checkStarts(read.results, startedAt, finishedAt).results, reportError: read.reportError, unreached: null }
 }
 
 /** Run one suite once, record the conditions, ingest the report. */
@@ -276,28 +347,17 @@ export async function runSuite(root: string, config: BbyuConfig, name: string, s
   const reportDir = path.join(root, '.bbyu', 'reports', name, stamp)
   mkdirSync(reportDir, { recursive: true })
   const cmd = resolveCommand(name, suite, opts.variant, reportDir, opts.files, opts.seed, opts.except, opts.template)
-  const command = opts.wrap ? opts.wrap(cmd.command, { cwd, reportDir }) : cmd.command
+  const command = withProfile(opts.wrap ? opts.wrap(cmd.command, { cwd, reportDir }) : cmd.command, opts.profile)
   const report = path.resolve(cwd, cmd.report)
 
   const loadBefore = os.loadavg()[0]
   const startedAt = Date.now()
-  const release = holdSuite(root, name)
-  const sampling = startSampling(config.load.sample_ms, opts.sampling)
-  let exec: Awaited<ReturnType<typeof execCommand>>
-  let samples: Sample[] = []
-  try {
-    exec = await execCommand(command, { cwd, env: { ...cmd.env, ...opts.env }, timeoutSeconds: opts.timeoutSeconds ?? suite.timeout, logFile: path.join(reportDir, 'output.log'), onSpawn: (pid) => sampling.attach(pid) })
-  } finally {
-    samples = sampling.stop(startedAt)
-    release()
-  }
+  const timeoutSeconds = (opts.timeoutSeconds ?? suite.timeout) * (opts.profile?.timeoutFactor ?? 1)
+  const { exec, samples } = await execSampled(root, config, name, command, { cwd, env: { ...cmd.env, ...opts.profile?.env, ...opts.env }, timeoutSeconds, reportDir, startedAt, opts })
   const loadAfter = os.loadavg()[0]
 
-  const read = readReport(report, cmd.format, name, cwd)
-  const { reportError } = read
   const finishedAt = Date.now()
-  const { results } = checkStarts(read.results, startedAt, finishedAt)
-
+  const { results, reportError, unreached } = runResults(config, opts.profile, samples, readReport(report, cmd.format, name, cwd), startedAt, finishedAt)
   const status: RunStatus = exec.timedOut ? 'timeout' : reportError ? 'error' : exec.exitCode === 0 ? 'passed' : 'failed'
   const runId = store.recordRun(
     {
@@ -321,9 +381,10 @@ export async function runSuite(root: string, config: BbyuConfig, name: string, s
       cwd: path.relative(root, cwd) || '.',
       experimentId: opts.experimentId ?? null,
       purpose: opts.purpose ?? (opts.experimentId ? 'experiment' : 'suite'),
+      profile: opts.profile?.name ?? null,
     },
     results,
   )
   const load = config.load.sample_ms > 0 ? store.recordSamples(runId, config.load.sample_ms, samples, config.load.keep_runs) : undefined
-  return { runId, status, exitCode: exec.exitCode, wallSeconds: exec.wallSeconds, cpuSeconds: exec.cpuSeconds, results: results.length, reportDir, loadBefore, ...(reportError ? { reportError } : {}), ...(load ? { load } : {}) }
+  return { runId, status, exitCode: exec.exitCode, wallSeconds: exec.wallSeconds, cpuSeconds: exec.cpuSeconds, results: results.length, reportDir, loadBefore, ...(reportError ? { reportError } : {}), ...(unreached ? { unreached } : {}), ...(load ? { load } : {}) }
 }

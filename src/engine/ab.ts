@@ -10,6 +10,7 @@ import { normalizePath } from '../core/glob.js'
 import { parseSource } from '../lang/source.js'
 import type { ParsedFile } from '../rules/types.js'
 import { runSuite, type RunOptions } from '../runners/run.js'
+import type { AppliedProfile } from '../runners/profile.js'
 import { gpuUtilNow } from '../runners/sampler.js'
 import { applyWorkingChanges, createWorktree, removeWorktree, untrackedFiles } from '../runners/worktree.js'
 import type { Store } from '../store/db.js'
@@ -168,6 +169,8 @@ export interface ExperimentRecord {
   verdict: Verdict
   reason: string
   exitCode: number
+  /** The hardware profile both arms' repetitions ran under (docs/FLAKINESS.md 14.3); absent on full hardware. */
+  profile?: { name: string; applied: string[] }
   reps: { arm: ArmLabel; rep: number; cold: boolean; flake?: boolean; orderSeed?: number; skipped: boolean; load: number; gpu?: number | null; foreign?: { cpu: number | null; gpu: number | null }; runId: number | null; wall: number | null; status: string | null; reason?: string }[]
 }
 
@@ -183,6 +186,8 @@ export interface AbOptions {
   allowCodeDiff?: boolean
   keepWorktrees?: boolean
   timeoutSeconds?: number
+  /** Run both arms' repetitions under this hardware profile; every part of it must apply here. */
+  profile?: AppliedProfile
   /** Injected for tests; defaults read the real machine. */
   load?: () => number
   /** GPU utilisation now, in percent; null without a GPU. Read only when ab.max_gpu_util is set. */
@@ -200,10 +205,10 @@ export interface AbOptions {
 }
 
 /** The default repetition runner: `runSuite` in the arm's worktree. */
-export function suiteRepRunner(root: string, suite: string, store: Store, timeoutSeconds?: number): RepRunner {
+export function suiteRepRunner(root: string, suite: string, store: Store, timeoutSeconds?: number, profile?: AppliedProfile): RepRunner {
   return async (arm, info) => {
     const seeded = info.orderSeed === undefined ? {} : seedOptions(arm.config.suites[suite]!, arm.spec.variant, info.orderSeed)
-    const r = await runSuite(root, arm.config, suite, store, { tree: arm.tree, variant: arm.spec.variant ?? undefined, experimentId: info.experimentId, timeoutSeconds, ...seeded })
+    const r = await runSuite(root, arm.config, suite, store, { tree: arm.tree, variant: arm.spec.variant ?? undefined, experimentId: info.experimentId, timeoutSeconds, ...seeded, ...(profile ? { profile } : {}) })
     const m = r.load?.metrics
     return { runId: r.runId, status: r.status, wallSeconds: r.wallSeconds, cpuSeconds: r.cpuSeconds, ...observedOutcomes(store, r.runId), ...(r.load ? { foreign: { cpu: m?.cpu_foreign?.mean ?? null, gpu: m?.gpu_util_foreign?.mean ?? null } } : {}) }
   }
@@ -274,6 +279,8 @@ function setup(root: string, opts: AbOptions): Setup {
   const cfg = loadConfig(root).config
   const suite = cfg.suites[opts.suite]
   if (!suite) throw new AbError(`no suite ${opts.suite} in config`)
+  // A verdict that names hardware it did not run on would be false: every part of the profile must apply.
+  if (opts.profile?.skipped.length) throw new AbError(`profile ${opts.profile.name} cannot be applied in full here: ${opts.profile.skipped.map((s) => `${s.part} (${s.reason})`).join('; ')}`)
   const resolve = (spec: ArmSpec) => (spec.ref === null ? git(root, ['rev-parse', 'HEAD']) : git(root, ['rev-parse', '--verify', `${spec.ref}^{commit}`]))
   const commits = { A: resolve(opts.a), B: resolve(opts.b) }
   for (const sp of [opts.a, opts.b]) {
@@ -372,7 +379,7 @@ export async function runExperiment(root: string, store: Store, opts: AbOptions)
   let unreliable: string[] = []
   try {
     const arms = { A: prepare(opts.a), B: prepare(opts.b) }
-    run = await execute(arms, st, expId, opts.runRep ?? suiteRepRunner(root, opts.suite, store, opts.timeoutSeconds), opts.load ?? (() => os.loadavg()[0]), opts.gpu ?? (() => gpuUtilNow()), opts.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))
+    run = await execute(arms, st, expId, opts.runRep ?? suiteRepRunner(root, opts.suite, store, opts.timeoutSeconds, opts.profile), opts.load ?? (() => os.loadavg()[0]), opts.gpu ?? (() => gpuUtilNow()), opts.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))
     held = { A: await treeQuarantines(arms.A.tree, arms.A.config, opts.suite), B: await treeQuarantines(arms.B.tree, arms.B.config, opts.suite) }
     unreliable = unreliableTests(store, opts.suite, run.records, held)
     if (!opts.speedOnly && !run.noise) measured = await measureAxes(root, store, opts, expId, arms, st, testIdsOf(store, opts.suite, unreliable))
@@ -404,11 +411,14 @@ export async function runExperiment(root: string, store: Store, opts: AbOptions)
     verdict,
     reason,
     exitCode: verdict === 'same-quality-faster' ? 0 : verdict === 'speed-only' && speed.faster ? 3 : 1,
+    ...profileEntry(opts.profile),
     reps: run.records.map(repEntry),
   }
   saveRecord(store, record)
   return record
 }
+
+const profileEntry = (p: AppliedProfile | undefined): Pick<ExperimentRecord, 'profile'> => (p ? { profile: { name: p.name, applied: p.applied } } : {})
 
 function repEntry(r: RepRecord): ExperimentRecord['reps'][number] {
   return {
@@ -629,6 +639,6 @@ export function formatExperiment(r: ExperimentRecord): string {
       if (a.items.length > 10) L.push(`    … ${a.items.length - 10} more (--json)`)
     }
   } else L.push('  quality: not assessed (--speed-only)')
-  L.push(`  verdict: ${r.verdict}: ${r.reason}`)
+  L.push(`  verdict: ${r.verdict}: ${r.reason}${r.profile ? `; holds on profile ${r.profile.name} (${r.profile.applied.join(', ') || 'full hardware'})` : ''}`)
   return L.join('\n') + '\n'
 }

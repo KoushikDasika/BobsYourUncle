@@ -209,15 +209,17 @@ bisection runs are probes.
 | `twice` | ExUnit `--repeat-until-failure 2`, Playwright `--repeat-each 2 --workers 1`, else the suite's `run_repeat` (`{n}`) | `self-pollution` |
 | `alone` | The whole suite in its normal order, against the file alone (the baseline). Failing only in the suite: a victim; failing only alone: a brittle test | `order` |
 | `shuffle` | The whole suite in seeded shuffled file orders (ExUnit also `--seed`), against the whole suite in its usual order | `order` |
-| `one-core` | `taskset -c 0` | `async-wait` |
-| `cpu-quota` | `systemd-run --user --scope -p CPUQuota=N%` (`flake.cpu_quota`, default 25) | `async-wait` |
-| `stress` | `stress-ng --cpu 0` alongside the run | `async-wait` |
+| `one-core` | Profile `{cpus: 1}`: `taskset -c 0` | `async-wait` |
+| `cpu-quota` | Profile `{cpu_quota: N}`: `systemd-run --user --scope -p CPUQuota=N%` (`flake.cpu_quota`, default 25) | `async-wait` |
+| `stress` | Profile `{cpu_stress: true}`: `stress-ng --cpu 0` beside the run | `async-wait` |
 | `parallel-copies` | Playwright `--repeat-each N --workers N`, else `run_copies` (`{n}`); N is `flake.copies` | `concurrency` |
 | `workers-1` | ExUnit `--max-cases 1`, Playwright `--workers 1`; separates when the test passes there and fails normally | `concurrency` |
 | `tz` | `TZ=Pacific/Kiritimati` and `TZ=Etc/GMT+12` | `time` |
 | `clock` | libfaketime at 23:59:58 on a year end and a month end, and just before a DST change | `time` |
 | `seed` | `probe.seeds` seeds from `probe.seed`: ExUnit `--seed`, else `run_seed` (`{seed}`) | `random` |
 | `hermetic` | The hermetic probe's sandbox: `bwrap --unshare-net`, read-only disk | `external` |
+| `memory-cap` | Profile `{memory: flake.memory_cap}` (default `1G`): `MemoryMax` with swap off | `memory-pressure` |
+| `gpu-busy` | Profile `{gpu: busy}`: `flake.gpu_stress` (else `stress-ng --gpu 1`) beside the run. A run whose GPU the load sampler did not see busy (`flake.gpu_busy_min`) is discarded | `gpu-contention` |
 
 **Minimised where cheap.** Order: the files before the target are bisected to
 the one it depends on, and the repro runs just that pair; the files that one
@@ -251,12 +253,48 @@ stops before a run that would pass `--budget` (default `flake.budget`, 900 s)
 and lists what it did not try.
 
 ```yaml
-flake: { reps: 3, budget: 900, copies: 4, cpu_quota: 25, wrappers: {}, verify_max: 60, quarantine_max: 5, hook_budget_s: 60 }   # the defaults
+flake: { reps: 3, budget: 900, copies: 4, cpu_quota: 25, wrappers: {}, verify_max: 60, quarantine_max: 5, hook_budget_s: 60,
+         memory_cap: 1G, gpu_stress: null, gpu_busy_min: 50, sweep_stop: 0.2 }   # the defaults
 ```
 
 **Cannot see.** A flake rarer than about one in `reps` runs under every
 condition; a runtime libfaketime does not reach (the zone always works); and a
 failure that needs two conditions at once.
+
+## `probe hardware`: the level at which each test starts to fail
+
+`bbyu probe hardware [--suite S] [--profiles a,b,c] [--reps N] [--json]` runs
+the whole suite on full hardware, then under each profile from most hardware
+to least, `--reps` times each (default 2). Profiles default to all of them:
+the built-in `half`, `quarter`, `2c` and `1c`, and the project's own
+(docs/FLAKINESS.md 14.3). A profile this machine cannot apply in full is
+skipped, with what is missing.
+
+Per test that failed anywhere: the fail rate at each level with its 95%
+Wilson interval, whether it rises as hardware falls, the weakest level it
+passed every time walking down from full hardware, and its class: the
+resource of the first profile it failed under (`async-wait` for CPU,
+`memory-pressure`, `gpu-contention`). A test that fails on full hardware is
+not about hardware and is not classed.
+
+With `ci_profile` set, a failure at a level with at least the CI profile's
+hardware is a `flaky` finding with the profile as its repro (`bbyu flake
+repro` reruns the suite under it). A failure only below it is `provoked`:
+headroom, information only. Once more than `flake.sweep_stop` (20%) of the
+suite fails at a level, the sweep stops descending there and says so.
+
+The suite's **headroom** (the weakest level it stayed green at) is stored
+with each sweep, and `bbyu flakes` prints how it moved since the last one.
+The sweep does not start above `ab.max_load` or while another bbyu process
+runs the suite. `bbyu run --profile P` and `bbyu ab --profile P` run on one
+profile; `bbyu doctor` lists each control and profile.
+
+```yaml
+profiles:
+  2c4g: { cpus: 2, memory: 4G }
+  gpu-busy: { gpu: busy }
+ci_profile: 2c4g
+```
 
 ### Flake verify: proof that a fix worked
 

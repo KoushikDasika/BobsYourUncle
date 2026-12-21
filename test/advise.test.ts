@@ -14,7 +14,7 @@ import { buildLedger, type LedgerTest } from '../src/engine/ledger.js'
 import { IDIOMS } from '../src/rules/idioms.js'
 import { Store } from '../src/store/db.js'
 import { findingId } from '../src/core/findings.js'
-import { saveProbe } from '../src/probes/common.js'
+import { saveProbe, upsertMeasured } from '../src/probes/common.js'
 import type { TestStatus } from '../src/core/model.js'
 
 const PILOT = path.join(import.meta.dirname, 'fixtures/pilot')
@@ -315,6 +315,15 @@ describe('bbyu advise: flake groups', () => {
     return root
   }
 
+  it('offers the hardware sweep for a classed flake group that goes with host load', async () => {
+    const root = flakyStore()
+    const store = new Store(root)
+    upsertMeasured(store, 'unit', [{ rule: 'load-sensitive', subject: 'test/a_test.exs › q', file: 'test/a_test.exs', value: 0.9, message: 'CPU-load sensitive', fix: 'Confirm first' }])
+    store.close()
+    const cluster = (await advised(root))[0]!.items[0]!
+    expect(cluster.evidence).toMatch(/^3 tests failing in the same runs \(class async-wait\).*; bbyu probe hardware --suite unit runs the suite on less hardware/)
+  })
+
   it('gives one item per flake group, ranked with the rest by seconds lost, with its class, repro and verify commands', async () => {
     const root = flakyStore()
     const [r] = await advised(root)
@@ -331,6 +340,8 @@ describe('bbyu advise: flake groups', () => {
     expect(cluster!.instruction).toMatch(/^Wait for the event itself\. Read the class .* does not count\.$/)
     expect(single).toMatchObject({ command: `bbyu flake verify ${idOf('s')}`, repro: 'bbyu flake hunt --suite unit --tests test/a_test.exs' })
     expect(single!.evidence).toMatch(/^test\/a_test\.exs › s \(no class named yet\), 10\.0 s lost/)
+    // A flake no hunt classed may be about hardware: the sweep is offered. A classed one is not sent there.
+    expect(single!.evidence).toMatch(/; bbyu probe hardware --suite unit runs the suite on less hardware to find the resource it needs$/)
     const text = (await bbyu(root, 'advise')).stdout
     expect(text).toContain(`   repro: bbyu flake repro ${idOf('p')}\n   verify: bbyu flake verify ${idOf('p')}\n   axes: F\n`)
     noSaving(text)

@@ -935,6 +935,8 @@ every `fix` sentence draw from this table (`src/rules/idioms.ts`).
 | Undo a global change | Mox in private mode; `on_exit` restoring env | Restore in `after_test()` | A fixture (`test.extend`) that sets up and tears down |
 | Avoid an OS process | Mox behind a behaviour for the command | `mock()` the class that shells out | `webServer` in the config starts the app once |
 | Say why a layer is costly | Integration tests under their own tag and directory | Scene tests under `tests/integration` | A `// Browser: <reason>` line near the top of the spec |
+| Survive a busy GPU | Assert on the state a process reports (`assert_receive`) | Count ticks with `simulate_frames` and assert on state, not frames, pixels or wall time | Step with `page.clock`; assert on state with `expect.poll` |
+| Stay inside a memory cap | `start_supervised!`, so ExUnit stops what the test started; small data | `auto_free()` on everything the case creates; small data | `await context.close()`, a fresh context per test; small data |
 
 ## 14. Triage and feedback
 

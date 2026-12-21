@@ -1,0 +1,17 @@
+#!/bin/sh
+# Stands in for systemd-run in bbyu's tests: limits nothing; each -p property
+# becomes the variable the toy runner reads, then the command runs.
+[ "$1" = --user ] || { echo "systemd-run stand-in: expected --user" >&2; exit 64; }
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --) shift; break ;;
+    -p)
+      case "$2" in
+        CPUQuota=*) q=${2#CPUQuota=}; TOY_QUOTA=${q%\%}; export TOY_QUOTA ;;
+        MemoryMax=*) TOY_MEM=${2#MemoryMax=}; export TOY_MEM ;;
+      esac
+      shift 2 ;;
+    *) shift ;;
+  esac
+done
+exec "$@"

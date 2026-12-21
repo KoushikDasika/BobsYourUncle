@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stands in for stress-ng in bbyu's tests: loads nothing. It records that it
+# ran, with its arguments, then waits to be stopped.
+echo "stress-ng stand-in $*" >> "${TOY_STRESS_LOG:-stress.log}"
+exec sleep 30

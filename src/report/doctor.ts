@@ -2,7 +2,8 @@ import { existsSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { ConfigError, loadConfig, type LoadedConfig } from '../core/config.js'
 import { SCHEMA_VERSION, Store } from '../store/db.js'
-import { conditionsFor, PERTURBATIONS } from '../probes/perturb.js'
+import { conditionsFor, PERTURBATIONS, whichOnPath } from '../probes/perturb.js'
+import { allProfiles, applyProfile, controls, describeProfile, hostMachine } from '../runners/profile.js'
 import { capabilities } from '../runners/sampler.js'
 
 export interface Check {
@@ -20,6 +21,15 @@ export function nodeVersionOk(version = process.versions.node): boolean {
 function loadChecks(loaded: LoadedConfig | null): Check[] {
   const sampling = loaded ? loaded.config.load.sample_ms : 1000
   return capabilities().map((c) => ({ name: `  load ${c.metric}`, ok: true, detail: !sampling ? 'off (load.sample_ms is 0)' : c.ok ? `sampled (${c.why})` : `not measured: ${c.why}` }))
+}
+
+/** Hardware controls, and what each profile applies here (docs/FLAKINESS.md 14.3); a control that is missing never fails doctor. */
+function profileChecks(loaded: LoadedConfig | null, which?: (tool: string) => string | null): Check[] {
+  if (!loaded) return []
+  const m = hostMachine(which ?? ((t) => whichOnPath(t)))
+  const out: Check[] = controls(loaded.config, m).map((c) => ({ name: `  control ${c.name}`, ok: true, detail: c.available ? `available (${c.detail})` : `not available: ${c.detail}` }))
+  for (const [name, spec] of Object.entries(allProfiles(loaded.config))) out.push({ name: `  profile ${name}`, ok: true, detail: describeProfile(applyProfile(name, spec, loaded.config, m)).replace(/^profile \S+: /, '') })
+  return out
 }
 
 export function doctor(root: string, which?: (tool: string) => string | null): Check[] {
@@ -47,6 +57,7 @@ export function doctor(root: string, which?: (tool: string) => string | null): C
   }
 
   checks.push(...loadChecks(loaded))
+  checks.push(...profileChecks(loaded, which))
 
   for (const [name, s] of Object.entries(loaded?.config.suites ?? {})) {
     const dir = path.resolve(root, s.cwd)

@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto'
 import type { Store } from '../store/db.js'
 import { label, recordMeasured, type MeasuredFinding } from '../probes/common.js'
 import type { LoadConfig } from '../core/config.js'
+import { dominates, type Rank } from '../runners/profile.js'
 import { analyzeLoad, associationText, LOAD_METRICS, type LoadReport, type LoadSubject } from './loadstats.js'
 
 /**
@@ -92,6 +93,41 @@ export interface FlakeReport {
   groups: FlakeGroup[]
   /** Load against flakes, when asked for (FlakeOptions.load). */
   load?: LoadReport
+  /** The weakest hardware the suite stayed green on, from the last two `bbyu probe hardware` sweeps; absent before any sweep. */
+  headroom?: Headroom
+}
+
+export interface HeadroomPoint {
+  level: string | null
+  rank: Rank | null
+  at: number
+}
+
+export interface Headroom extends HeadroomPoint {
+  previous: HeadroomPoint | null
+  /** How it moved since the sweep before, for a person; null for the first sweep. */
+  change: string | null
+}
+
+/** Headroom from the last two sweeps of a suite. */
+export function headroom(store: Store, suite: string): Headroom | null {
+  const rows = store.db.prepare("SELECT at, record FROM probes WHERE kind='hardware' AND suite=? ORDER BY id DESC LIMIT 2").all(suite) as { at: number; record: string }[]
+  const [now, before] = rows.map((r) => ({ ...(JSON.parse(r.record) as { headroom: { level: string | null; rank: Rank | null } }).headroom, at: Number(r.at) }))
+  if (!now) return null
+  return { ...now, previous: before ?? null, change: before ? headroomChange(now, before) : null }
+}
+
+/**
+ * How the headroom moved since the sweep before. It SHRANK when the suite now
+ * needs more hardware to stay green: the early warning. Profiles that trade
+ * one resource for another move it sideways.
+ */
+export function headroomChange(now: { level: string | null; rank: Rank | null }, before: HeadroomPoint): string {
+  const when = new Date(before.at).toISOString().slice(0, 10)
+  if (now.level === before.level) return `unchanged since ${when}`
+  const shrank = !now.rank || (before.rank && dominates(now.rank, before.rank))
+  const grew = !before.rank || (now.rank && dominates(before.rank, now.rank))
+  return `${shrank ? 'SHRANK' : grew ? 'grew' : 'moved'} from ${before.level ?? 'none'} (${when})`
 }
 
 interface RunRec {
@@ -335,6 +371,7 @@ export function analyzeFlakes(store: Store, suite: string, opts: FlakeOptions): 
   const load = withLoad(store, suite, all, groups, runList, opts.load)
 
   const repeatRuns = runList.filter((r) => r.tree !== null && perGroup.get(groupOf(r))! > 1).length
+  const room = headroom(store, suite)
   return {
     suite,
     runs: runList.length,
@@ -348,8 +385,13 @@ export function analyzeFlakes(store: Store, suite: string, opts: FlakeOptions): 
     floor: detectionFloor(repeatRuns),
     flaky: all.map((f) => f.test),
     groups,
-    ...(load ? { load } : {}),
+    ...present({ load, headroom: room }),
   }
+}
+
+/** The fields that have a value: optional parts of a report stay absent rather than null. */
+function present<T extends Record<string, unknown>>(o: T): Partial<{ [K in keyof T]: NonNullable<T[K]> }> {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null)) as Partial<{ [K in keyof T]: NonNullable<T[K]> }>
 }
 
 /** The load statistics, when asked for; each test's associations join its conditions. */
@@ -430,8 +472,11 @@ export function flakeSummary(r: FlakeReport): string {
   return `flakes: ${r.flaky.length} flaky test${r.flaky.length === 1 ? '' : 's'} in ${r.flakyRuns} of ${r.runs} runs (${pct(r.flakyRunRate)}), ${r.secondsLost.toFixed(1)} s lost; bbyu flakes for the record`
 }
 
+const headroomLine = (h: Headroom) => `  hardware headroom: ${h.level ?? 'none (red on full hardware)'}${h.change ? `, ${h.change}` : ''} (bbyu probe hardware)`
+
 export function formatFlakes(r: FlakeReport): string {
   const L = [`${r.suite}: ${floorLine(r)}`]
+  if (r.headroom) L.push(headroomLine(r.headroom))
   if (!r.flaky.length) {
     L.push('  no test both passed and failed on the same tree in these runs')
     return L.join('\n') + '\n'
@@ -461,6 +506,9 @@ export interface Hunted {
   fix: string | null
   tally: { k: number; n: number } | null
   condition: { label: string } | null
+  /** `sweep`: from `bbyu probe hardware`, with the finding's message. */
+  source?: 'sweep'
+  message?: string
 }
 
 function latestHunts(store: Store, suite: string, verified: Map<string, number>): Map<string, Hunted> {
@@ -482,6 +530,14 @@ export function causeClasses(store: Store, suite: string): [string, number][] {
 /** The latest classed hunt result per test, leaving out tests verified fixed since. */
 export function openHunts(store: Store, suite: string): Map<string, Hunted> {
   return latestHunts(store, suite, verifiedAt(store, suite))
+}
+
+/** A sweep's failures at or above ci_profile: measured on CI-like hardware, so they stay open at medium without a flip in history. */
+function sweepFindings(hunts: Map<string, Hunted>, flaky: Set<string>): MeasuredFinding[] {
+  return [...hunts.values()]
+    .filter((h) => !flaky.has(h.test) && h.source === 'sweep')
+    .sort((a, b) => (a.test < b.test ? -1 : 1))
+    .map((h) => ({ rule: 'flaky', subject: h.test, file: h.file, value: Math.round((h.rate ?? 0) * 1000) / 1000, severity: 'medium' as const, message: h.message ?? `${h.class}: bbyu flake repro ${h.finding}`, fix: h.fix ?? '' }))
 }
 
 /** Store the record as measured findings: `flaky` per test, `flaky-cluster` per cluster. A hunt's class and repro stay on the finding. */
@@ -506,7 +562,7 @@ export function recordFlakes(store: Store, r: FlakeReport): number {
     }),
     // A failure a hunt provoked has no flip in history; it stays open, one severity lower, until a hunt says otherwise.
     ...[...hunts.values()]
-      .filter((h) => !flaky.has(h.test) && h.provoked)
+      .filter((h) => !flaky.has(h.test) && h.provoked && h.source !== 'sweep')
       .sort((a, b) => (a.test < b.test ? -1 : 1))
       .map((h) => ({
         rule: 'flaky',
@@ -517,6 +573,7 @@ export function recordFlakes(store: Store, r: FlakeReport): number {
         message: `${h.class} (provoked: seen only under a perturbation, never as a flip in history): fails ${h.tally?.k ?? 0}/${h.tally?.n ?? 0} under ${h.condition?.label ?? '?'}; bbyu flake repro ${h.finding}`,
         fix: h.fix ?? fix,
       })),
+    ...sweepFindings(hunts, flaky),
     ...r.groups
       .filter((g) => g.kind === 'cluster')
       .map((g) => ({

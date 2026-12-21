@@ -478,6 +478,70 @@ hardware and watching it fail is the proof.
 - Software rendering is a profile option, off unless asked for: some projects
   forbid it in their gates.
 
+**As built (byu-2ef.32).**
+
+- *Profiles* (`src/runners/profile.ts`). Built in: `half` (0.5 of the
+  cores), `quarter`, `2c`, `1c`; a project adds its own under `profiles:`
+  and may redefine one. Fields: `cpus`, `cpu_quota` (percent of one core, as
+  systemd reads it), `cpu_stress`, `memory`, `io`, `gpu` (`busy` or
+  `software`), `env`, `wrap` and `timeout_factor`. `cpu_stress` is a field
+  so that the hunt's `stress` perturbation is a profile like the others.
+  Cores are pinned with `taskset -c 0-<n-1>`. A quota, a memory cap (with
+  `MemorySwapMax=0`) and an IO limit go into one `systemd-run --user --scope`
+  around it. The IO limit is on the disk holding the suite's directory: a
+  partition resolves to its disk. `cgroup.controllers` of
+  `user@<uid>.service` says which controllers can be used. Each part the
+  machine cannot apply is listed with its reason (tool missing, controller
+  not delegated) and skipped. `bbyu run` applies the rest. `bbyu ab` and the
+  sweep refuse such a profile, since a verdict naming hardware it did not run
+  on would be false.
+- *Timeout.* The default factor is one over the CPU share of the parts
+  applied: the smaller of cores over the machine's cores and the quota over
+  the machine's cores. On 20 cores, `1c` is ×20.
+- *Stressors* (`cpu_stress`, `gpu: busy`) run beside the suite in a process
+  group of their own, stopped when the run ends, so the sampler counts their
+  load as foreign. That is what lets a busy-GPU run be confirmed. The run's
+  foreign GPU utilisation must average at least `flake.gpu_busy_min` (50%).
+  A run below it, or one with the sampler off or no `nvidia-smi`, is stored
+  with status `error`, no results, and `condition not reached`. It is never
+  a pass. The GPU stressor is `flake.gpu_stress`, else `stress-ng --gpu 1`.
+- *Hunt.* `one-core`, `cpu-quota` and `stress` run on the profiles
+  `{cpus: 1}`, `{cpu_quota: flake.cpu_quota}` and `{cpu_stress: true}`, with
+  the same labels as before. `flake.wrappers` still replaces any of them.
+  New: `memory-cap` (`{memory: flake.memory_cap}`, default `1G`), class
+  `memory-pressure`, and `gpu-busy` (`{gpu: busy}`), class `gpu-contention`.
+  A hunt run whose GPU was not busy loses the perturbation, with the reason;
+  the hunt goes on. `gpu-busy` is not one of the perturbations that run on a
+  busy host: a loaded CPU would confound a GPU result.
+- *Sweep* (`src/probes/sweep.ts`). Levels go full hardware first, then
+  profiles by `[CPU share, memory, GPU]` from most to least. Each runs the
+  whole suite `--reps` times as probe runs. A test that fails on full
+  hardware is not about hardware: shown, never classed, never counted below.
+  Profiles trade resources (a busy GPU keeps every core), so "below" means
+  less of every resource. When more than `flake.sweep_stop` of the suite
+  fails at a level, the levels below it on every resource are not tried, and
+  that level's tests are shown, not classed. Levels on another resource
+  still run. The class is the resource of the first profile a test failed
+  under: `async-wait` for CPU and IO, `memory-pressure`, `gpu-contention`.
+- *CI.* At or above `ci_profile` means that level has at least the CI
+  profile's hardware on every resource. Such a failure is a `flaky` finding,
+  severity medium, kept as a hunt-shaped result so that `bbyu flake repro`
+  reruns the whole suite under the profile. `bbyu flakes` keeps it open
+  without a flip in history. A failure only below CI is `provoked`, shown in
+  the sweep and in headroom, never a finding. There is no `info` severity.
+  Without `ci_profile`, every failure is provoked.
+- *Headroom* is the weakest level that stayed green with every level above
+  it on every resource green too. It is stored with each sweep (probe kind
+  `hardware`). `bbyu flakes` prints it and how it moved: SHRANK (the suite
+  now needs more hardware), grew, moved (to a level on another resource) or
+  unchanged.
+- *Refusals.* A sweep does not start above `ab.max_load`, or while another
+  bbyu process holds the suite. It holds the suite until it ends.
+- *Tests.* `BBYU_CGROUP_CONTROLLERS` stands in for the controllers file.
+  bbyu's own tests use stand-ins for `taskset`, `systemd-run` and `stress-ng`
+  (`test/fixtures/profile/bin`) that limit nothing and tell the toy runner
+  what they would have done.
+
 ### 14.4 Limits
 
 - A GPU cannot be made smaller without root. Contention from a stressor is the

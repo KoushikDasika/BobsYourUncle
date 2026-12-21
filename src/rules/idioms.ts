@@ -38,6 +38,8 @@ export type Need =
   | 'teardown'
   | 'quarantine'
   | 'retries'
+  | 'ticks'
+  | 'memory'
 
 const HEX = 'https://hexdocs.pm'
 const GD = 'https://godot-gdunit-labs.github.io/gdUnit4/latest'
@@ -133,6 +135,16 @@ export const IDIOMS: Record<Need, Record<Lang, Idiom>> = {
     elixir: { construct: 'ExUnit.Case', form: 'A plain `ExUnit.Case` for pure logic, with no endpoint, Repo or app boot', docs: `${HEX}/ex_unit/ExUnit.Case.html` },
     gdscript: { construct: '--headless', form: 'Run suites that need no display under `--headless`, with no Xvfb', docs: 'https://docs.godotengine.org/en/stable/tutorials/editor/command_line_tutorial.html' },
     javascript: { construct: 'browser.newContext()', form: 'One browser per worker and a fresh `browser.newContext()` per test; `webServer` starts the app once', docs: `${PW}/browser-contexts` },
+  },
+  ticks: {
+    elixir: { construct: 'assert_receive', form: 'Assert on the state the process reports (`assert_receive`), not on elapsed time', docs: `${HEX}/ex_unit/ExUnit.Assertions.html#assert_receive/3` },
+    gdscript: { construct: 'simulate_frames', form: 'Advance a counted number of ticks with `simulate_frames`, then assert on the game state, not on frames drawn, pixels or wall time', docs: `${GD}/advanced_testing/sceneRunner/` },
+    javascript: { construct: 'page.clock', form: 'Step the game with `page.clock` and assert on the state it exposes (`expect.poll`), not on pixels or frame timing', docs: `${PW}/clock` },
+  },
+  memory: {
+    elixir: { construct: 'start_supervised!', form: 'Start processes with `start_supervised!` so ExUnit stops them after the test; keep the data small', docs: `${HEX}/ex_unit/ExUnit.Callbacks.html#start_supervised!/2` },
+    gdscript: { construct: 'auto_free()', form: 'Wrap every object the case creates in `auto_free()`; keep the data small', docs: `${GD}/testing/test-case/` },
+    javascript: { construct: 'context.close()', form: 'Close what the test opens (`await context.close()`), a fresh `browser.newContext()` per test, and keep the data small', docs: `${PW}/browser-contexts` },
   },
   approx: {
     elixir: { construct: 'assert_in_delta', form: '`assert_in_delta actual, expected, delta`', docs: `${HEX}/ex_unit/ExUnit.Assertions.html#assert_in_delta/4` },

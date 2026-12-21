@@ -12,6 +12,8 @@ export interface AbArgs {
   flakeReps: number | undefined
   seed: number | undefined
   timeoutSeconds: number | undefined
+  /** A hardware profile both arms run under. */
+  profile: string | undefined
   speedOnly: boolean
   allowCodeDiff: boolean
   keepWorktrees: boolean
@@ -42,6 +44,7 @@ export function parseAbArgs(args: Args): AbArgs {
     flakeReps,
     seed,
     timeoutSeconds: timeout === undefined ? undefined : Number(timeout),
+    profile: args.opt('--profile'),
     speedOnly: args.flag('--speed-only'),
     allowCodeDiff: args.flag('--allow-code-diff'),
     keepWorktrees: args.flag('--keep'),

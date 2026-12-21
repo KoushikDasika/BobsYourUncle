@@ -8,6 +8,7 @@ import { formatPollution, probePollution } from '../probes/pollution.js'
 import { formatHunt, formatRepro, huntFlakes, reproFlake } from '../probes/flake.js'
 import { formatNominate, nominateFlake } from '../probes/nominate.js'
 import { formatVerify, verifyFlake } from '../probes/verify.js'
+import { formatSweep, sweepHardware } from '../probes/sweep.js'
 import { Store } from '../store/db.js'
 import { UsageError, type Args } from './args.js'
 
@@ -23,7 +24,12 @@ const PROBES: Record<(typeof PROBE_KINDS)[number], Probe> = {
   memo: (root, store, config, suite) => probeMemo(root, store, config, suite).then(both(formatMemo)),
 }
 
-export const PROBE_USAGE = `  probe hermetic|order|pollution|display|memo [--suite S] [--seeds K] [--alone] [--json]
+export const PROBE_USAGE = `  probe hardware [--suite S] [--profiles a,b,c] [--reps N] [--json]
+                             run the whole suite under each hardware profile, most hardware first
+                             (N runs each, default 2); per test the fail rate per profile, and the
+                             weakest profile it survived. A failure at or above ci_profile is a
+                             flaky finding; below it, headroom. Stops descending past flake.sweep_stop
+  probe hermetic|order|pollution|display|memo [--suite S] [--seeds K] [--alone] [--json]
                              runtime probes: no network or disk (bwrap), shuffled order with
                              victim and polluter, state left behind, which suites pass headless,
                              results cases recompute (probe.memo). Findings are measured (docs/PROBES.md).
@@ -40,19 +46,46 @@ function probeFlags(kind: string, seeds: string | undefined, alone: boolean): nu
   return k
 }
 
+/** `probe hardware`: the sweep (docs/FLAKINESS.md 14.3). */
+async function hardwareCommand(o: { only: string | undefined; profiles: string | undefined; reps: string | undefined; json: boolean }, root: string, io: { out: (s: string) => void }): Promise<number> {
+  const { only, profiles, json } = o
+  const reps = o.reps === undefined ? 2 : Number(o.reps)
+  if (!Number.isInteger(reps) || reps < 1) throw new UsageError('--reps expects a whole number of at least 1')
+  const { config } = loadConfig(root)
+  const suite = pickSuite(config, only)
+  const store = new Store(root)
+  try {
+    const r = await sweepHardware(root, store, config, suite, { reps, ...(profiles ? { profiles: profiles.split(',').map((p) => p.trim()).filter(Boolean) } : {}) })
+    io.out(json ? JSON.stringify(r, null, 2) + '\n' : formatSweep(r))
+    return 0
+  } finally {
+    store.close()
+  }
+}
+
+/** The suite named, or the only one there is. */
+function pickSuite(config: BbyuConfig, only: string | undefined): string {
+  const names = Object.keys(config.suites)
+  const suite = only ?? (names.length === 1 ? names[0] : undefined)
+  if (!suite) throw new UsageError(`probe needs --suite (have: ${names.join(', ') || 'none'})`)
+  if (!config.suites[suite]) throw new UsageError(`no suite ${suite} in config`)
+  return suite
+}
+
 export async function probeCommand({ args, root, io }: { args: Args; root: string; io: { out: (s: string) => void } }): Promise<number> {
   const only = args.opt('--suite')
   const seeds = args.opt('--seeds')
   const json = args.flag('--json')
   const alone = args.flag('--alone')
+  const profiles = args.opt('--profiles')
+  const reps = args.opt('--reps')
   const [kind, ...extra] = args.positionals()
-  if (!kind || !(PROBE_KINDS as readonly string[]).includes(kind) || extra.length) throw new UsageError(`probe takes one of: ${PROBE_KINDS.join(', ')}`)
+  if (kind === 'hardware' && !extra.length && seeds === undefined && !alone) return hardwareCommand({ only, profiles, reps, json }, root, io)
+  if (profiles !== undefined || reps !== undefined) throw new UsageError('--profiles and --reps go with probe hardware')
+  if (!kind || !(PROBE_KINDS as readonly string[]).includes(kind) || extra.length) throw new UsageError(`probe takes one of: hardware, ${PROBE_KINDS.join(', ')}`)
   const k = probeFlags(kind, seeds, alone)
   const { config } = loadConfig(root)
-  const names = Object.keys(config.suites)
-  const suite = only ?? (names.length === 1 ? names[0] : undefined)
-  if (!suite) throw new UsageError(`probe needs --suite (have: ${names.join(', ') || 'none'})`)
-  if (!config.suites[suite]) throw new UsageError(`no suite ${suite} in config`)
+  const suite = pickSuite(config, only)
   const store = new Store(root)
   try {
     const r = await PROBES[kind as (typeof PROBE_KINDS)[number]](root, store, config, suite, k, alone)

@@ -65,6 +65,8 @@ export interface RunInfo {
   purpose?: RunPurpose
   /** Git tree of the code under test, with a hash of the working diff when dirty (docs/FLAKINESS.md 3). */
   treeHash?: string | null
+  /** The reduced-hardware profile the run used, if any (docs/FLAKINESS.md 14.3). */
+  profile?: string | null
 }
 
 export type Severity = 'high' | 'medium' | 'low'

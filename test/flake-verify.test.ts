@@ -16,7 +16,7 @@ function toy(files: Record<string, string>, extra = ''): string {
   const dir = path.join(root, 'tests')
   for (const f of readdirSync(dir)) rmSync(path.join(dir, f))
   for (const [f, body] of Object.entries(files)) writeFileSync(path.join(dir, f), body)
-  const wrappers = ['one-core', 'cpu-quota', 'stress', 'clock', 'hermetic'].map((p) => `    ${p}: "{cmd}"\n`).join('')
+  const wrappers = ['one-core', 'cpu-quota', 'stress', 'clock', 'hermetic', 'memory-cap', 'gpu-busy'].map((p) => `    ${p}: "{cmd}"\n`).join('')
   appendFileSync(path.join(root, 'bbyu.config.yaml'), `flake:\n  reps: 3\n${extra}  wrappers:\n${wrappers}probe: { seeds: 3 }\n`)
   return root
 }

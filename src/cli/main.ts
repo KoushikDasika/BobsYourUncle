@@ -13,6 +13,8 @@ import { REPORT_FORMATS, type ReportFormat } from '../core/model.js'
 import { parseReports, ParseError } from '../ingest/index.js'
 import { runSuite, RunError } from '../runners/run.js'
 import { checkStarts, loadLine } from '../runners/sampler.js'
+import { describeProfile, hostMachine, ProfileError, resolveProfile } from '../runners/profile.js'
+import { whichOnPath } from '../probes/perturb.js'
 import { readSamples, sampleCli, SAMPLE_USAGE, SamplesError } from './sample.js'
 import { AbError, defaultBaseRef, formatExperiment, lastExperiment, runExperiment } from '../engine/ab.js'
 import { parseAbArgs } from './abargs.js'
@@ -57,10 +59,11 @@ Usage: bbyu <command> [options]
                              --samples attaches the load \`bbyu sample\` recorded around it
   ingest <report> --suite S --format stryker|muex
                              import a mutation report: mutants, outcomes and killing tests
-  run <suite> [--variant V] [--reps N] [--timeout S]
-                             run a suite, record its conditions and ingest its report
+  run <suite> [--variant V] [--reps N] [--timeout S] [--profile P]
+                             run a suite, record its conditions and ingest its report;
+                             --profile runs it on reduced hardware (bbyu doctor lists them)
   ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--flake-reps N] [--seed N]
-     [--speed-only] [--allow-code-diff] [--keep] [--timeout S] [--json]
+     [--speed-only] [--allow-code-diff] [--keep] [--timeout S] [--profile P] [--json]
                              A/B experiment: speed-up with a 95% CI and the quality axes.
                              A defaults to the merge-base with the default branch, B to the
                              working tree. Exit 0 only for same-quality-faster.
@@ -191,6 +194,7 @@ const COMMANDS: Record<string, Command> = {
 
   async run({ args, root, io }) {
     const variant = args.opt('--variant')
+    const profileName = args.opt('--profile')
     const reps = args.int('--reps', 1, 1)
     const timeout = args.opt('--timeout')
     const [suite, ...extra] = args.positionals()
@@ -198,15 +202,18 @@ const COMMANDS: Record<string, Command> = {
     const timeoutSeconds = timeout === undefined ? undefined : Number(timeout)
     if (timeoutSeconds !== undefined && !(timeoutSeconds > 0)) throw new UsageError('--timeout expects seconds above 0')
     const { config } = loadConfig(root)
+    const profile = profileName === undefined ? undefined : cliProfile(profileName, config, root, suite)
+    if (profile) line(io, describeProfile(profile))
     const store = new Store(root)
     let worst = 0
     try {
       for (let i = 1; i <= reps; i++) {
-        const r = await runSuite(root, config, suite, store, { variant, timeoutSeconds })
+        const r = await runSuite(root, config, suite, store, { variant, timeoutSeconds, ...(profile ? { profile } : {}) })
         const cpu = r.cpuSeconds === null ? '' : `, cpu ${r.cpuSeconds.toFixed(1)} s`
-        line(io, `run #${r.runId} ${suite}${variant ? `@${variant}` : ''} rep ${i}/${reps}: ${r.status}, ${r.results} results, ${r.wallSeconds.toFixed(2)} s wall${cpu}, load ${r.loadBefore.toFixed(2)}`)
+        line(io, `run #${r.runId} ${suite}${variant ? `@${variant}` : ''}${profile ? ` on ${profile.name}` : ''} rep ${i}/${reps}: ${r.status}, ${r.results} results, ${r.wallSeconds.toFixed(2)} s wall${cpu}, load ${r.loadBefore.toFixed(2)}`)
         if (r.load) line(io, `  ${loadLine(r.load)}`)
-        if (r.reportError) line(io, `  report: ${r.reportError} (output in ${path.relative(root, r.reportDir)}/output.log)`)
+        if (r.unreached) line(io, `  discarded: condition not reached: ${r.unreached}`)
+        else if (r.reportError) line(io, `  report: ${r.reportError} (output in ${path.relative(root, r.reportDir)}/output.log)`)
         if (r.status !== 'passed') worst = 1
       }
     } finally {
@@ -236,6 +243,7 @@ const COMMANDS: Record<string, Command> = {
         allowCodeDiff: o.allowCodeDiff,
         keepWorktrees: o.keepWorktrees,
         timeoutSeconds: o.timeoutSeconds,
+        ...(o.profile ? { profile: cliProfile(o.profile, loadConfig(root).config, root, o.suite!) } : {}),
       })
       io.out(o.json ? JSON.stringify(record, null, 2) + '\n' : formatExperiment(record))
       return record.exitCode
@@ -446,7 +454,13 @@ async function readStdin(): Promise<string> {
 }
 
 /** Errors that are the user's to fix: reported in one line with exit 1. */
-const REPORTED = [ParseError, RunError, AbError, WorktreeError, MutateError, LintError, LintSourceError, FindingError, DiffError, ProbeError, ReplayError, ClaimsError, SelftestError, SamplesError]
+/** A profile by name, applied on this host in the suite's directory (its disk is the one an IO limit applies to). */
+function cliProfile(name: string, config: ReturnType<typeof loadConfig>['config'], root: string, suite: string) {
+  const sc = config.suites[suite]
+  return resolveProfile(name, config, hostMachine((t) => whichOnPath(t)), path.resolve(root, sc?.cwd ?? '.'))
+}
+
+const REPORTED = [ParseError, RunError, ProfileError, AbError, WorktreeError, MutateError, LintError, LintSourceError, FindingError, DiffError, ProbeError, ReplayError, ClaimsError, SelftestError, SamplesError]
 
 /** Run the CLI. Returns the exit code; never calls process.exit. */
 export async function main(argv: readonly string[], opts: { cwd?: string; io?: Io; stdin?: () => Promise<string>; streams?: Ctx['streams'] } = {}): Promise<number> {

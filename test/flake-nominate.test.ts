@@ -12,7 +12,7 @@ function toy(inference: 'on' | 'off'): string {
   const dir = path.join(root, 'tests')
   for (const f of readdirSync(dir)) rmSync(path.join(dir, f))
   writeFileSync(path.join(dir, 'due.tests'), 'due 5 tz-west\n')
-  const wrappers = ['one-core', 'cpu-quota', 'stress', 'clock', 'hermetic'].map((p) => `    ${p}: "{cmd}"\n`).join('')
+  const wrappers = ['one-core', 'cpu-quota', 'stress', 'clock', 'hermetic', 'memory-cap', 'gpu-busy'].map((p) => `    ${p}: "{cmd}"\n`).join('')
   appendFileSync(path.join(root, 'bbyu.config.yaml'), `inference: ${inference}\nflake:\n  reps: 2\n  wrappers:\n${wrappers}probe: { seeds: 2 }\n`)
   return root
 }
@@ -59,7 +59,7 @@ describe('bbyu flake nominate', () => {
     writeFileSync(config, readFileSync(config, 'utf8').replace('inference: off', 'inference: on'))
     const bad = await nominate(root, 'float')
     expect(bad.code).toBe(1)
-    expect(bad.stderr).toContain('no class float: nominate one bbyu can reproduce (self-pollution, order, async-wait, concurrency, time, random, external)')
+    expect(bad.stderr).toContain('no class float: nominate one bbyu can reproduce (self-pollution, order, async-wait, concurrency, time, random, external, memory-pressure, gpu-contention)')
     expect((await bbyu(root, 'flake', 'nominate', 'bbyu-00000', '--class', 'time', '--model', 'm')).stderr).toContain('no open flaky finding bbyu-00000')
     expect((await bbyu(root, 'flake', 'nominate', ID, '--class', 'time')).code).toBe(2)
   })

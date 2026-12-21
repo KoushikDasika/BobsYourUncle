@@ -88,7 +88,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'bbyu_flake_nominate',
     description:
-      'For a flaky finding no hunt could class (needs inference: on): name the cause class you read in the failure text and the test (self-pollution, order, async-wait, concurrency, time, random, external). bbyu runs that class\'s perturbations; the class is shown only if they reproduce the failure, else the nomination stays hidden.',
+      'For a flaky finding no hunt could class (needs inference: on): name the cause class you read in the failure text and the test (self-pollution, order, async-wait, concurrency, time, random, external, memory-pressure, gpu-contention). bbyu runs that class\'s perturbations; the class is shown only if they reproduce the failure, else the nomination stays hidden.',
     inputSchema: schema({ id: str('The flaky finding id.'), class: str('The cause class.'), model: str('The model that made the call.'), critique: str('Why: the line in the failure or the test that points to the class.') }, ['id', 'class', 'model']),
     argv: (a) => ['flake', 'nominate', String(a.id ?? ''), '--class', String(a.class ?? ''), '--model', String(a.model ?? ''), ...opt('--critique', a.critique)],
   },

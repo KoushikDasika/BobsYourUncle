@@ -24,7 +24,7 @@ import { detectionFloor, wilson } from '../core/stats.js'
 import { analyzeFlakes } from '../engine/flakes.js'
 import type { Need } from '../rules/idioms.js'
 import { holdSuite } from '../runners/hold.js'
-import { resolveCommand, runSuite, shellQuote } from '../runners/run.js'
+import { profileCommand, resolveCommand, runSuite, shellQuote } from '../runners/run.js'
 import type { Store } from '../store/db.js'
 import { failedStatus, label, probeFix, ProbeError, saveProbe, upsertMeasured, type MeasuredFinding } from './common.js'
 import { readOnlyNote } from './hermetic.js'
@@ -78,6 +78,9 @@ export interface HuntResult {
   floor: number
   /** Why a target that failed under a condition is not classed: it fails in the whole suite whatever the order. */
   note?: string
+  /** `sweep`: classed by `bbyu probe hardware`, not by a hunt; its finding's message goes with it. */
+  source?: 'sweep'
+  message?: string
   evidence: { fail: string | null; pass: string | null }
   /** The test file's content hash when it was hunted: `bbyu diff` counts the hunt only for that version. */
   hash?: string | null
@@ -135,6 +138,8 @@ const CLASS_NEED: Record<Exclude<CauseClass, 'unknown'>, Need> = {
   time: 'time',
   random: 'seed',
   external: 'fake',
+  'memory-pressure': 'memory',
+  'gpu-contention': 'ticks',
 }
 
 const NEUTRAL_FIX: Record<Exclude<CauseClass, 'unknown'>, string> = {
@@ -145,6 +150,8 @@ const NEUTRAL_FIX: Record<Exclude<CauseClass, 'unknown'>, string> = {
   time: 'Inject or control the clock and the zone',
   random: 'Seed the randomness and print the seed on failure',
   external: 'Fake the network or disk at the boundary',
+  'memory-pressure': 'Free what the test allocates and keep its data small',
+  'gpu-contention': 'Assert on state and count game ticks, not frames, pixels or wall time',
 }
 
 /** The fix for a cause class, in the suite's idiom. */
@@ -248,7 +255,7 @@ export function unperturbed(cond: Condition, sc: SuiteConfig): boolean {
   return cond.perturbation === 'shuffle' && sc.runner === 'exunit'
 }
 
-const condKey = (x: Condition) => JSON.stringify([x.perturbation, x.label, x.order ?? null, x.seed ?? null, x.env ?? null, x.wrapper ?? null, x.append ?? null, x.template ?? null, x.sandbox ?? false])
+const condKey = (x: Condition) => JSON.stringify([x.perturbation, x.label, x.order ?? null, x.seed ?? null, x.env ?? null, x.wrapper ?? null, x.append ?? null, x.template ?? null, x.sandbox ?? false, x.profile?.name ?? null, x.profile?.spec ?? null])
 
 /** Run one condition once for a file's targets; throws BudgetSpent when the next run would pass the budget. */
 async function runOnce(c: Ctx, cond: Condition, files: string[]): Promise<RunRec> {
@@ -258,6 +265,8 @@ async function runOnce(c: Ctx, cond: Condition, files: string[]): Promise<RunRec
   c.report.runs.push(r.runId)
   c.report.spent += r.wallSeconds
   c.maxWall = Math.max(c.maxWall, r.wallSeconds)
+  // A run whose condition the sampler did not see (a GPU that was not busy) is discarded: it is not a pass.
+  if (r.unreached) throw new ProbeError(`a hunt run under "${cond.label}" was discarded: condition not reached: ${r.unreached}; see ${path.relative(c.root, r.reportDir)}/beside.log`)
   if (r.status === 'timeout' || r.status === 'error') throw new ProbeError(`a hunt run under "${cond.label}" ${r.status === 'timeout' ? 'timed out' : `produced no report (${r.reportError})`}; see ${path.relative(c.root, r.reportDir)}/output.log${cond.sandbox || cond.perturbation === 'hermetic' ? readOnlyNote(r.reportDir) : ''}`)
   return { runId: r.runId, reportDir: r.reportDir, load: r.loadBefore }
 }
@@ -378,8 +387,8 @@ export function reproCommand(root: string, config: BbyuConfig, suite: string, co
   const o = runOptions(cond, { root, config, files: [file] })
   const cmd = resolveCommand(suite, sc, undefined, reportDir, o.files, o.seed, undefined, o.template)
   const cwd = path.resolve(root, sc.cwd)
-  const command = o.wrap ? o.wrap(cmd.command, { cwd, reportDir }) : cmd.command
-  const env = Object.entries({ ...cmd.env, ...o.env })
+  const command = profileCommand(o.wrap ? o.wrap(cmd.command, { cwd, reportDir }) : cmd.command, o.profile)
+  const env = Object.entries({ ...cmd.env, ...o.profile?.env, ...o.env })
     .map(([k, v]) => `${k}=${shellQuote(v)}`)
     .join(' ')
   return `cd ${shellQuote(sc.cwd)} && ${env ? env + ' ' : ''}${command}`

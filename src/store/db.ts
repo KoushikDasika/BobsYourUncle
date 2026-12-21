@@ -261,6 +261,10 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE runs ADD COLUMN load_summary TEXT;
   ALTER TABLE results ADD COLUMN start_ms INTEGER;
   `,
+  // 9: the reduced-hardware profile a run used (docs/FLAKINESS.md 14.3)
+  `
+  ALTER TABLE runs ADD COLUMN profile TEXT;
+  `,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length
@@ -342,6 +346,7 @@ export interface RunRow {
   tree_hash: string | null
   sample_ms: number | null
   load_summary: string | null
+  profile: string | null
 }
 
 export interface ResultRow {
@@ -430,8 +435,8 @@ export class Store {
   insertRun(r: RunInfo): number {
     const res = this.db
       .prepare(
-        `INSERT INTO runs(suite,variant,started_at,finished_at,wall_s,cpu_s,exit_code,status,load_before,load_after,cores,commit_sha,dirty,source,format,command,cwd,experiment_id,purpose,tree_hash)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO runs(suite,variant,started_at,finished_at,wall_s,cpu_s,exit_code,status,load_before,load_after,cores,commit_sha,dirty,source,format,command,cwd,experiment_id,purpose,tree_hash,profile)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         ...[
@@ -455,6 +460,7 @@ export class Store {
           r.experimentId,
           r.purpose ?? 'suite',
           r.treeHash,
+          r.profile,
         ].map((v) => v ?? null),
       )
     return Number(res.lastInsertRowid)
