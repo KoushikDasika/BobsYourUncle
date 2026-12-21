@@ -2,6 +2,7 @@
   "assignee": "Koushik Dasika",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-21T17:49:18Z",
   "created": "2026-12-21T08:53:03Z",
   "description": "### Why\nHow much can the HoorayHarness Playwright suite be cut at the same quality? docs/PILOT.md section 5 proposes two experiments and neither has run. The contrast family (312 tests, 392 s, 52% of test time) and the layout specs on 5 screens (160 tests, 121 s) are the largest candidates. Until `bbyu ab` measures them, the 3.7 to 1.2–1.5 min estimate is only a ceiling.\n\n### Files\n- docs/PILOT.md (section 5 results), docs/PILOT-EXPERIMENTS.md (new, if the results need more room)\n- Read only, no change: /home/halcyonicstorm/git/hooray-harness. The B arms are written only in a worktree of the pilot clone ~/git/BobsYourUncle-pilot/hooray-harness\n\n### Action items\n1. Count the distinct foreground and background pairs the contrast tests check across all themes, from the spec and the theme files.\n2. B1 (contrast): one test per distinct pair, listed in the spec. It uses the native Playwright construct (a `for` over the pairs with `test()` per pair, PLAN 13.7), and no test imports a bbyu module.\n3. B2 (layout): the same layout titles on the projects that cover the distinct breakpoints (iphone18promax, mbp13, ultrawide34).\n4. Run `bbyu ab --suite e2e --a HEAD --b WORKTREE` for each, with K measured: wall, test time, and whether quality is the same. Check host load first and run one at a time.\n5. Record the measured saving per experiment and combined in PILOT.md section 5. Say \"same quality\" only where bbyu ab measured it.\n\n### Verification\n- `git -C /home/halcyonicstorm/git/hooray-harness status --short`\n- `pnpm test`\n\n### Acceptance\n- [ ] Each experiment has a bbyu ab verdict with wall and test time for A and B.\n- [ ] The saving is reported only as measured. A refused or inconclusive verdict is reported as such.\n- [ ] Neither pilot repo has a changed or new tracked file.",
   "id": "byu-2ef.30",
@@ -14,7 +15,7 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Harness e2e: A/B the contrast and layout reductions",
   "type": "task",
   "updated_at": "2026-12-21T17:49:18Z"
