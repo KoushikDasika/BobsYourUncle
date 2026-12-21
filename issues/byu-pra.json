@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T20:39:36Z",
+  "description": "### Why\nSeen on 2026-12-21: piping into head -1 ends in an unhandled EPIPE with a Node stack trace.\n\n### What\nExit quietly when stdout closes.",
+  "id": "byu-pra",
+  "labels": [],
+  "priority": 3,
+  "status": "open",
+  "title": "bbyu prints a stack trace when its output pipe closes (bbyu suite run x | head -1)",
+  "type": "bug",
+  "updated_at": "2026-12-21T20:39:36Z"
+}
