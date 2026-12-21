@@ -2,13 +2,14 @@
   "assignee": "Koushik Dasika",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-21T21:53:52Z",
   "created": "2026-12-21T21:45:31Z",
   "description": "### Why\nbbyu suite run writes the tests' output to a file only, and bbyu ab prints nothing for up to two hours (asked for on 2026-12-21, for every command).\n\n### What\n- suite run streams the tests' output to stdout as it comes; the log file stays, for later reading.\n- Every other command that runs tests says on stderr which run it is on, how it ended, why it waits (load), and about how long is left; in a terminal it shows the tests' output too.\n- stdout of those commands holds the report alone, and --json stays parseable.\n- --quiet turns the live part off, --verbose shows the output without a terminal.\n- Nothing extra from the MCP server and the hooks.\n\n### Acceptance\nTests for the stream, the lines, --quiet and --json; checked by eye on a real ab.",
   "id": "byu-hxl",
   "labels": [],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Long commands show what they are doing: live test output, a line per run, waits and time left",
   "type": "feature",
-  "updated_at": "2026-12-21T21:45:31Z"
+  "updated_at": "2026-12-21T21:53:52Z"
 }
