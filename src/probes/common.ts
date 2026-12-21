@@ -13,7 +13,7 @@ export class ProbeError extends Error {
   override name = 'ProbeError'
 }
 
-export type ProbeKind = 'hermetic' | 'order' | 'pollution' | 'display' | 'memo'
+export type ProbeKind = 'hermetic' | 'order' | 'pollution' | 'display' | 'memo' | 'flake'
 
 export interface ProbeRule {
   id: string
@@ -92,18 +92,25 @@ export interface MeasuredFinding {
  * only after a probe that measured the whole suite.
  */
 export function recordMeasured(store: Store, suite: string, rules: string[], found: MeasuredFinding[], now = Date.now()): { id: string; finding: MeasuredFinding }[] {
-  const out = found.map((f) => ({ id: findingId(f.rule, `${suite}:${f.subject}`), finding: f }))
+  let out: { id: string; finding: MeasuredFinding }[] = []
   store.tx(() => {
-    const upsert = store.db.prepare(`
-      INSERT INTO findings (id, rule, kind, subject, file, line, value, severity, message, fix, status, confirmed, first_seen, last_seen)
-      VALUES (?, ?, 'measured', ?, ?, 1, ?, ?, ?, ?, 'open', 1, ?, ?)
-      ON CONFLICT (id) DO UPDATE SET value = excluded.value, severity = excluded.severity, message = excluded.message, fix = excluded.fix, status = 'open', last_seen = excluded.last_seen`)
-    for (const { id, finding: f } of out) upsert.run(id, f.rule, `${suite}:${f.subject}`, f.file, f.value ?? 1, f.severity ?? PROBE_META.get(f.rule)?.severity ?? 'medium', f.message, f.fix, now, now)
+    out = upsertMeasured(store, suite, found, now)
     const seen = new Set(out.map((x) => x.id))
     const open = store.db.prepare(`SELECT id FROM findings WHERE kind='measured' AND status='open' AND subject LIKE ? AND rule IN (${rules.map(() => '?').join(',')})`).all(`${suite}:%`, ...rules) as { id: string }[]
     const close = store.db.prepare("UPDATE findings SET status='fixed', last_seen=? WHERE id=?")
     for (const { id } of open) if (!seen.has(id)) close.run(now, id)
   })
+  return out
+}
+
+/** Store measured findings without closing any: for a probe that measured only some tests. */
+export function upsertMeasured(store: Store, suite: string, found: MeasuredFinding[], now = Date.now()): { id: string; finding: MeasuredFinding }[] {
+  const out = found.map((f) => ({ id: findingId(f.rule, `${suite}:${f.subject}`), finding: f }))
+  const upsert = store.db.prepare(`
+    INSERT INTO findings (id, rule, kind, subject, file, line, value, severity, message, fix, status, confirmed, first_seen, last_seen)
+    VALUES (?, ?, 'measured', ?, ?, 1, ?, ?, ?, ?, 'open', 1, ?, ?)
+    ON CONFLICT (id) DO UPDATE SET value = excluded.value, severity = excluded.severity, message = excluded.message, fix = excluded.fix, status = 'open', last_seen = excluded.last_seen`)
+  for (const { id, finding: f } of out) upsert.run(id, f.rule, `${suite}:${f.subject}`, f.file, f.value ?? 1, f.severity ?? PROBE_META.get(f.rule)?.severity ?? 'medium', f.message, f.fix, now, now)
   return out
 }
 

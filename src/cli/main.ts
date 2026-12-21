@@ -24,7 +24,7 @@ import { analyzeFlakes, flakeSummary, formatFlakes, recordFlakes } from '../engi
 import { formatMatrix, formatValue } from '../engine/matrix.js'
 import { latestMatrix, matrixSuite } from '../mutate/matrix.js'
 import { LINT_COMMANDS, LINT_USAGE } from './lint.js'
-import { probeCommand, PROBE_USAGE } from './probe.js'
+import { flakeCommand, FLAKE_USAGE, probeCommand, PROBE_USAGE } from './probe.js'
 import { replayCommand, REPLAY_USAGE } from './replay.js'
 import { claimsCommand, CLAIMS_USAGE } from './claims.js'
 import { selftestCommand, SELFTEST_USAGE } from './selftest.js'
@@ -86,7 +86,7 @@ ${ADVISE_USAGE}  diff [ref] [--json]        verdict on a change against ref (def
   uninstall <harness>        take out what install wrote
   mcp                        MCP server over stdio (bbyu_prime, bbyu_status, bbyu_findings, bbyu_explain,
                              bbyu_ack, bbyu_ledger, bbyu_flakes, bbyu_diff, bbyu_ab_last, bbyu_advise)
-${REPLAY_USAGE}${CLAIMS_USAGE}${PROBE_USAGE}${LINT_USAGE}${SELFTEST_USAGE}  help, --help               this text
+${REPLAY_USAGE}${CLAIMS_USAGE}${PROBE_USAGE}${FLAKE_USAGE}${LINT_USAGE}${SELFTEST_USAGE}  help, --help               this text
   version, --version         print the version
 
 Global options: --root <dir>
@@ -222,6 +222,7 @@ const COMMANDS: Record<string, Command> = {
   advise: (ctx) => adviseCommand(ctx),
 
   probe: (ctx) => probeCommand(ctx),
+  flake: (ctx) => flakeCommand(ctx),
 
   replay: (ctx) => replayCommand(ctx),
   selftest: (ctx) => selftestCommand(ctx),

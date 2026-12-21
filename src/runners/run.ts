@@ -86,23 +86,34 @@ export function canRunFiles(suite: SuiteConfig, variant?: string): boolean {
   return !!(variant && suite.variants[variant]?.run_files) || !!suite.run_files || suite.runner === 'exunit' || suite.runner === 'playwright'
 }
 
+/** The run command for a subset of files, a run without some tests, or a caller's template; `merged.run` otherwise. */
+function runFor(name: string, suite: SuiteConfig, variant: string | undefined, merged: SuiteConfig & VariantConfig, files?: string[], except?: readonly ExceptTest[], template?: string): string | undefined {
+  if (template !== undefined) {
+    // A whole command from the caller (a perturbation's run_repeat, say); `{files}` empty means the whole suite.
+    if (except?.length) throw new RunError(`suite ${name}: a command template cannot also leave tests out`)
+    return substituteFiles(template, files ?? [])
+  }
+  let run = merged.run
+  if (files) {
+    if (!canRunFiles(suite, variant)) throw new RunError(`suite ${name}: needs run_files to run single test files`)
+    run = substituteFiles(merged.run_files ?? `${merged.run ?? (suite.runner === 'exunit' ? 'mix test' : 'npx playwright test')} {files}`, files)
+  }
+  if (except?.length) {
+    if (files) throw new RunError(`suite ${name}: a run without some tests runs the whole suite, not single files`)
+    run = exceptCommand(name, suite, { ...merged, run }, except)
+  }
+  return run
+}
+
 /** Turn a suite (and optional variant) into the command bbyu runs, optionally for some test files only. */
-export function resolveCommand(name: string, suite: SuiteConfig, variant: string | undefined, reportDir: string, files?: string[], seed?: number, except?: readonly ExceptTest[]): ResolvedCommand {
+export function resolveCommand(name: string, suite: SuiteConfig, variant: string | undefined, reportDir: string, files?: string[], seed?: number, except?: readonly ExceptTest[], template?: string): ResolvedCommand {
   let v = {}
   if (variant) {
     if (!suite.variants[variant]) throw new RunError(`suite ${name} has no variant ${variant} (has: ${Object.keys(suite.variants).join(', ') || 'none'})`)
     v = suite.variants[variant]
   }
   const merged = { ...suite, ...v, env: { ...suite.env, ...(v as { env?: Record<string, string> }).env } }
-  if (files) {
-    if (!canRunFiles(suite, variant)) throw new RunError(`suite ${name}: needs run_files to run single test files`)
-    const template = merged.run_files ?? `${merged.run ?? (suite.runner === 'exunit' ? 'mix test' : 'npx playwright test')} {files}`
-    merged.run = substituteFiles(template, files)
-  }
-  if (except?.length) {
-    if (files) throw new RunError(`suite ${name}: a run without some tests runs the whole suite, not single files`)
-    merged.run = exceptCommand(name, suite, merged, except)
-  }
+  merged.run = runFor(name, suite, variant, merged, files, except, template)
   const env: Record<string, string> = {}
   for (const [k, x] of Object.entries(merged.env)) env[k] = sub(x, reportDir)
 
@@ -219,6 +230,8 @@ export interface RunOptions {
   except?: readonly ExceptTest[]
   /** Wrap the resolved shell command, e.g. in a sandbox. */
   wrap?: (command: string, ctx: { cwd: string; reportDir: string }) => string
+  /** Run this command template instead of `run` or `run_files` (`{files}` and `{report_dir}` are filled in). */
+  template?: string
 }
 
 export interface RunOutcome {
@@ -246,7 +259,7 @@ export async function runSuite(root: string, config: BbyuConfig, name: string, s
   const stamp = `${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}-${++seq}`
   const reportDir = path.join(root, '.bbyu', 'reports', name, stamp)
   mkdirSync(reportDir, { recursive: true })
-  const cmd = resolveCommand(name, suite, opts.variant, reportDir, opts.files, opts.seed, opts.except)
+  const cmd = resolveCommand(name, suite, opts.variant, reportDir, opts.files, opts.seed, opts.except, opts.template)
   const command = opts.wrap ? opts.wrap(cmd.command, { cwd, reportDir }) : cmd.command
   const report = path.resolve(cwd, cmd.report)
 

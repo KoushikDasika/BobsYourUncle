@@ -4,6 +4,8 @@ suites:
     run: "node run-tests.mjs --out {report_dir}/junit.xml"
     run_files: "node run-tests.mjs --out {report_dir}/junit.xml --only {files}"
     run_except: "node run-tests.mjs --out {report_dir}/junit.xml --skip {tests:%t}"
+    run_repeat: "node run-tests.mjs --out {report_dir}/junit.xml --repeat {n} --only {files}"
+    run_seed: "node run-tests.mjs --out {report_dir}/junit.xml --seed {seed} --only {files}"
     report: "{report_dir}/junit.xml"
     format: junit
     mutants: mutants.json

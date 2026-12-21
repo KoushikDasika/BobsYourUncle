@@ -360,18 +360,56 @@ export function formatFlakes(r: FlakeReport): string {
   return L.join('\n') + '\n'
 }
 
-/** Store the record as measured findings: `flaky` per test, `flaky-cluster` per cluster. */
+/** What the latest flake hunt found per test (src/probes/flake.ts), read back from its probe record. */
+interface Hunted {
+  test: string
+  file: string
+  finding: string
+  class: string
+  provoked: boolean
+  rate: number | null
+  fix: string | null
+  tally: { k: number; n: number } | null
+  condition: { label: string } | null
+}
+
+function latestHunts(store: Store, suite: string): Map<string, Hunted> {
+  const out = new Map<string, Hunted>()
+  const rows = store.db.prepare("SELECT record FROM probes WHERE kind='flake' AND suite=? ORDER BY id").all(suite) as { record: string }[]
+  for (const row of rows) for (const h of (JSON.parse(row.record) as { results: Hunted[] }).results) if (h.class !== 'unknown') out.set(h.test, h)
+  return out
+}
+
+/** Store the record as measured findings: `flaky` per test, `flaky-cluster` per cluster. A hunt's class and repro stay on the finding. */
 export function recordFlakes(store: Store, r: FlakeReport): number {
   const fix = 'Find the cause before changing the test: bbyu flake hunt reruns it under the conditions that provoke each cause class'
+  const hunts = latestHunts(store, r.suite)
+  const flaky = new Set(r.flaky.map((t) => t.test))
   const found: MeasuredFinding[] = [
-    ...r.flaky.map((t) => ({
-      rule: 'flaky',
-      subject: t.test,
-      file: t.file,
-      value: Math.round(t.rate * 1000) / 1000,
-      message: `flipped in ${t.flips} of ${t.observations} runs on the same code (${pct(t.rate)}, 95% CI ${pct(t.interval.low)}–${pct(t.interval.high)})${t.message ? `: ${t.message}` : ''}`,
-      fix,
-    })),
+    ...r.flaky.map((t) => {
+      const h = hunts.get(t.test)
+      return {
+        rule: 'flaky',
+        subject: t.test,
+        file: t.file,
+        value: Math.round(t.rate * 1000) / 1000,
+        message: `flipped in ${t.flips} of ${t.observations} runs on the same code (${pct(t.rate)}, 95% CI ${pct(t.interval.low)}–${pct(t.interval.high)})${t.message ? `: ${t.message}` : ''}${h ? `; ${h.class}: bbyu flake repro ${h.finding}` : ''}`,
+        fix: h?.fix ?? fix,
+      }
+    }),
+    // A failure a hunt provoked has no flip in history; it stays open, one severity lower, until a hunt says otherwise.
+    ...[...hunts.values()]
+      .filter((h) => !flaky.has(h.test) && h.provoked)
+      .sort((a, b) => (a.test < b.test ? -1 : 1))
+      .map((h) => ({
+        rule: 'flaky',
+        subject: h.test,
+        file: h.file,
+        value: Math.round((h.rate ?? 0) * 1000) / 1000,
+        severity: 'low' as const,
+        message: `${h.class} (provoked: seen only under a perturbation, never as a flip in history): fails ${h.tally?.k ?? 0}/${h.tally?.n ?? 0} under ${h.condition?.label ?? '?'}; bbyu flake repro ${h.finding}`,
+        fix: h.fix ?? fix,
+      })),
     ...r.groups
       .filter((g) => g.kind === 'cluster')
       .map((g) => ({

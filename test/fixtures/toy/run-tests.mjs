@@ -12,12 +12,19 @@
 //   net                opens a TCP socket to this host's own non-loopback address:
 //                      fails where there is no network, sends nothing off the host
 //   display            fails under --headless
+//   self:<key>         fails if <key> is set, then sets it (fails on its second run in one process)
+//   cpus               fails when TOY_CPUS=1 (a stand-in for a wait missed on one core)
+//   quota-at-most:<n>  fails when TOY_QUOTA is set to <n> or less (a CPU quota stand-in)
+//   tz-west            fails when the local zone is twelve hours behind UTC
+//   seed-fails:<n>     fails when run with --seed <n>
 //
 // Options: --out <file>  --extra-ms <n> (per test)  --exit <code>  --hang  --no-report
 //          --burn-ms <n> (spin the CPU first, so CPU time is measurable)
 //          --only <test file>... (run only these files, in the order given)
 //          --skip <file:case>... (leave these cases out, as GdUnit4's -i does)
 //          --headless (no display)
+//          --repeat <n> (run the selected tests n times in this one process)
+//          --seed <n> (the random seed)
 import { readFileSync, readdirSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
@@ -47,13 +54,18 @@ writeFileSync(counterFile, String(runNo))
 
 const dir = path.join(here, 'tests')
 const onlyAt = args.indexOf('--only')
-const only = onlyAt < 0 ? null : args.slice(onlyAt + 1).filter((a, i, all) => !all.slice(0, i + 1).some((x) => x.startsWith('--'))).map((f) => path.basename(f))
+const onlyList = onlyAt < 0 ? [] : args.slice(onlyAt + 1).filter((a, i, all) => !all.slice(0, i + 1).some((x) => x.startsWith('--'))).map((f) => path.basename(f))
+// An empty --only (a template given no files) runs everything, like a runner given no paths.
+const only = onlyList.length ? onlyList : null
+const repeat = Number(opt('--repeat', '1'))
+const seed = opt('--seed', null)
 const skipAt = args.indexOf('--skip')
 const skip = new Set(skipAt < 0 ? [] : args.slice(skipAt + 1).filter((a, i, all) => !all.slice(0, i + 1).some((x) => x.startsWith('--'))))
 const suites = []
 let failed = 0
 const state = new Set()
 const all = readdirSync(dir).filter((x) => x.endsWith('.tests')).sort()
+for (let rep = 0; rep < repeat; rep++)
 for (const f of only ? only.filter((x) => all.includes(x)) : all) {
   const cases = []
   for (const line of readFileSync(path.join(dir, f), 'utf8').split('\n')) {
@@ -74,6 +86,13 @@ for (const f of only ? only.filter((x) => all.includes(x)) : all) {
       else if (flag.startsWith('leaves:')) writeFileSync(path.join(here, flag.slice(7)), 'left behind\n')
       else if (flag === 'net') fail = await connectOwnAddress()
       else if (flag === 'display' && args.includes('--headless')) fail = 'no display'
+      else if (flag.startsWith('self:')) {
+        if (state.has(flag.slice(5))) fail = `${flag.slice(5)} was left set by this test's last run`
+        state.add(flag.slice(5))
+      } else if (flag === 'cpus' && process.env.TOY_CPUS === '1') fail = 'timed out waiting for the worker'
+      else if (flag.startsWith('quota-at-most:') && process.env.TOY_QUOTA && Number(process.env.TOY_QUOTA) <= Number(flag.slice(14))) fail = `timed out at ${process.env.TOY_QUOTA}% CPU`
+      else if (flag === 'tz-west' && new Date(Date.UTC(2026, 0, 1, 6)).getTimezoneOffset() >= 720) fail = 'due date is the day before'
+      else if (flag.startsWith('seed-fails:') && seed === flag.slice(11)) fail = `random pick collided (seed ${seed})`
     }
     if (fail) failed++
     cases.push({ name, seconds: Number(process.hrtime.bigint() - t0) / 1e9, fail })

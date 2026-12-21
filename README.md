@@ -33,6 +33,7 @@ State lives in `.bbyu/` (git-ignored; `bbyu init` adds it to `.git/info/exclude`
 | `bbyu ledger [--suite S] [--top N] [--last N] [--value] [--json]` | Measured cost per suite; `--value` adds what each test is worth from the last kill matrix |
 | `bbyu run <suite> [--variant V] [--reps N] [--timeout S]` | Run a suite, record wall and CPU time, load, cores, commit and code tree, ingest its report |
 | `bbyu flakes [--suite S] [--json]` | The flake record from stored runs: flip rates with 95% intervals, seconds lost, co-failure clusters, conditions, and the detection floor. See [`bbyu flakes`](#bbyu-flakes) |
+| `bbyu flake hunt [--suite S] [--tests <file[:name]>...] [--changed] [--budget S] [--reps N] [--json]` · `flake repro <id>` | Run flaky tests under the conditions that provoke each cause class (twice in one process, order, one core, CPU quota, stress, parallel copies, zone, clock, seed, sandbox), name the class, and keep a command that reproduces the failure. See [docs/PROBES.md](docs/PROBES.md#flake-hunt-name-the-cause-keep-a-repro) |
 | `bbyu mutate [--suite S] [--since ref] [--cap N] [--json]` | Freeze a mutant set for the code tree and run it: killed, timed out, survived, invalid |
 | `bbyu mutate --matrix [--suite S] [--sample N] [--cap N] [--json]` | Kill matrix: every mapped test on each sampled mutant, no early stop; unique kills per second, greedy order, budget curve, dead weight |
 | `bbyu ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--json]` | A/B experiment: speed-up with a 95% interval and the quality axes |

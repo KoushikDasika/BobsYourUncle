@@ -31,6 +31,12 @@ export interface SuiteConfig {
    * shell-quoted. ExUnit, Playwright and GdUnit4 have a default (see docs).
    */
   run_except?: string
+  /** Flake hunt (docs/FLAKINESS.md 4): runs the tests `{n}` times in one process; `{files}` as in run_files. */
+  run_repeat?: string
+  /** Flake hunt: runs `{n}` copies of the tests in parallel; `{files}` as in run_files. */
+  run_copies?: string
+  /** Flake hunt: runs with random seed `{seed}`; `{files}` as in run_files. ExUnit needs none. */
+  run_seed?: string
   report?: string
   format?: ReportFormat
   /** Explicit mutant list (JSON), relative to cwd. */
@@ -67,9 +73,28 @@ export interface BbyuConfig {
   claims: ClaimsConfig
   advise: AdviseConfig
   /** The flake record (docs/FLAKINESS.md 5): co-failure clusters join tests within this Jaccard distance. */
-  flake: { cluster_distance: number }
+  flake: FlakeConfig
   /** Native linters and formatters whose diagnostics bbyu reads (PLAN 6.0). */
   lint_sources: LintSourceConfig[]
+}
+
+export interface FlakeConfig {
+  /** Co-failure clusters join tests within this Jaccard distance. */
+  cluster_distance: number
+  /** Repetitions per condition in a hunt; a condition stops early once it has failed twice. */
+  reps: number
+  /** Seconds a hunt may spend unless --budget says otherwise. */
+  budget: number
+  /** Parallel copies for the parallel-copies perturbation. */
+  copies: number
+  /** CPU quota (percent) the cpu-quota perturbation starts from. */
+  cpu_quota: number
+  /**
+   * Perturbation name to a command template that replaces the built-in one:
+   * `{cmd}` is the run as \`/bin/sh -c '...'\`, `{quota}` the CPU quota and
+   * `{time}` the faked clock. The first word (after VAR=value pairs) is the tool.
+   */
+  wrappers: Record<string, string>
 }
 
 export const LINT_TOOLS = ['credo', 'eslint', 'biome'] as const
@@ -149,7 +174,7 @@ export function defaultConfig(): BbyuConfig {
     probe: { writable: [], seeds: 3, seed: 1, headless_variant: 'headless', shards: {}, memo: [] },
     claims: { threshold: 0.85, token_threshold: 0.5 },
     advise: { matrix_share: 0.1, shard_factor: 1.25 },
-    flake: { cluster_distance: 0.5 },
+    flake: { cluster_distance: 0.5, reps: 3, budget: 900, copies: 4, cpu_quota: 25, wrappers: {} },
     lint_sources: [],
   }
 }
@@ -242,7 +267,7 @@ function strMap(c: Ctx, key: string, v: unknown): Record<string, string> {
 }
 
 const TOP_KEYS = ['suites', 'budgets', 'ab', 'mutate', 'embeddings', 'inference', 'preset', 'rules', 'overrides', 'probe', 'claims', 'advise', 'flake', 'lint_sources'] as const
-const SUITE_KEYS = ['runner', 'cwd', 'run', 'run_files', 'run_except', 'mutants', 'report', 'format', 'tests', 'code', 'layers', 'variants', 'env', 'timeout', 'workers'] as const
+const SUITE_KEYS = ['runner', 'cwd', 'run', 'run_files', 'run_except', 'run_repeat', 'run_copies', 'run_seed', 'mutants', 'report', 'format', 'tests', 'code', 'layers', 'variants', 'env', 'timeout', 'workers'] as const
 const VARIANT_KEYS = ['run', 'run_files', 'run_except', 'report', 'format', 'env'] as const
 const RULE_LEVELS: readonly RuleLevel[] = ['off', 'warn', 'error']
 
@@ -326,6 +351,15 @@ function validate(raw: unknown, c: Ctx): BbyuConfig {
   })
   section(c, 'flake', top.flake, cfg.flake, {
     cluster_distance: (k, v) => num(c, k, v, 0, 1),
+    reps: (k, v) => int(c, k, v, 1),
+    budget: (k, v) => num(c, k, v, 1),
+    copies: (k, v) => int(c, k, v, 2),
+    cpu_quota: (k, v) => num(c, k, v, 1, 100),
+    wrappers: (k, v) => {
+      const o = strMap(c, k, v)
+      for (const [name, t] of Object.entries(o)) if (!t.includes('{cmd}')) c.fail(`${k}.${name}`, 'must contain {cmd}')
+      return o
+    },
   })
   if (top.embeddings !== undefined && top.embeddings !== null) {
     const e = obj(c, 'embeddings', top.embeddings, ['url', 'model'])
@@ -373,7 +407,8 @@ function suite(c: Ctx, key: string, raw: unknown): SuiteConfig {
     workers: s.workers === undefined ? SUITE_DEFAULTS.workers : int(c, `${key}.workers`, s.workers, 1),
   }
   if (path.isAbsolute(out.cwd)) c.fail(`${key}.cwd`, 'must be relative to the project root')
-  for (const k of ['run', 'run_files', 'run_except', 'mutants', 'report'] as const) if (s[k] !== undefined) out[k] = str(c, `${key}.${k}`, s[k])
+  for (const k of ['run', 'run_files', 'run_except', 'run_repeat', 'run_copies', 'run_seed', 'mutants', 'report'] as const) if (s[k] !== undefined) out[k] = str(c, `${key}.${k}`, s[k])
+  for (const [k, want] of [['run_repeat', '{n}'], ['run_copies', '{n}'], ['run_seed', '{seed}']] as const) if (out[k] !== undefined && !out[k]!.includes(want)) c.fail(`${key}.${k}`, `must contain ${want}`)
   if (s.format !== undefined) out.format = oneOf(c, `${key}.format`, s.format, REPORT_FORMATS)
   if (s.variants !== undefined && s.variants !== null) {
     const vs = obj(c, `${key}.variants`, s.variants, null)

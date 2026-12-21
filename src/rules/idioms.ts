@@ -35,6 +35,7 @@ export type Need =
   | 'approx'
   | 'order'
   | 'port'
+  | 'teardown'
 
 const HEX = 'https://hexdocs.pm'
 const GD = 'https://godot-gdunit-labs.github.io/gdUnit4/latest'
@@ -145,6 +146,12 @@ export const IDIOMS: Record<Need, Record<Lang, Idiom>> = {
     elixir: { construct: 'port: 0', form: 'Listen on `port: 0` and read the port the OS chose (`:inet.port/1`, or the server\'s own listener info)', docs: 'https://www.erlang.org/doc/apps/kernel/gen_tcp.html#listen/2' },
     gdscript: { construct: 'get_local_port()', form: 'Listen on port 0 and read the chosen port with `get_local_port()`', docs: 'https://docs.godotengine.org/en/stable/classes/class_tcpserver.html#class-tcpserver-method-get-local-port' },
     javascript: { construct: 'testInfo.parallelIndex', form: 'A port derived from `testInfo.parallelIndex`, or `listen(0)` and the port the server reports; pages reach the app through `baseURL`', docs: `${PW}/api/class-testinfo#test-info-parallel-index` },
+  },
+  // What a test changes, undone when it ends, so a second run or the next test starts clean (docs/FLAKINESS.md 4).
+  teardown: {
+    elixir: { construct: 'on_exit', form: 'Undo what the test changes in an `on_exit` callback, and start processes with `start_supervised!` so they stop with the test', docs: `${HEX}/ex_unit/ExUnit.Callbacks.html#on_exit/2` },
+    gdscript: { construct: 'after_test()', form: 'Undo what the case changes in `after_test()`, and `auto_free()` the nodes it creates', docs: `${GD}/testing/hooks/` },
+    javascript: { construct: 'await use(', form: 'A fixture that undoes its change after `await use(value)`, so each test gets it fresh', docs: `${PW}/test-fixtures` },
   },
 }
 

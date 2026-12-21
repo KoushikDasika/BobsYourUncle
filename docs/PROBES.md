@@ -166,6 +166,71 @@ object with a changing field it ignores). The same arguments giving different
 results in one run mean the function is not deterministic: it is listed and
 not reported.
 
+## `flake hunt`: name the cause, keep a repro
+
+`bbyu flake hunt [--suite S] [--tests <file[:name]>...] [--changed] [--budget SECONDS] [--reps N]`
+runs flaky tests under the condition that provokes each cause class
+(docs/FLAKINESS.md section 4). Targets default to the open `flaky` findings
+`bbyu flakes` recorded; `--tests` names files or tests, `--changed` takes the
+test files changed against the merge base.
+
+Per test file: `flake.reps` baseline runs of the file alone, then each
+perturbation in turn. A condition stops once every open target has failed
+twice under it. A target is classed by the first perturbation that separates:
+a fail rate whose 95% Wilson interval sits above the baseline's, or two
+failures against a clean baseline. Nothing separates: `unknown`, with the fail
+rate the runs rule out.
+
+| Perturbation | How | Class |
+|---|---|---|
+| `twice` | ExUnit `--repeat-until-failure 2`, Playwright `--repeat-each 2 --workers 1`, else the suite's `run_repeat` (`{n}`) | `self-pollution` |
+| `alone` | The whole suite in its normal order, against the file alone (the baseline). Failing only in the suite: a victim; failing only alone: a brittle test | `order` |
+| `shuffle` | The whole suite in seeded shuffled file orders (ExUnit also `--seed`) | `order` |
+| `one-core` | `taskset -c 0` | `async-wait` |
+| `cpu-quota` | `systemd-run --user --scope -p CPUQuota=N%` (`flake.cpu_quota`, default 25) | `async-wait` |
+| `stress` | `stress-ng --cpu 0` alongside the run | `async-wait` |
+| `parallel-copies` | Playwright `--repeat-each N --workers N`, else `run_copies` (`{n}`); N is `flake.copies` | `concurrency` |
+| `workers-1` | ExUnit `--max-cases 1`, Playwright `--workers 1`; separates when the test passes there and fails normally | `concurrency` |
+| `tz` | `TZ=Pacific/Kiritimati` and `TZ=Etc/GMT+12` | `time` |
+| `clock` | libfaketime at 23:59:58 on a year end and a month end, and just before a DST change | `time` |
+| `seed` | `probe.seeds` seeds from `probe.seed`: ExUnit `--seed`, else `run_seed` (`{seed}`) | `random` |
+| `hermetic` | The hermetic probe's sandbox: `bwrap --unshare-net`, read-only disk | `external` |
+
+**Minimised where cheap.** Order: the files before the target are bisected to
+the one it depends on, and the repro runs just that pair; the files that one
+leaves behind (and the target's own file does not) are named. CPU: a binary
+search for the highest quota at which it still fails. Zone, clock and seed:
+each is its own condition, so the one that fails is the one in the repro.
+
+**Result.** Per target: the class, the fail rate under the condition with its
+interval, the baseline, the mean host load, the fix in the suite's idiom, and
+the shell command that reruns the condition. `bbyu flake repro <id>` (the
+`flaky` finding id) reruns it `--reps` times and prints the command. One
+failing and one passing run's output are kept under `.bbyu/flakes/<id>/`. The
+hunt is stored as a probe record of kind `flake`, and on the test's `flaky`
+finding (value: the fail rate under the condition). A failure seen only under
+a perturbation, never as a flip in history, is `provoked` and one severity
+lower; it stays open until a later hunt says otherwise.
+
+**Tools.** A perturbation whose tool is missing is skipped, with the tool
+named; the hunt still exits 0. `bbyu doctor` lists each perturbation as
+available or not. `flake.wrappers` replaces a wrapper (`{cmd}` is the run as
+`/bin/sh -c '...'`, `{quota}` and `{time}` fill in), which is how bbyu's own
+tests inject them.
+
+**Load.** Above `ab.max_load` only `stress` and `parallel-copies`, which make
+their own load, run; the others are listed as skipped with the load. The hunt
+stops before a run that would pass `--budget` (default `flake.budget`, 900 s)
+and lists what it did not try.
+
+```yaml
+flake: { reps: 3, budget: 900, copies: 4, cpu_quota: 25, wrappers: {} }   # the defaults
+```
+
+**Cannot see.** A flake rarer than about one in `reps` runs under every
+condition; a runtime libfaketime does not reach (the zone always works); and a
+failure that needs two conditions at once.
+
 ## Parallel efficiency
 
 `bbyu ledger` prints the latest run's parallel efficiency: summed test time

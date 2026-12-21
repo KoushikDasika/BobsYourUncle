@@ -5,6 +5,7 @@ import { formatHermetic, probeHermetic } from '../probes/hermetic.js'
 import { formatMemo, probeMemo } from '../probes/memo.js'
 import { formatOrder, probeOrder } from '../probes/order.js'
 import { formatPollution, probePollution } from '../probes/pollution.js'
+import { formatHunt, formatRepro, huntFlakes, reproFlake } from '../probes/flake.js'
 import { Store } from '../store/db.js'
 import { UsageError, type Args } from './args.js'
 
@@ -48,4 +49,52 @@ export async function probeCommand({ args, root, io }: { args: Args; root: strin
   } finally {
     store.close()
   }
+}
+
+export const FLAKE_USAGE = `  flake hunt [--suite S] [--tests <file[:name]>...] [--changed] [--budget SECONDS] [--reps N] [--json]
+                             run flaky tests under the conditions that provoke each cause class
+                             (twice, order, CPU, parallel copies, zone and clock, seed, sandbox);
+                             name the class and keep a repro. Targets default to open flaky findings
+  flake repro <id> [--reps N] [--json]
+                             rerun a hunt's repro condition and print its shell command
+`
+
+export async function flakeCommand({ args, root, io }: { args: Args; root: string; io: { out: (s: string) => void } }): Promise<number> {
+  const sub = args.shift()
+  const json = args.flag('--json')
+  const { config } = loadConfig(root)
+  const reps = args.int('--reps', config.flake.reps, 1)
+  if (sub !== 'hunt' && sub !== 'repro') throw new UsageError('flake takes hunt or repro')
+  const store = new Store(root)
+  try {
+    const r = sub === 'repro' ? await repro(args, root, store, config, reps) : await hunt(args, root, store, config, reps)
+    io.out(json ? JSON.stringify(r.report, null, 2) + '\n' : r.text)
+    return 0
+  } finally {
+    store.close()
+  }
+}
+
+async function repro(args: Args, root: string, store: Store, config: BbyuConfig, reps: number) {
+  const [id, ...extra] = args.positionals()
+  if (!id || extra.length) throw new UsageError('flake repro takes one finding id')
+  return both(formatRepro)(await reproFlake(root, store, config, id, reps))
+}
+
+async function hunt(args: Args, root: string, store: Store, config: BbyuConfig, reps: number) {
+  const only = args.opt('--suite')
+  const budgetArg = args.opt('--budget')
+  const changed = args.flag('--changed')
+  const withTests = args.flag('--tests')
+  const tests = args.positionals()
+  if (tests.length && !withTests) throw new UsageError(`unexpected argument ${tests[0]}`)
+  if (withTests && !tests.length) throw new UsageError('--tests needs at least one file or file:name')
+  if (withTests && changed) throw new UsageError('--tests and --changed do not go together')
+  const budget = budgetArg === undefined ? undefined : Number(budgetArg)
+  if (budget !== undefined && !(budget > 0)) throw new UsageError('--budget expects a number of seconds above 0')
+  const names = Object.keys(config.suites)
+  const suite = only ?? (names.length === 1 ? names[0] : undefined)
+  if (!suite) throw new UsageError(`flake hunt needs --suite (have: ${names.join(', ') || 'none'})`)
+  if (!config.suites[suite]) throw new UsageError(`no suite ${suite} in config`)
+  return both(formatHunt)(await huntFlakes(root, store, config, suite, { ...(withTests ? { tests } : {}), changed, ...(budget !== undefined ? { budget } : {}), reps }))
 }

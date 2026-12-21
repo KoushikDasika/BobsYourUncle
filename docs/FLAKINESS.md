@@ -109,6 +109,17 @@ A failure seen only under perturbation and never in history is labelled
 `provoked` and reported at lower severity. It is still a true dependence on
 timing or environment.
 
+**As built (byu-2ef.19).** The hunt's baseline is the test's file alone, so
+`alone` runs the whole suite in its normal order and separates in either
+direction: a victim fails only in the suite, a brittle test only alone. A
+condition that cures a failure (`workers-1`, or `alone` for a brittle test)
+leaves the baseline as the repro. The `unordered`, `float`, `resource-leak`,
+`environment` and `product-race` classes have no perturbation here: the first
+two are static only, `resource-leak` is the pollution probe's, and the last two
+need a person reading the co-failure clusters and the code. A report that
+repeats a test (`--repeat-each`, a repeat in one process) is stored as
+successive attempts rather than one overwriting another.
+
 ## 5. Reproduce and attribute
 
 - **The repro is the finding.** A flake finding carries one shell command that
