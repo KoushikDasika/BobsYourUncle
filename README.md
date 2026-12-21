@@ -2,13 +2,16 @@
 
 **Your agents write a thousand tests. Which ones earn their keep?**
 
-`bbyu` finds the slow, the flaky and the pointless, and **proves you lose nothing by cutting them**.
+`bbyu` finds what to speed up, merge, fix or drop, and **proves the suite still catches everything afterwards**.
 
 - ⚡ **Faster suites, with proof.** Runs your old suite against the new one, and
   calls it a win only if the new one catches everything the old did.
 - 🧬 **Mutation testing at the core.** Plants bugs in your code (its own, or
   Stryker's and Muex's) and shows which tests catch them, and which catch nothing.
 - 🔍 **Every second accounted for.** What each test costs, and what only it catches.
+- ♻️ **Better tests, not just fewer.** Points to tests that repeat one costly setup,
+  run the same case many times over, check the same behaviour twice, or sit in
+  a slower layer than they need, and says how to merge or move them.
 - 🎲 **Flakes, solved.** Provokes the failure, names the cause, hands you the
   command that repeats it, and checks your fix.
 - 🧪 **Your suite on worse hardware.** Reruns it on fewer cores, less memory, a
