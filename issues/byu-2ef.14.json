@@ -18,11 +18,15 @@
     {
       "text": "Follow-ups from the pilot: byu-2ef.24 (rule precision), byu-2ef.25 (fs-outside-tmp), byu-2ef.26 (multi-file ingest). Fixed inside this ticket because the pilot could not run without them: native source JSON after compiler/log lines, {files} in collectNative, advise counting another suite's finding as suite-wide.",
       "timestamp": "2026-12-21T02:30:52Z"
+    },
+    {
+      "text": "Closing decisions: (1) Display probe: the whole-suite headless run hung after 40.5 min (171 errors, 325,786 failures, no usable report), so the probe gained --alone (each file alone headless, limit 120 s + 5x its normal time) and resume (a run of the same command on the same tree is reused; the final run reused 37). Result on d30f34a: 108 of 125 files pass the same headless, 17 need a display (2 unit, 15 integration), 0 of 8 gate shards could drop Xvfb (main_scene_test is in all 8); proposed experiment 5 re-cuts the shards. (2) Value: new suite od-balance = tests/unit/balance_test.gd, mutants from scripts/core (57 files), set of 200, matrix --sample 16. Sample A 2/16 killed, sample B 1/16; 32 distinct mutants, 3 kills; the 72 s strongest-build case killed none (kill rate below ~9% at 95% on this population; advisory, not delete). Reported as what the mutant population reaches, not what the suite is worth; next step is coverage-mapped mutants. (3) Fixed here because the run could not be trusted without them: sampleMutants walked files in path order so a sample smaller than the file count always took the first files alphabetically (now seeded file order, test added); applyWorkingChanges copied an unignored .bbyu/ into the worktree, which copies a worktree into itself (untrackedFiles now excludes .bbyu, test added). (4) Godot worktrees have no .godot/ import cache, so GdUnit4 class names do not resolve; handled in config (an --import step before each command, ~7 s), documented in PILOT section 4 and the example config. (5) hooray-games shows an untracked, empty docs/plans dated 2026-12-13, before this project; not bbyu's, left alone.",
+      "timestamp": "2026-12-21T06:51:44Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Pilot report on hooray-harness and Overdrive",
   "type": "task",
-  "updated_at": "2026-12-21T02:30:52Z"
+  "updated_at": "2026-12-21T06:51:44Z"
 }
