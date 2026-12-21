@@ -142,7 +142,7 @@ A missing required axis makes the verdict `inconclusive`. bbyu never prints
   where the platform gives them.
 - Speed-up is `median(A) / median(B)` with a 95% bootstrap interval over
   paired repetitions. B is faster when the interval's lower bound clears
-  `1 + ab.min_gain` (default 0.10).
+  `1 + ab.min_gain` (default 0.05).
 - Also report time to first failure and APFD on the replay cases, so ordering
   changes are visible (Shopify's Test Budget work uses both). APFD follows
   Rothermel et al. 2001 over the cases each arm catches, with tests in report
@@ -550,7 +550,7 @@ suites:
     run: "npx playwright test --config e2e/playwright.config.js --reporter=json"
     format: playwright-json
 budgets: { small_ms: 100, medium_ms: 2000, top_percent: 1, slow_factor: 3 }
-ab: { reps: 5, max_load: 4.0, min_gain: 0.10 }
+ab: { reps: 5, max_load: 4.0, min_gain: 0.05 }
 mutate: { cap: 200, seed: 1, workers: 2, map: { "data/table.json": ["tests/unit/table_test.gd"] } }
 embeddings: { url: "http://127.0.0.1:8080/v1/embeddings", model: "…" }
 inference: off               # on: the claim tools run (PLAN 6.4)

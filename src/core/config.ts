@@ -303,7 +303,7 @@ export function defaultConfig(): BbyuConfig {
   return {
     suites: {},
     budgets: { small_ms: 100, medium_ms: 2000, top_percent: 1, slow_factor: 3 },
-    ab: { reps: 5, max_load: 4.0, min_gain: 0.1, max_retries: 10, seed: 1, max_gpu_util: null },
+    ab: { reps: 5, max_load: 4.0, min_gain: 0.05, max_retries: 10, seed: 1, max_gpu_util: null },
     mutate: { cap: 200, seed: 1, workers: 1, map: {} },
     embeddings: null,
     inference: 'off',

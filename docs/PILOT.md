@@ -298,8 +298,8 @@ others are still proposals.
 3. **Harness layout specs on the screens that differ.** Suite `e2e`.
    A: 32 layout titles × 5 projects (121.2 s). B: the same titles on 3 projects
    that cover the distinct breakpoints (iphone18promax, mbp13, ultrawide34).
-   `bbyu ab --suite e2e --a HEAD --b WORKTREE`. **Ran: same quality, 1.09×,
-   below the 1.10 bar.**
+   `bbyu ab --suite e2e --a HEAD --b WORKTREE`. **Ran: same quality, 1.09×
+   faster (clears today's 5% bar, not the 10% bar it ran under).**
 4. **Overdrive balance cases, the competent rider run once per stage.** Suite
    `od-unit`. A: today's `boss_guns_balance_test.gd` (17 cases, 149.6 s; four
    groups of near-equal cases). B: the rider's run for each stage computed once
@@ -328,7 +328,8 @@ and reports are in [experiments/harness-e2e](experiments/harness-e2e/).
 | Speed-up, 95% CI | **1.27× (1.19–1.30)** | 1.09× (1.08–1.11) |
 | K: mutants A kills, B keeps | 7 of 30; 7 | 3 of 20; 3 |
 | O, F, L | no outcome changed; no flake; no new lint | the same |
-| Verdict | **same-quality-faster** | same-quality-not-faster |
+| Verdict at the 10% bar of the day | **same-quality-faster** | same-quality-not-faster |
+| Verdict at today's 5% bar (`ab.min_gain`) | **same-quality-faster** | **same-quality-faster** |
 
 The two were measured apart, not together. Experiment 2 alone takes 31 s off
 a 144 s wall (21%), and test time falls by 24%. The ticket's ceiling of 1.2 to

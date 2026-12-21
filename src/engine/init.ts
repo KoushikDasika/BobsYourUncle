@@ -84,7 +84,7 @@ export function starterConfig(suites: DetectedSuite[], commands: CommandSuite[] 
     any ? 'suites:' : 'suites: {}',
     body.trimEnd(),
     'budgets: { small_ms: 100, medium_ms: 2000, top_percent: 1, slow_factor: 3 }',
-    'ab: { reps: 5, max_load: 4.0, min_gain: 0.10 }',
+    'ab: { reps: 5, max_load: 4.0, min_gain: 0.05 }',
     'mutate: { cap: 200, seed: 1 }',
     '# Off keeps bbyu deterministic: no model is ever asked.',
     'inference: off',

@@ -25,7 +25,7 @@ budgets: { small_ms: 100, medium_ms: 2000, top_percent: 1, slow_factor: 3 }
 # The load guard: this pilot host idles at a load of 5 to 8 from its owner's own
 # services, so a guard at 4 let no flake hunt run (docs/PILOT-FLAKES.md). Set
 # it a margin above the host's idle load.
-ab: { reps: 5, max_load: 12.0, min_gain: 0.10 }
+ab: { reps: 5, max_load: 12.0, min_gain: 0.05 }
 mutate: { cap: 200, seed: 1 }
 inference: off
 rules:

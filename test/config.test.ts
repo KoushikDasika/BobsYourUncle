@@ -123,4 +123,8 @@ describe('loadConfig', () => {
     writeFileSync(path.join(root, '.bbyu/config.yaml'), 'suites:\n  a: { runner: exunit, bogus: 1 }\n')
     expect(errorOf(() => loadConfig(root)).message).toMatch(/^\.bbyu\/config\.yaml: suites\.a\.bogus: unknown key/)
   })
+
+  it('calls a change faster from 5% by default', () => {
+    expect(parseConfig('{}').ab.min_gain).toBe(0.05)
+  })
 })
