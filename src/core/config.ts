@@ -241,11 +241,21 @@ export interface FlakeConfig {
 export const LINT_TOOLS = ['credo', 'eslint', 'biome'] as const
 export type LintTool = (typeof LINT_TOOLS)[number]
 
+/** Report formats a linter's output is read in: a tool's own JSON, or one many tools write. */
+export const LINT_FORMATS = [...LINT_TOOLS, 'sarif', 'gitlab'] as const
+export type LintFormat = (typeof LINT_FORMATS)[number]
+
 export interface LintSourceConfig {
-  /** `credo`, `eslint` or `biome` for a linter; any name for a formatter. */
+  /** The tool's name. `credo`, `eslint` and `biome` are read by name; any other linter names its `format`. */
   tool: string
-  /** `lint`: JSON diagnostics mapped to bbyu rules. `format`: a check that exits non-zero on an unformatted file. */
-  kind: 'lint' | 'format'
+  /**
+   * `lint`: a report of diagnostics, mapped to bbyu rules. `format`: a check
+   * per file that exits 1 on an unformatted one. `check`: any command
+   * (`just lint`), judged by its exit code alone.
+   */
+  kind: 'lint' | 'format' | 'check'
+  /** How a linter's report reads; the tool's own for credo, eslint and biome. */
+  format?: LintFormat
   /** Linter: the command that prints the JSON report. Formatter: the check, with `{file}` for the file (appended when absent). */
   run?: string
   /** Directory the command runs in and report paths are relative to, from the project root. */
@@ -417,16 +427,21 @@ const SUITE_KEYS = ['runner', 'cwd', 'run', 'run_files', 'run_except', 'run_repe
 const VARIANT_KEYS = ['run', 'run_files', 'run_except', 'report', 'format', 'env'] as const
 const RULE_LEVELS: readonly RuleLevel[] = ['off', 'warn', 'error']
 
-const LINT_SOURCE_KEYS = ['tool', 'kind', 'run', 'cwd', 'map', 'files'] as const
+const LINT_SOURCE_KEYS = ['tool', 'kind', 'format', 'run', 'cwd', 'map', 'files'] as const
 
 function lintSource(c: Ctx, key: string, v: unknown): LintSourceConfig {
   const o = obj(c, key, v, LINT_SOURCE_KEYS)
-  const kind = o.kind === undefined ? 'lint' : oneOf(c, `${key}.kind`, o.kind, ['lint', 'format'] as const)
-  const tool = kind === 'lint' ? oneOf(c, `${key}.tool`, o.tool, LINT_TOOLS) : str(c, `${key}.tool`, o.tool)
-  if (kind === 'format' && o.run === undefined) c.fail(`${key}.run`, 'a formatter needs the check command')
+  const kind = o.kind === undefined ? 'lint' : oneOf(c, `${key}.kind`, o.kind, ['lint', 'format', 'check'] as const)
+  const tool = str(c, `${key}.tool`, o.tool)
+  if (kind !== 'lint' && o.run === undefined) c.fail(`${key}.run`, kind === 'format' ? 'a formatter needs the check command' : 'a check needs its command')
+  if (kind !== 'lint' && o.format !== undefined) c.fail(`${key}.format`, 'only a linter (kind: lint) has a report format')
+  const own = (LINT_TOOLS as readonly string[]).includes(tool) ? (tool as LintFormat) : undefined
+  if (kind === 'lint' && o.format === undefined && !own) c.fail(`${key}.format`, `needed for ${tool}: one of sarif, gitlab (or kind: check, to go by its exit code alone)`)
+  const format = kind !== 'lint' ? undefined : o.format === undefined ? own : oneOf(c, `${key}.format`, o.format, LINT_FORMATS)
   return {
     tool,
     kind,
+    ...(format ? { format } : {}),
     ...(o.run !== undefined ? { run: str(c, `${key}.run`, o.run) } : {}),
     cwd: o.cwd === undefined ? '.' : str(c, `${key}.cwd`, o.cwd),
     map: o.map === undefined ? {} : strMap(c, `${key}.map`, o.map),

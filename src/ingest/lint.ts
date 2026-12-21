@@ -8,7 +8,7 @@
 import { execSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import type { BbyuConfig, LintSourceConfig, LintTool } from '../core/config.js'
+import type { BbyuConfig, LintFormat, LintSourceConfig, LintTool } from '../core/config.js'
 import { LINT_TOOLS } from '../core/config.js'
 import { matchAny, normalizePath } from '../core/glob.js'
 import { note } from '../core/progress.js'
@@ -19,7 +19,7 @@ export class LintSourceError extends Error {}
 
 /** One diagnostic as the native tool reported it, its path relative to the project root. */
 export interface NativeDiagnostic {
-  tool: LintTool
+  tool: string
   /** The native rule name: Credo's check module, ESLint's ruleId, Biome's category. */
   rule: string
   file: string
@@ -34,6 +34,10 @@ export interface MappedDiagnostic extends NativeDiagnostic {
 }
 
 export const TOOL_LANG: Record<LintTool, Lang> = { credo: 'elixir', eslint: 'javascript', biome: 'javascript' }
+
+/** The language a tool lints, where its name says; a tool read by its format alone covers the files it reports and its `files` globs. */
+const toolLang = (tool: string): Lang | undefined => (TOOL_LANG as Record<string, Lang | undefined>)[tool]
+const defaultMap = (tool: string): Record<string, string> => (DEFAULT_MAPS as Record<string, Record<string, string> | undefined>)[tool] ?? {}
 
 /**
  * Default maps, under each source's own `map`. Credo: the hooray-harness
@@ -150,15 +154,62 @@ export function parseBiome(text: string, root: string, base = '.'): Parsed {
   return { files: [...new Set(diagnostics.map((d) => d.file))], diagnostics }
 }
 
-const PARSERS: Record<LintTool, (text: string, root: string, base?: string) => Parsed> = { credo: parseCredo, eslint: parseEslint, biome: parseBiome }
+/** A path or `file://` URI from a report, relative to the root. */
+function reportPath(root: string, base: string, uri: string): string {
+  const p = uri.startsWith('file://') ? decodeURIComponent(new URL(uri).pathname) : uri
+  return rootPath(root, base, p)
+}
+
+/**
+ * SARIF 2.1.0, which Ruff, Psalm, Semgrep and many more write:
+ * `runs[].results[].{ruleId, message.text, locations[0].physicalLocation}`.
+ */
+export function parseSarif(text: string, root: string, base = '.', tool = 'sarif'): Parsed {
+  const v = json(text, tool) as { runs?: unknown }
+  if (!v || !Array.isArray(v.runs)) throw new LintSourceError(`${tool}: the SARIF report has no \`runs\` list`)
+  const diagnostics: NativeDiagnostic[] = []
+  for (const run of v.runs as { results?: Record<string, unknown>[] }[]) {
+    for (const res of run.results ?? []) {
+      const loc = (res.locations as { physicalLocation?: { artifactLocation?: { uri?: unknown }; region?: Record<string, unknown> } }[] | undefined)?.[0]?.physicalLocation
+      if (typeof loc?.artifactLocation?.uri !== 'string') continue
+      const g = loc.region ?? {}
+      const start = pos(g.startLine, g.startColumn)
+      const message = (res.message as { text?: unknown } | undefined)?.text
+      diagnostics.push({ tool, rule: typeof res.ruleId === 'string' ? res.ruleId : '(no rule)', file: reportPath(root, base, loc.artifactLocation.uri), start, end: g.endLine ? pos(g.endLine, g.endColumn) : start, message: String(message ?? '') })
+    }
+  }
+  return { files: [...new Set(diagnostics.map((d) => d.file))], diagnostics }
+}
+
+/**
+ * GitLab Code Quality JSON, which Ruff, PHPStan, golangci-lint and many more
+ * write: `[{check_name, description, location: {path, lines: {begin}}}]`.
+ */
+export function parseGitlab(text: string, root: string, base = '.', tool = 'gitlab'): Parsed {
+  const v = json(text, tool)
+  if (!Array.isArray(v)) throw new LintSourceError(`${tool}: the Code Quality report is not a list`)
+  const diagnostics: NativeDiagnostic[] = []
+  for (const d of v as Record<string, unknown>[]) {
+    const loc = d.location as { path?: unknown; lines?: { begin?: unknown }; positions?: { begin?: { line?: unknown; column?: unknown } } } | undefined
+    if (typeof loc?.path !== 'string') continue
+    const start = pos(loc.lines?.begin ?? loc.positions?.begin?.line, loc.positions?.begin?.column)
+    diagnostics.push({ tool, rule: typeof d.check_name === 'string' ? d.check_name : '(no rule)', file: reportPath(root, base, loc.path), start, end: start, message: String(d.description ?? '') })
+  }
+  return { files: [...new Set(diagnostics.map((d) => d.file))], diagnostics }
+}
+
+const PARSERS: Record<LintFormat, (text: string, root: string, base?: string, tool?: string) => Parsed> = { credo: parseCredo, eslint: parseEslint, biome: parseBiome, sarif: parseSarif, gitlab: parseGitlab }
+
+/** The report format a lint source is read in: its own, else the one its tool's name gives. */
+const formatOf = (s: LintSourceConfig): LintFormat => s.format ?? (s.tool as LintFormat)
 
 /** The bbyu id a native rule maps to: the full name, or for Biome its last segment (`noFocusedTests`). */
-export function mapRule(map: Record<string, string>, tool: LintTool, rule: string): string | undefined {
+export function mapRule(map: Record<string, string>, tool: string, rule: string): string | undefined {
   return map[rule] ?? (tool === 'biome' ? map[rule.split('/').pop()!] : undefined)
 }
 
 export interface SourceOutcome {
-  tool: LintTool
+  tool: string
   ok: boolean
   /** Why it could not be used, when it could not. */
   warning: string | null
@@ -207,25 +258,26 @@ function sourcesFor(config: BbyuConfig, reports: Map<string, string>): LintSourc
 /** Read every lint source: a report, or the configured command's output. */
 export function collectNative(root: string, config: BbyuConfig, opts: CollectOptions): NativeResult {
   const reports = opts.reports ?? new Map<string, string>()
-  for (const t of reports.keys()) if (!(LINT_TOOLS as readonly string[]).includes(t)) throw new LintSourceError(`--lint-report: unknown tool ${t} (expected one of: ${LINT_TOOLS.join(', ')})`)
+  const known = [...new Set([...LINT_TOOLS, ...config.lint_sources.filter((s) => s.kind === 'lint').map((s) => s.tool)])]
+  for (const t of reports.keys()) if (!known.includes(t)) throw new LintSourceError(`--lint-report: unknown tool ${t} (expected one of: ${known.join(', ')})`)
   const out: NativeResult = { diagnostics: [], sources: [] }
   for (const s of sourcesFor(config, reports)) {
-    const tool = s.tool as LintTool
+    const tool = s.tool
     const report = reports.get(tool)
     if (!report && !opts.run) continue
     const base = normalizePath(s.cwd)
-    const map = { ...DEFAULT_MAPS[tool], ...s.map }
+    const map = { ...defaultMap(tool), ...s.map }
     const outcome: SourceOutcome = { tool, ok: false, warning: null, mapped: 0, unmapped: 0, covered: new Set(), ids: new Set(Object.values(map)) }
     out.sources.push(outcome)
     try {
-      const text = report ? readReport(root, report, tool) : runSource(root, s, opts.exec ?? shellExec, withFiles(root, s, [...covered([], opts.files, s, base, TOOL_LANG[tool])]))
-      const parsed = PARSERS[tool](text, root, base)
+      const text = report ? readReport(root, report, tool) : runSource(root, s, opts.exec ?? shellExec, withFiles(root, s, [...covered([], opts.files, s, base, toolLang(tool))]))
+      const parsed = PARSERS[formatOf(s)](text, root, base, tool)
       for (const d of parsed.diagnostics) {
         const id = mapRule(map, tool, d.rule)
         if (id) out.diagnostics.push({ ...d, id })
         id ? outcome.mapped++ : outcome.unmapped++
       }
-      outcome.covered = covered(parsed.files, opts.files, s, base, TOOL_LANG[tool])
+      outcome.covered = covered(parsed.files, opts.files, s, base, toolLang(tool))
       outcome.ok = true
     } catch (e) {
       if (!(e instanceof LintSourceError)) throw e
@@ -252,7 +304,7 @@ export const shellQuote = (p: string) => (/^[\w./@+=:-]+$/.test(p) ? p : `'${p.r
  */
 export function runLintIn(dir: string, s: LintSourceConfig, files: string[], exec: Exec): NativeDiagnostic[] {
   const want = new Set(files)
-  return PARSERS[s.tool as LintTool](runSource(dir, s, exec, withFiles(dir, s, files)), dir, normalizePath(s.cwd)).diagnostics.filter((d) => want.has(d.file))
+  return PARSERS[formatOf(s)](runSource(dir, s, exec, withFiles(dir, s, files)), dir, normalizePath(s.cwd), s.tool).diagnostics.filter((d) => want.has(d.file))
 }
 
 /** One diagnostic per file a formatter would change: exit 1 means "not formatted", any other non-zero exit is a failure. */
@@ -268,6 +320,20 @@ export function runFormatIn(dir: string, s: LintSourceConfig, files: string[], e
     out.push({ file: f, message: `not formatted: \`${cmd}\` exited 1` })
   }
   return out
+}
+
+/**
+ * A check judged by its exit code (`just lint`): one diagnostic when it fails.
+ * A command that could not start (126, 127) or died on a signal says nothing
+ * about the tree, and is an error.
+ */
+export function runCheckIn(dir: string, s: LintSourceConfig, files: string[], exec: Exec): { message: string }[] {
+  const run = withFiles(dir, s, files)!
+  note(`lint: ${s.tool}`)
+  const r = exec(run, path.resolve(dir, normalizePath(s.cwd)))
+  if (r.status === 0) return []
+  if (r.status === null || r.status === 126 || r.status === 127) throw new LintSourceError(`${s.tool}: \`${s.run}\` ${r.status === null ? 'died on a signal' : `could not run (exit ${r.status})`}${r.stderr.trim() ? `: ${r.stderr.trim().split('\n')[0]}` : ''}`)
+  return [{ message: `\`${s.run}\` failed` }]
 }
 
 /** The source with `{files}` in its command replaced by `files` (relative to the root), each relative to the source's cwd. */
@@ -288,13 +354,13 @@ function runSource(root: string, s: LintSourceConfig, exec: Exec, run = s.run): 
 }
 
 /** Files a source covered: the ones its report names, and the project files its globs (default: its language) select under its cwd. */
-function covered(reported: string[], files: string[], s: LintSourceConfig, base: string, lang: Lang): Set<string> {
+function covered(reported: string[], files: string[], s: LintSourceConfig, base: string, lang: Lang | undefined): Set<string> {
   const prefix = base === '.' || base === '' ? '' : `${base.replace(/\/$/, '')}/`
   const out = new Set(reported)
   for (const f of files) {
     if (prefix && !f.startsWith(prefix)) continue
     const rel = f.slice(prefix.length)
-    if (s.files.length ? matchAny(s.files, rel) : languageOf(f)?.lang === lang) out.add(f)
+    if (s.files.length ? matchAny(s.files, rel) : lang !== undefined && languageOf(f)?.lang === lang) out.add(f)
   }
   return out
 }
@@ -302,14 +368,14 @@ function covered(reported: string[], files: string[], s: LintSourceConfig, base:
 /** True when a working source switched bbyu's own `rule` off for `file`. */
 export function switchedOff(native: NativeResult, file: string, rule: string): boolean {
   const lang = languageOf(file)?.lang
-  return native.sources.some((s) => s.ok && TOOL_LANG[s.tool] === lang && s.ids.has(rule) && s.covered.has(file))
+  return native.sources.some((s) => s.ok && (toolLang(s.tool) ?? lang) === lang && s.ids.has(rule) && s.covered.has(file))
 }
 
 /** `--lint-report tool=file`, repeatable. */
 export function parseReportArgs(values: string[]): Map<string, string> {
   const out = new Map<string, string>()
   for (const v of values) {
-    const m = /^([a-z]+)=(.+)$/.exec(v)
+    const m = /^([a-z][\w-]*)=(.+)$/.exec(v)
     if (!m) throw new LintSourceError(`--lint-report expects <tool>=<file>, got ${v}`)
     out.set(m[1]!, m[2]!)
   }

@@ -255,6 +255,26 @@ function taskStarters(root: string): Starter[] {
 }
 
 
+/** `just` recipes, `make` targets and npm scripts whose name says lint or format: commands a `kind: check` lint source can run. */
+export function detectLintCommands(root: string): Starter[] {
+  const out: Starter[] = []
+  const named = (name: string) => /^(lint|fmt|format)([:_-]|$)/i.test(name)
+  const scan = (file: string, kind: 'just' | 'make') => {
+    readText(path.join(root, file))
+      .split('\n')
+      .forEach((l, i) => {
+        const m = RECIPE.exec(l)
+        const name = m?.[1] ?? m?.[2]
+        if (name && named(name)) out.push({ kind, file, line: i + 1, command: `${kind} ${name}` })
+      })
+  }
+  for (const f of ['justfile', 'Justfile', '.justfile']) if (existsSync(path.join(root, f))) scan(f, 'just')
+  if (existsSync(path.join(root, 'Makefile'))) scan('Makefile', 'make')
+  const scripts = jsonOf<{ scripts?: Record<string, string> }>(path.join(root, 'package.json'))?.scripts ?? {}
+  for (const k of Object.keys(scripts)) if (named(k)) out.push({ kind: 'npm', file: 'package.json', line: null, command: `npm run ${k}` })
+  return out
+}
+
 /** `package.json` test scripts and gate scripts, two directories down. */
 function scriptStarters(root: string): Starter[] {
   const out: Starter[] = []

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import type { LintSourceConfig } from '../core/config.js'
-import { LintSourceError, runFormatIn, runLintIn, shellExec, type Exec } from '../ingest/lint.js'
+import { LintSourceError, runCheckIn, runFormatIn, runLintIn, shellExec, type Exec } from '../ingest/lint.js'
 import { AXIS_NAMES, unmeasuredAxis, type Axis } from './axes.js'
 
 /**
@@ -34,6 +34,7 @@ export function lintSnapshot(dir: string, sources: LintSourceConfig[], files: st
   for (const s of sources) {
     if (!s.run) throw new LintSourceError(`${s.tool}: no run command configured, so it cannot run in each tree`)
     if (s.kind === 'format') for (const d of runFormatIn(dir, s, present, exec)) out.push({ source: s.tool, rule: 'format', file: d.file, line: 1, message: d.message })
+    else if (s.kind === 'check') for (const d of runCheckIn(dir, s, present, exec)) out.push({ source: s.tool, rule: 'check', file: '(the whole check)', line: 1, message: d.message })
     else for (const d of runLintIn(dir, s, present, exec)) out.push({ source: d.tool, rule: d.rule, file: d.file, line: d.start.line, message: d.message })
   }
   return out

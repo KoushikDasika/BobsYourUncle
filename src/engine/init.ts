@@ -2,7 +2,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import path from 'node:path'
 import { git } from '../core/git.js'
 import { findConfigFile } from '../core/config.js'
-import { detectFrameworks, detectStarters, noteUnsupported, suitesOf, type DetectedSuite, type Starter } from '../core/detect.js'
+import { detectFrameworks, detectLintCommands, detectStarters, detectTools, noteUnsupported, suitesOf, type DetectedSuite, type Starter } from '../core/detect.js'
 import { RUNNER_KINDS, type ToolRunner } from '../core/model.js'
 import { TOOLS } from '../runners/tools.js'
 
@@ -56,7 +56,27 @@ function starterLines(starters: readonly Starter[]): string[] {
   ]
 }
 
-export function starterConfig(suites: DetectedSuite[], starters: readonly Starter[] = []): string {
+/** How each linter bbyu reads by name prints its report. */
+const LINT_RUN: Readonly<Record<string, string>> = { credo: 'mix credo --format json', eslint: 'npx eslint -f json {files}', biome: 'npx biome lint --reporter=json' }
+
+/** The linters and lint commands found, as a commented `lint_sources`: which of them bbyu runs is a person's choice. */
+export function lintLines(root: string): string[] {
+  const dir = (file: string) => (file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '.')
+  const tools = detectTools(root).filter((t) => t.kind === 'linter' && LINT_RUN[t.name])
+  const entries = [
+    ...tools.map((t) => `{ tool: ${t.name}, run: "${LINT_RUN[t.name]}"${dir(t.evidence.file) === '.' ? '' : `, cwd: ${dir(t.evidence.file)}`} }`),
+    ...detectLintCommands(root).map((c) => `{ tool: ${c.command.split(' ').pop()!.replace(/[^A-Za-z0-9_-]/g, '-')}, kind: check, run: "${c.command}" }`),
+  ]
+  if (!entries.length) return []
+  return [
+    '# Lint commands found here. Uncomment the ones bbyu should run: `bbyu ab` then fails a',
+    '# change that adds a lint error (docs/COMMANDS.md, "Native linters as sources").',
+    '# lint_sources:',
+    ...[...new Set(entries)].slice(0, STARTERS_SHOWN).map((e) => `#   - ${e}`),
+  ]
+}
+
+export function starterConfig(suites: DetectedSuite[], starters: readonly Starter[] = [], lint: readonly string[] = []): string {
   const any = suites.length > 0
   const body = any
     ? suites.map(suiteYaml).join('')
@@ -69,6 +89,7 @@ export function starterConfig(suites: DetectedSuite[], starters: readonly Starte
     'budgets: { small_ms: 100, medium_ms: 2000, top_percent: 1, slow_factor: 3 }',
     'ab: { reps: 5, max_load: 4.0, min_gain: 0.05 }',
     'mutate: { cap: 200, seed: 1 }',
+    ...lint,
     '# Off keeps bbyu deterministic: no model is ever asked.',
     'inference: off',
     '',
@@ -103,6 +124,6 @@ export function initProject(root: string, opts: { local?: boolean; force?: boole
   const suites = suitesOf(frameworks)
   noteUnsupported(frameworks, 'init')
   mkdirSync(path.dirname(file), { recursive: true })
-  writeFileSync(file, starterConfig(suites, detectStarters(root)))
+  writeFileSync(file, starterConfig(suites, detectStarters(root), lintLines(root)))
   return { file, written: true, suites, exclude }
 }

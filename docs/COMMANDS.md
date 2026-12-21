@@ -258,7 +258,21 @@ lint_sources:
     map: { "playwright/no-conditional-in-test": no-assert }
   - { tool: biome, run: "npx biome lint --reporter=json e2e" }
   - { tool: prettier, kind: format, run: "npx prettier --check {file}" }
+  - { tool: ruff, format: sarif, run: "ruff check --output-format sarif {files}" }
+  - { tool: phpstan, format: gitlab, run: "vendor/bin/phpstan analyse --error-format=gitlab" }
+  - { tool: lint, kind: check, run: "just lint" }
 ```
+
+Any lint command works, in one of three kinds:
+
+| `kind` | What bbyu reads | For |
+|---|---|---|
+| `lint` (default) | A report of diagnostics. Credo, ESLint and Biome by name; any other tool with `format: sarif` or `format: gitlab` (GitLab Code Quality JSON), which Ruff, PHPStan, Psalm, Semgrep and golangci-lint write | Diagnostics by file and rule |
+| `format` | The exit code per file: 1 means not formatted | Formatters |
+| `check` | The exit code alone: non-zero means it fails | A recipe or script (`just lint`, `npm run lint`) |
+
+`bbyu repo init` lists the linters and lint recipes it finds as a commented
+`lint_sources`, ready to uncomment.
 
 - `bbyu lint --with-native` and `scan`, `findings`, `check` and `baseline` run
   each configured linter. `--lint-report <tool>=<file>` reads a report you
@@ -288,6 +302,8 @@ In `bbyu ab` and `bbyu change diff`, the same sources, and each `kind: format`
 check, give the L axis: they run on the test files that differ between the
 two trees, and a diagnostic only the new tree has is a loss. A formatter
 exiting 1 means "not formatted"; any other non-zero exit leaves L unmeasured.
+A `check` that passes on the old tree and fails on the new one is a loss; one
+that fails on both is not; one that cannot start leaves L unmeasured.
 With no source configured, L reads `not measured` and stays out of the verdict.
 
 ## `bbyu change diff`

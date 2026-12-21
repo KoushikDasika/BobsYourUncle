@@ -7,7 +7,8 @@ import { bbyu } from './helpers/cli.js'
 import { tempDir, tempRepo } from './helpers/tmp.js'
 import { toyProject } from './helpers/toy.js'
 import { ConfigError, parseConfig } from '../src/core/config.js'
-import { collectNative, mapRule, parseBiome, parseCredo, parseEslint, shellExec, type Exec } from '../src/ingest/lint.js'
+import { collectNative, mapRule, parseBiome, parseCredo, parseEslint, parseGitlab, parseSarif, shellExec, type Exec } from '../src/ingest/lint.js'
+import { lintLines } from '../src/engine/init.js'
 import { lintProject, projectFiles } from '../src/engine/lint.js'
 import { measureLintAxis, newItems } from '../src/engine/laxis.js'
 import { parseArm, runExperiment, type RepRunner } from '../src/engine/ab.js'
@@ -182,7 +183,9 @@ describe('lint_sources config', () => {
   it('rejects a formatter without a command and a linter bbyu cannot read', () => {
     expect(() => parseConfig('lint_sources:\n  - { tool: prettier, kind: format }\n')).toThrow(ConfigError)
     expect(() => parseConfig('lint_sources:\n  - { tool: prettier, kind: format }\n')).toThrow(/lint_sources\[0\]\.run.*a formatter needs the check command/)
-    expect(() => parseConfig('lint_sources:\n  - { tool: rubocop }\n')).toThrow(/lint_sources\[0\]\.tool/)
+    expect(() => parseConfig('lint_sources:\n  - { tool: rubocop }\n')).toThrow(/lint_sources\[0\]\.format: needed for rubocop: one of sarif, gitlab/)
+    expect(() => parseConfig('lint_sources:\n  - { tool: lint, kind: check }\n')).toThrow(/a check needs its command/)
+    expect(parseConfig('lint_sources:\n  - { tool: ruff, format: sarif, run: "ruff check" }\n').lint_sources[0]).toMatchObject({ tool: 'ruff', kind: 'lint', format: 'sarif' })
     expect(parseConfig('lint_sources:\n  - { tool: prettier, kind: format, run: "prettier --check" }\n').lint_sources).toEqual([{ tool: 'prettier', kind: 'format', run: 'prettier --check', cwd: '.', map: {}, files: [] }])
   })
 
@@ -273,5 +276,55 @@ describe('the L axis', () => {
     expect(existsSync(path.join(root, '.bbyu/worktrees')) ? readdirSync(path.join(root, '.bbyu/worktrees')) : []).toEqual([])
     const bare = await diffReport(root, parseConfig(''), 'HEAD')
     expect(bare.lint).toMatchObject({ measured: false, required: false, summary: 'not measured: no lint_sources configured' })
+  })
+})
+
+describe('any lint command', () => {
+  const none = { suite: '', a: { reps: [] }, b: { reps: [] } }
+  const sides = () => {
+    const a = tempDir()
+    const b = tempDir()
+    for (const d of [a, b]) {
+      mkdirSync(path.join(d, 'tests'))
+      writeFileSync(path.join(d, 'tests/test_a.py'), '')
+    }
+    const side = (dir: string) => ({ dir, files: ['tests/test_a.py'] })
+    return [side(a), side(b)] as const
+  }
+
+  it('reads SARIF with file URIs and GitLab Code Quality, as Ruff writes them', () => {
+    const sarif = JSON.stringify({ runs: [{ results: [{ ruleId: 'F401', message: { text: '`os` imported but unused' }, locations: [{ physicalLocation: { artifactLocation: { uri: 'file:///w/app/tests/test_a.py' }, region: { startLine: 1, startColumn: 8, endLine: 1, endColumn: 10 } } }] }, { ruleId: 'X', message: { text: 'no place' } }] }] })
+    expect(parseSarif(sarif, '/w/app', '.', 'ruff')).toEqual({ files: ['tests/test_a.py'], diagnostics: [{ tool: 'ruff', rule: 'F401', file: 'tests/test_a.py', start: { line: 1, column: 8 }, end: { line: 1, column: 10 }, message: '`os` imported but unused' }] })
+    const gitlab = JSON.stringify([{ check_name: 'F841', description: 'unused', location: { path: 'tests/test_a.py', positions: { begin: { line: 3, column: 5 } } } }, { check_name: 'phpstan', description: 'x', location: { path: 'src/A.php', lines: { begin: 7 } } }])
+    expect(parseGitlab(gitlab, '/w/app', '.', 'ruff').diagnostics.map((d) => [d.rule, d.file, d.start.line])).toEqual([['F841', 'tests/test_a.py', 3], ['phpstan', 'src/A.php', 7]])
+    expect(() => parseSarif('{}', '/w', '.', 'ruff')).toThrow(/ruff: the SARIF report has no `runs` list/)
+  })
+
+  it('counts a check that passes on A and fails on B as a loss, by its exit code alone', () => {
+    const [source] = parseConfig('lint_sources:\n  - { tool: lint, kind: check, run: "just lint" }\n').lint_sources
+    const [a, b] = sides()
+    const exec = (fail: (cwd: string) => number) => (_c: string, cwd: string) => ({ stdout: '', stderr: '', status: fail(cwd) })
+    const lost = measureLintAxis([source!], a, b, exec((cwd) => (cwd === b.dir ? 2 : 0))).evaluate(none)
+    expect(lost).toMatchObject({ ok: false, measured: true, items: ['(the whole check):1 lint check: `just lint` failed'] })
+    expect(measureLintAxis([source!], a, b, exec(() => 1)).evaluate(none)).toMatchObject({ ok: true, measured: true })
+    expect(measureLintAxis([source!], a, b, exec(() => 127)).evaluate(none)).toMatchObject({ measured: false, summary: expect.stringContaining('could not run (exit 127)') })
+  })
+
+  it('finds a new diagnostic from a tool read by its format', () => {
+    const [source] = parseConfig('lint_sources:\n  - { tool: ruff, format: gitlab, run: "ruff check --output-format gitlab {files}" }\n').lint_sources
+    const [a, b] = sides()
+    const report = (cwd: string) => (cwd === b.dir ? JSON.stringify([{ check_name: 'F401', description: 'unused import', location: { path: 'tests/test_a.py', lines: { begin: 1 } } }]) : '[]')
+    const seen: string[] = []
+    const r = measureLintAxis([source!], a, b, (c, cwd) => (seen.push(c), { stdout: report(cwd), stderr: '', status: 0 })).evaluate(none)
+    expect(r).toMatchObject({ ok: false, items: ['tests/test_a.py:1 ruff F401: unused import'] })
+    expect(seen[0]).toBe('ruff check --output-format gitlab tests/test_a.py')
+  })
+
+  it('init lists the linters and lint recipes it finds, commented out', () => {
+    const root = tempDir()
+    writeFileSync(path.join(root, 'justfile'), 'lint:\n    ruff check\ntest:\n    pytest\n')
+    writeFileSync(path.join(root, '.credo.exs'), '')
+    expect(lintLines(root).slice(2)).toEqual(['# lint_sources:', '#   - { tool: credo, run: "mix credo --format json" }', '#   - { tool: lint, kind: check, run: "just lint" }'])
+    expect(lintLines(tempDir())).toEqual([])
   })
 })
