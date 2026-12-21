@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T02:30:52Z",
+  "description": "### Why\nOn the harness, fs-outside-tmp fired 1,428 times in 207 files with defaults and 662 times in 98 files with `tmp: [tmp_dir, ram_dir]`; every one of 15 read by hand was a path inside a per-test directory reached through a helper (`TestTmp.mkdir!()`), a setup context key or a function parameter (docs/PILOT.md section 2). In Playwright, `page.screenshot({ path: testInfo.outputPath(...) })` is flagged though it writes inside the output directory. On Overdrive the message says every shard shares `user://`, which is wrong where each shard has its own XDG data directory.\n\n### Files\n- src/rules/elixir.ts, src/rules/gdscript.ts, src/rules/playwright.ts, src/rules/common.ts\n- test/rules/*.test.ts, docs/RULES.md, docs/PILOT.md\n\n### Action items\n1. Elixir: report a write only when its path is provably outside the test directories: a literal path, one built from `File.cwd!()`, `Application.app_dir`, `:code.priv_dir`, `\"priv/...\"` or `\"test/fixtures/...\"`. A path from a variable bound by a helper call, a setup context, or a function parameter is unknown and not reported.\n2. Playwright: accept `testInfo.outputPath(...)` and `test.info().outputPath(...)` anywhere in the path argument, options objects included.\n3. GDScript: say that `user://` is shared by every case in a run and by parallel runs that share an XDG data directory, not \"every shard\".\n\n### Verification\n- `pnpm test test/rules`\n- Re-run lint on the pilot clones and record the counts in docs/PILOT.md.\n\n### Acceptance\n- [ ] The 15 harness examples and the Playwright screenshot from docs/PILOT.md are valid cases.\n- [ ] A literal write into the source tree (`File.write!(\"priv/x\", ...)`, `res://reports/x.png`) is still reported.",
+  "id": "byu-2ef.25",
+  "labels": [],
+  "parent": "byu-2ef",
+  "priority": 2,
+  "status": "open",
+  "title": "fs-outside-tmp: report only paths provably outside the test's directories",
+  "type": "bug",
+  "updated_at": "2026-12-21T02:30:52Z"
+}
