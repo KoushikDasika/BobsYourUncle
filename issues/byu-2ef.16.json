@@ -11,9 +11,15 @@
   "id": "byu-2ef.16",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Decisions: (1) Covered files = report-named files + project files matching the source's files globs (default: tool language) under cwd, since Credo/Biome list only files with issues. Alt: report files only (would double-report on clean files later). (2) A mapped native rule replaces bbyu's even when narrower (TestMapKeyAssertionCheck vs weak-assert); project owns the map. Documented in README and PLAN 6.0. (3) scan/findings/check/baseline all run the configured sources so findings don't flap between commands. (4) Biome JSON shape from biome_cli reporter/json.rs (experimental, no local biome); fixture is reconstructed and labeled so in test/fixtures/lint/README.md. Locationless diagnostics skipped. (5) Native diagnostics on files outside lint targets, or whose bbyu rule is off in config, are dropped. (6) Added skipped for Playwright too (ticket named ExUnit/GdUnit) so bbyu's fallback exists when ESLint fails. (7) L: all native diagnostics count (mapped or not), matched on file+source+rule+message, never line; formatter exit 1 = not formatted, other non-zero = L unmeasured; L required once a source is configured (PLAN 4.1), so a failing source makes ab inconclusive. L uses the root config's lint_sources, the same config the suite comes from. Test files for L = suite tests globs + support files, any language. {files}/{file} placeholders added so a run can target only changed files. bbyu diff lints the base in a temporary worktree only when a source is configured. Credo/ESLint fixtures are real runs (credo via --read-from-stdin in hooray-harness; harness tree left clean).",
+      "timestamp": "2026-12-21T02:05:17Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Native linter ingest: Credo, ESLint and Biome diagnostics mapped to bbyu rule ids",
   "type": "feature",
-  "updated_at": "2026-12-21T01:41:51Z"
+  "updated_at": "2026-12-21T02:05:17Z"
 }
