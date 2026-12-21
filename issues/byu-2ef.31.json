@@ -9,9 +9,15 @@
   "id": "byu-2ef.31",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Decisions: (1) CPU busy from /proc/stat deltas (what os.cpus() reads on Linux) through an injected reader, so fixtures work. (2) Per-process GPU from nvidia-smi pmon, not --query-compute-apps: pmon also lists graphics processes (Godot, browsers) and their frame buffer; on the pilot's unified-memory GPU memory.used is [N/A], so used = sum of pmon fb. (3) Run summary is one JSON column runs.load_summary (mean/p95/max/n per metric) instead of 3 columns per metric. (4) Association = Holm-corrected one-sided Mann-Whitney p \u003c 0.05 AND bootstrap 95% lower bound \u003e 0.5+min_effect; verdict only from foreign metrics (cpu_foreign, load_before, gpu foreign) and host memory; total-only associations print as the run's own load. (5) Reading at stop (run exited) has own/foreign unknown, not 0. (6) JUnit timestamp without zone read as local; start times \u003e1 min outside the run are all dropped (tests fall back to run summary). (7) ab.max_gpu_util is percent; arm_gap noise makes the verdict inconclusive like a failed load gate. (8) GPU/memory confirm command points to the byu-2ef.32 sweep (to be wired when .32 lands). Real-host smoke: busy loop own CPU 5% (1 of 20 cores), GPU 96% foreign (llama-server). 751/751 tests, typecheck, elixir formatter test pass.",
+      "timestamp": "2026-12-21T11:16:04Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Load tracking: sample CPU, memory pressure and GPU during runs, and correlate with flakes",
   "type": "feature",
-  "updated_at": "2026-12-21T10:40:04Z"
+  "updated_at": "2026-12-21T11:16:04Z"
 }
