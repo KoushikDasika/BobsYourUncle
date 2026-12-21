@@ -1,1 +1,0 @@
-{application,shop,[{modules,['Elixir.Shop.Cart']},{optional_applications,[]},{applications,[kernel,stdlib,elixir]},{description,"shop"},{registered,[]},{vsn,"0.1.0"}]}.
