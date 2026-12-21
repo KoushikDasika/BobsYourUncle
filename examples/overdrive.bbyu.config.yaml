@@ -38,13 +38,21 @@ suites:
   od-web:
     runner: playwright
     cwd: games/overdrive/game
-    # The journeys play an exported web build: export it first (the gate does).
-    run: "npx playwright test -c e2e"
+    # The gate's web step (hooray-games-wt/gates.sh): a fresh Web export, then the
+    # three journeys on the GPU renderer (always, even though a model server shares the GPU:
+    # SwiftShader runs at a sixth of its frame rate), with the gate's own Playwright install.
+    run: "H=$HOME/.local/share/hooray/godot; mkdir -p build/web {report_dir}/gallery && $GODOT_BIN --headless --path . --import >/dev/null 2>&1; XDG_DATA_HOME=$HOME/.local/share/hooray $GODOT_BIN --headless --path . --export-release Web build/web/index.html >{report_dir}/web-export.log 2>&1 && E2E_RENDERER=gpu NODE_PATH=$H/web-e2e/node_modules PLAYWRIGHT_BROWSERS_PATH=$H/web-e2e/browsers GAME_WEB=$PWD/build/web GAME_BUILD=$(sha256sum build/web/*.pck | cut -d' ' -f1) GALLERY={report_dir}/gallery WEB_RESULTS={report_dir}/results PLAYWRIGHT_JSON_OUTPUT_NAME={report_dir}/report.json node $H/web-e2e/node_modules/@playwright/test/cli.js test --config e2e/playwright.config.js --reporter=json"
+    run_files: "H=$HOME/.local/share/hooray/godot; mkdir -p build/web {report_dir}/gallery && $GODOT_BIN --headless --path . --import >/dev/null 2>&1; XDG_DATA_HOME=$HOME/.local/share/hooray $GODOT_BIN --headless --path . --export-release Web build/web/index.html >{report_dir}/web-export.log 2>&1 && E2E_RENDERER=gpu NODE_PATH=$H/web-e2e/node_modules PLAYWRIGHT_BROWSERS_PATH=$H/web-e2e/browsers GAME_WEB=$PWD/build/web GAME_BUILD=$(sha256sum build/web/*.pck | cut -d' ' -f1) GALLERY={report_dir}/gallery WEB_RESULTS={report_dir}/results PLAYWRIGHT_JSON_OUTPUT_NAME={report_dir}/report.json node $H/web-e2e/node_modules/@playwright/test/cli.js test --config e2e/playwright.config.js --reporter=json {files}"
+    report: "{report_dir}/report.json"
+    format: playwright-json
     tests: ["e2e/*.spec.js"]
-    code: ["scripts/**", "build/**"]
-    workers: 2
+    code: ["scripts/**", "scenes/**"]
+    workers: 3
     timeout: 1800
 budgets: { small_ms: 100, medium_ms: 2000, top_percent: 1, slow_factor: 3 }
-ab: { reps: 5, max_load: 4.0, min_gain: 0.10 }
+# The load guard: this pilot host idles at a load of 5 to 8 from its owner's own
+# services, so a guard at 4 let no flake hunt run (docs/PILOT-FLAKES.md). Set
+# it a margin above the host's idle load.
+ab: { reps: 5, max_load: 12.0, min_gain: 0.10 }
 mutate: { cap: 200, seed: 1 }
 inference: off

@@ -9,6 +9,7 @@ agents guards against slow, shared or weakened tests. It pairs with
 - [docs/PLAN.md](docs/PLAN.md): research, design, decisions and phases.
 - [docs/READING.md](docs/READING.md): the reading list behind the design.
 - [docs/PILOT.md](docs/PILOT.md): the first run on the two pilot repos: ledgers, findings read by hand, false positives, proposed experiments. Their configs are in `examples/`.
+- [docs/PILOT-FLAKES.md](docs/PILOT-FLAKES.md): the pilots' flake baseline: flaky run rates, the causes ranked by seconds lost, the first three fixes, and where the flake tools were wrong.
 - `test/fixtures/pilot/`: sample report files from the two pilot repos.
 - Tickets: beadwork. Run `bw ready`.
 

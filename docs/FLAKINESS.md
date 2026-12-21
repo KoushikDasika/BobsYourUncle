@@ -85,6 +85,16 @@ failing and one passing run's output per flake (section 5) is left to the hunt
 **New and changed tests are hunted first**, at turn end and at verify. The
 matrix is affordable there because the target is a handful of tests.
 
+**As found (byu-2ef.23, [PILOT-FLAKES.md](PILOT-FLAKES.md)).** History from
+gates was nearly worthless on both pilots. A gate keeps only its last report per
+worktree, and a red gate is rerun until it passes, so what survives is mostly
+passes on trees run once: 22 of 31 ingested runs. The floors came out between
+53% and 78%, and the one flake found came from three `bbyu run --reps 3` runs,
+not from history. Ingesting continuously means keeping every gate report as it
+is written, the red ones above all, not collecting what is left afterwards. A
+failure on a tree run only once, or with no tree, is outside the record. One
+such journey failure on Overdrive stays `unknown` for that reason.
+
 ## 4. Cause classes
 
 Each class has a perturbation that reproduces it, static rules that predict it,
@@ -120,6 +130,15 @@ need a person reading the co-failure clusters and the code. A report that
 repeats a test (`--repeat-each`, a repeat in one process) is stored as
 successive attempts rather than one overwriting another.
 
+**As found (byu-2ef.23).** On hooray-harness, a test that fails only inside the
+full suite was classed `order`. The test is the TUI `app_test.exs:357`: a 10 s
+deadline on a turn that retries a refused request five times. It failed 1 of 16
+whole-suite runs in plain order and 5 of 36 shuffled, and the hunt compared the
+shuffled runs with its file-only baseline. An order condition must be compared
+with the whole suite in its usual order, or CPU and concurrency inside the
+suite read as order. For ExUnit, "shuffled" is no condition at all: every run
+draws a random seed. Fixed in byu-2ef.27.
+
 ## 5. Reproduce and attribute
 
 - **The repro is the finding.** A flake finding carries one shell command that
@@ -153,6 +172,12 @@ an assertion loosened, a module turned serial.
 - Otherwise it needs `n = ceil(ln 0.05 / ln(1 − p))` passes in a row, where
   `p` is the fail rate recorded under the repro. That is 5 runs at 50%, 14 at
   20%, 59 at 5%. Above a cap, the answer is "not confirmed: needs n runs".
+
+**As found (byu-2ef.23).** The rate that verify rules out must not come from
+the repro's small tally alone. A repro that failed 2 of 3 lets 3 clean runs
+pass, but the same test failed 6 of 52 unperturbed suite runs, and ruling that
+rate out takes 25 runs. A flake found only in history needs verify too. Both
+are fixed in byu-2ef.27.
 
 `bbyu ab` with the fix as arm B is the general proof: B has no flaky test that
 A lacks, and K and R hold.
@@ -212,6 +237,24 @@ whole-file target. Runs hold their suite in `.bbyu/holds/` while they run, which
 is how the hook sees another bbyu run. A clean hunt adds no note; `bbyu diff`
 shows it, with the rate it rules out.
 
+**As found (byu-2ef.23).** On the pilots, 26 flake-rule diagnostics were read
+by hand. None of them explained a failure in the history:
+
+- `float-equality` was true as stated for 10 of 15 diagnostics, and a flake
+  source for none. The 5 false ones multiply whole numbers by 1.25, 1.5 or 2.0.
+  That arithmetic is exact, so no order changes a bit. The true ones fail on a
+  refactor that reorders the arithmetic, or on another CPU, not on a rerun.
+  The message should say so rather than promise a flip.
+- `unordered-assert` was true as stated for all 8 diagnostics, and a flake
+  source for none. Every one was a `Map.keys/1` of 2 or 3 keys. OTP sorts maps
+  of up to 32 keys by key, so these fail only on an OTP change.
+- `racy-assert` was right for its one diagnostic. `sleep` and `global-state`
+  were wrong for theirs: a deliberate stall (`OS.delay_msec` followed by an
+  await of the frame it delays) and an `afterEach` that resets the variable.
+- `fixed-port`, `tight-timeout`, `quarantine` and `retry-enabled` reported
+  nothing, and a search of both repos for the patterns behind them found
+  nothing they missed.
+
 ## 9. Measures
 
 Added to the suite card and to `bbyu flakes`:
@@ -265,6 +308,34 @@ logs, run the repro, fix the cause in the idiom, run verify.
 - GPU and driver noise in rendered frames has no fix in the test. Avoid pixel
   oracles; assert on state.
 - "Fixed" is a statistical claim unless the repro was deterministic.
+
+**Found on the pilots (byu-2ef.23).**
+
+- The load guard compares the host's load average with `ab.max_load`. A shared
+  host that idles above the guard never lets a hunt perturb anything. Set the
+  guard a margin above the idle load, not at a fixed number. The one-minute
+  average also carries the hunt's own previous run, so a long hunt can stop
+  itself.
+- Gate output that is not a structured report cannot be ingested. ExUnit's
+  text output is one such case: only a JUnit file (or `bbyu run`) gets ExUnit
+  history in.
+- A `playwright-list` log keeps each failure's title but not its error. The
+  stored result has no message and no fingerprint, so failures cannot be
+  grouped.
+- A report that names no commit (GdUnit4 JUnit, most logs) is put on a tree by
+  the worktree's last commit before the report's mtime. That guess is wrong
+  when the worktree had uncommitted changes.
+- A lock wait between async database tests (two sandboxed transactions writing
+  the same seeded row) is a `concurrency` flake that no static rule can see,
+  because the rule would need to know which rows both tests write. History and
+  the run's log show it: the pool's "queued and checked out the connection for
+  longer than" message names the waiting test.
+- A game that fixes ticks per frame is independent of frame rate only if its
+  inputs are too. Overdrive's journeys decide inputs from a status polled in
+  real time, so on a GPU shared with a model server the same tree that passed
+  its gate failed two journeys 7 times in 9 each. That is `environment`. A hunt
+  provokes it only with the same GPU contention, which none of the
+  perturbations of section 4 creates.
 
 ## 13. Sources
 
