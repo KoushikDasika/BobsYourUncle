@@ -7,9 +7,15 @@
   "id": "byu-2ef.26",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Decisions: (1) parseReports concatenates in the order given and runs numberRepeats over the whole list, so a test in two shard reports is kept as attempt 1 and 2 (a duplicate shows, nothing overwritten). (2) One run row; source is the relative paths joined by spaces; the output line says 'from N reports' only when N\u003e1. (3) A malformed report among several is named in the error (b.txt: shard-times line 1); nothing is stored. (4) stryker and muex keep exactly one report (usage error otherwise): a mutant set is one report. Verified: two JUnit shards -\u003e one run, 3 results summed; pnpm test 669 passed.",
+      "timestamp": "2026-12-21T05:26:04Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "ingest: several shard reports as one run",
   "type": "feature",
-  "updated_at": "2026-12-21T05:18:29Z"
+  "updated_at": "2026-12-21T05:26:04Z"
 }
