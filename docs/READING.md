@@ -1,6 +1,7 @@
 # Reading list
 
-Compiled 2026-12-20; flakiness and linter entries added 2026-12-21. Every URL
+Compiled 2026-12-20; flakiness, linter and resource-limit entries added
+2026-12-21. Every URL
 appeared in a search result or was fetched on the day it was added, unless
 marked otherwise. Numbers come from abstracts and summaries, so recheck any
 figure before quoting it.
@@ -120,6 +121,20 @@ figure before quoting it.
 - Playwright: retries and the `flaky` outcome https://playwright.dev/docs/test-retries , command line (`--repeat-each`, `--fail-on-flaky-tests`) https://playwright.dev/docs/test-cli
 - GitLab, test quarantine process. https://handbook.gitlab.com/handbook/engineering/testing/quarantine-process/
 - Airtable, managing flaky tests in a large monorepo. https://medium.com/airtable-eng/how-airtable-manages-flaky-tests-in-a-large-scale-monorepo-5fe09922e90c
+
+Resource limits and containers (for `docs/FLAKINESS.md` 14):
+
+- Docker, resource constraints (`--cpus`, `--memory`, `--memory-swap`). https://docs.docker.com/engine/containers/resource_constraints/
+- Docker, `container update`: change limits on a running container. https://docs.docker.com/reference/cli/docker/container/update/
+- Docker, `container pause`: suspends every process through the freezer cgroup. https://docs.docker.com/reference/cli/docker/container/pause/
+- Linux kernel, CFS bandwidth control: quota, period, `nr_throttled`, `throttled_time`. https://docs.kernel.org/scheduler/sched-bwc.html
+- Linux kernel, control group v2. https://docs.kernel.org/7.2/admin-guide/cgroup-v2.html
+- CPU-Limits kill Performance: Time to rethink Resource Control. https://arxiv.org/html/2510.10747v1
+- Erlang/OTP patch, "Honor CPU quotas when deciding number of online schedulers", and the later cgroup v2 patch. https://build.opensuse.org/projects/home:Ledest:erlang:22/packages/erlang/files/0175-erts-Honor-CPU-quotas-when-deciding-number-of-online.patch?expand=0
+- Erlang in containers under a CPU quota, a worked test. https://gist.github.com/tony612/322e212913344c75c144c12493d75f7c
+- Language runtimes and container limits (host core count against the quota). https://kindatechnical.com/docker-fundamentals/language-runtimes-and-container-limits
+- NVIDIA, per-GPU compute and memory limits with MPS: what can and cannot be capped. https://docs.nvidia.com/dynamo/latest/many-model-serving/per-gpu-compute-and-memory-limits-with-mps
+- Docker forum, a parent slice's `memory.max` overridden for a container. https://forums.docker.com/t/cgroup-memory-max-is-overridden/143620
 
 ## Selection, reduction, budgets
 

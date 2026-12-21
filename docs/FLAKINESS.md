@@ -399,3 +399,107 @@ hardware and watching it fail is the proof.
   a test that waits on time, and noise for one that measures speed.
 - Samples are once a second. A test shorter than two seconds gets a coarse
   reading.
+
+### 14.5 Container backend
+
+Ticket `byu-2ef.33`. A second way to apply a profile, beside `systemd-run`
+and `taskset`. It is opt-in and never the default.
+
+**Why a container.** A container engine puts each run in its own cgroup under
+`system.slice`, where every controller is present. That adds what a user-level
+cgroup cannot do on an ordinary login: IO limits, a small `/dev/shm`, a
+process limit, no network. It also gives one place to read what happened to
+the run.
+
+**Measured on the pilot host, 2026-12-21** (Docker 29.2.1, cgroup v2, systemd
+driver, 20 cores, one GPU). Only the settings were checked, not their effect.
+
+| Started with | Inside the container |
+|---|---|
+| `--cpus 2` | `cpu.max` `200000 100000`; `nproc` 20; Erlang 2 schedulers online; Node `os.availableParallelism()` 2, `os.cpus().length` 20 |
+| `--cpuset-cpus 0-1` | `cpu.max` unlimited; `nproc` 2; Erlang 2 schedulers; Node `os.availableParallelism()` 2, `os.cpus().length` 20 |
+| `--memory 2g --memory-swap 2g` | `memory.max` 2147483648, `memory.swap.max` 0 |
+| `--pids-limit 512` | `pids.max` 512 |
+| `--shm-size 64m` | `/dev/shm` 64M |
+| `--device-write-bps /dev/nvme0n1:10mb` | `io.max` `wbps=10485760` |
+| `--device nvidia.com/gpu=all` | `nvidia-smi` lists the GPU |
+
+**A quota and a core set are two conditions.** Under a quota the process
+still sees every core. Whatever sizes a pool from the host's core count then
+runs far more workers than it has CPU for, and is throttled in every period.
+Playwright 1.63 takes its default worker count as 50% of `os.cpus().length`,
+which is 10 workers under a quota of 2 CPUs on that host. Erlang, and so
+ExUnit's default `max_cases`, followed the quota. Hosted CI usually applies a
+quota or a small machine, so this is a cause of timeouts that a developer
+machine never shows. The `quota-vs-cores` perturbation runs the same tests
+under `cpus: N` and under `cpuset: N`: failing only under the quota is the new
+class `oversubscribed`, and its fix is to size the pool from what the process
+may use, in the stack's own way.
+
+**Profile fields to flags.**
+
+| Field | Flag | Note |
+|---|---|---|
+| `cpus`, `cpu_quota` | `--cpus` | A quota. The process sees every core. |
+| `cpuset` | `--cpuset-cpus` | The process sees fewer cores. |
+| `memory` | `--memory M --memory-swap M` | Swap off, so the cap is hard. |
+| `io` | `--device-read-bps`, `--device-write-bps`, and the `iops` pair | On the block device under the worktree. |
+| `shm` | `--shm-size` | Browsers use `/dev/shm`. |
+| `pids` | `--pids-limit` | |
+| `network` | `--network none` or a named network | `none` proves a suite needs no network. |
+| `gpu` | `--device nvidia.com/gpu=all`, or nothing | Granted or withheld. No partial GPU. |
+
+**Like for like.** A container changes the toolchain, the filesystem and the
+cores a process sees, not only the limit. So the baseline of a container
+sweep is the same image with no limit (`container-full`), never a host run.
+Both arms of an A/B run in one image id. Speed and flake rates are never
+compared across backends or images. A test that passes on the host and fails
+in `container-full` is a finding of class `environment`, which is the
+"works on my machine" case made repeatable.
+
+**Evidence from the run's own cgroup.** Sampled each period and stored with
+the run: `cpu.stat` (`nr_throttled`, `throttled_usec`), `memory.events`
+(`oom`, `oom_kill`), `memory.peak`, `io.stat`, and the cgroup's own pressure
+files. Three uses:
+
+- **Throttled share** (throttled time over wall time), per run and per test
+  window, is a direct measure where load average was a proxy.
+- The cgroup's own pressure is the run's own load, which makes the split of
+  own against foreign load in 14.1 exact.
+- A run killed for memory is recorded as `out-of-memory`. Tests it never
+  reached are `not run`, not `failed`.
+
+**GPU.** A container can be given the GPU or not. Nothing caps its
+utilisation or its GPU memory: the device-memory controller listed no region
+on the pilot host (`dmem.capacity` was empty), and NVIDIA's process-sharing
+limits apply to compute clients and need a mode the shared GPU cannot be put
+in. `gpu: busy` stays the stressor of 14.3. `gpu: none` is the condition of a
+runner with no GPU.
+
+**Costs.**
+
+- The suite must run in an image that holds its whole toolchain. For Godot
+  that means the engine, a display server and GPU drivers.
+- The limit covers the test container only. A database or server outside it
+  is not limited. A shared budget for several containers through a parent
+  slice is not used: reports found during the search say limits set on the
+  parent are not applied reliably.
+- Access to the engine's socket is equal to root on the host. bbyu adds no
+  privileged flag and no socket mount.
+- Start-up time is measured apart from the suite's wall time.
+
+**Pilot note.** No hosted CI workflow file was found at the top of either
+pilot repository on 2026-12-21. Their gates run on the shared host, so the
+profile to hold is the busy host, not a runner size.
+
+**Later, not in the first ticket.**
+
+- Stall injection: `pause` freezes a container through the freezer cgroup
+  without the process seeing a signal. Freezing a service for a short time
+  while the tests wait on it is a direct test of waits and timeouts.
+- Limits changed while a run is in flight (`container update`), to model a
+  neighbour that arrives mid-run.
+- Network delay and loss with `tc netem`, which needs the `NET_ADMIN`
+  capability in the container.
+- Rootless engines. They use the user's delegated controllers, so they have
+  the same IO gap as `systemd-run --user`. Not verified here.
