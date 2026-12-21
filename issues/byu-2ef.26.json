@@ -2,6 +2,7 @@
   "assignee": "Koushik Dasika",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-21T05:26:09Z",
   "created": "2026-12-21T02:30:52Z",
   "description": "### Why\nOverdrive runs GdUnit4 on 8 shards, each writing its own JUnit report. The pilot merged them by hand to get one run of 1,296 cases (docs/PILOT.md). bbyu ingest takes one file.\n\n### Files\n- src/cli/main.ts (ingest), src/ingest/index.ts, test/ingest.test.ts, README.md\n\n### Action items\n1. `bbyu ingest \u003creport\u003e... --suite S --format F` takes several files and stores them as one run, results concatenated.\n2. A test present in two reports keeps both results as attempts, so a duplicate is visible.\n\n### Verification\n- `pnpm test test/ingest.test.ts`\n\n### Acceptance\n- [ ] Two shard files of one suite give one run with the sum of their results.",
   "id": "byu-2ef.26",
@@ -14,8 +15,8 @@
     }
   ],
   "priority": 3,
-  "status": "in_progress",
+  "status": "closed",
   "title": "ingest: several shard reports as one run",
   "type": "feature",
-  "updated_at": "2026-12-21T05:26:04Z"
+  "updated_at": "2026-12-21T05:26:09Z"
 }
