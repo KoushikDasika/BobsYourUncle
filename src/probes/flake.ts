@@ -269,7 +269,7 @@ const condKey = (x: Condition) => JSON.stringify([x.perturbation, x.label, x.ord
 async function runOnce(c: Ctx, cond: Condition, files: string[]): Promise<RunRec> {
   if (c.report.spent + c.maxWall > c.budget) throw new BudgetSpent()
   const sc = c.config.suites[c.suite]!
-  const r = await runSuite(c.root, c.config, c.suite, c.store, { ...runOptions(cond, { root: c.root, config: c.config, files }), purpose: unperturbed(cond, sc) ? 'hunt' : 'probe' })
+  const r = await runSuite(c.root, c.config, c.suite, c.store, { ...runOptions(cond, { root: c.root, config: c.config, files }), purpose: unperturbed(cond, sc) ? 'hunt' : 'probe', label: `${cond.label} (${Math.round(c.report.spent)} s of a budget of ${c.budget} s used)` })
   c.report.runs.push(r.runId)
   c.report.spent += r.wallSeconds
   c.maxWall = Math.max(c.maxWall, r.wallSeconds)

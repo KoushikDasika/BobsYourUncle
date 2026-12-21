@@ -11,6 +11,7 @@ import path from 'node:path'
 import type { BbyuConfig, LintSourceConfig, LintTool } from '../core/config.js'
 import { LINT_TOOLS } from '../core/config.js'
 import { matchAny, normalizePath } from '../core/glob.js'
+import { note } from '../core/progress.js'
 import { languageOf } from '../lang/source.js'
 import type { Lang, Position } from '../rules/types.js'
 
@@ -280,6 +281,7 @@ function withFiles(root: string, s: LintSourceConfig, files: string[]): string |
 /** Run a source's command (`run`: its configured command with `{files}` filled in) and return what it printed; errors name the configured command. */
 function runSource(root: string, s: LintSourceConfig, exec: Exec, run = s.run): string {
   if (!s.run || !run) throw new LintSourceError(`${s.tool}: no run command configured and no --lint-report given`)
+  note(`lint: ${s.tool}`)
   const r = exec(run, path.resolve(root, normalizePath(s.cwd)))
   if (!r.stdout.trim()) throw new LintSourceError(`${s.tool}: \`${s.run}\` exited ${r.status ?? 'on a signal'} and printed no report${r.stderr.trim() ? `: ${r.stderr.trim().split('\n')[0]}` : ''}`)
   return r.stdout

@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { note } from '../core/progress.js'
 import type { BbyuConfig } from '../core/config.js'
 import type { Axis, AxisResult } from '../engine/axes.js'
 import { AXIS_NAMES } from '../engine/axes.js'
@@ -58,6 +59,7 @@ export async function killsForArm(root: string, store: Store, suite: string, arm
   const known = storedKills(store, set.id, context)
   const skip = waived(store, set.id)
   const todo = set.mutants.filter((m) => !known.has(m.id) && !skip.has(m.id))
+  if (todo.length) note(`kills: ${todo.length} mutant${todo.length === 1 ? '' : 's'} to run`)
   if (todo.length) await runKills(root, store, { suite, config: arm.config, ref: arm.ref, variant: arm.variant, setId: set.id, mutants: todo, context })
   const live = loadMutants(store, set.id).filter((m) => !skip.has(m.id))
   const stored = storedKills(store, set.id, context)
@@ -128,10 +130,12 @@ export async function measureKillAxis(root: string, store: Store, suite: string,
     total += s.total
     const mutants = [...s.killedA.values()].map((r) => r.mutant)
     if (!mutants.length) continue
+    note(`kills: arm B on the ${mutants.length} arm A killed`)
     const resB = await runKills(root, store, { suite, config: b.config, ref: b.ref, variant: b.variant, setId: s.setId, mutants, context: `exp:${expId}:B`, unreliable })
     const survivors = resB.filter((r) => !isKill(r.outcome)).map((r) => r.mutant)
     let confirmed = new Set(survivors.map((m) => m.id))
     if (survivors.length) {
+      note(`kills: arm A again on the ${survivors.length} B lost, to rule out a flake`)
       const again = await runKills(root, store, { suite, config: a.config, ref: a.ref, variant: a.variant, setId: s.setId, mutants: survivors, context: `exp:${expId}:A-confirm`, unreliable })
       confirmed = new Set(again.filter((r) => isKill(r.outcome)).map((r) => r.mutant.id))
     }

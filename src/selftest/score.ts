@@ -15,6 +15,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Nomination } from '../claims/nominations.js'
 import { loadConfig, type BbyuConfig } from '../core/config.js'
+import { note } from '../core/progress.js'
 import { freeFiles } from '../lang/source.js'
 import { lintProject, lintTargets } from '../engine/lint.js'
 import { buildIndex } from '../lang/index.js'
@@ -135,8 +136,9 @@ export async function selftest(target: string, opts: { rules?: string[]; maxFile
     const asserting = new Set(Object.values(indexed.asserting).flatMap((s) => [...s]))
     let injections = 0
     // The clean lint parsed every target into the cache.
-    for (const parsed of sampled.map((f) => cache.get(f)).filter((f): f is ParsedFile => !!f)) {
+    for (const [i, parsed] of sampled.map((f) => cache.get(f)).filter((f): f is ParsedFile => !!f).entries()) {
       const file = parsed.path
+      note(`selftest: file ${i + 1} of ${sampled.length}: ${file}`)
       const before = clean.filter((d) => d.file === file)
       const avoid = (rule: string, line: number) => before.some((d) => d.rule === rule && d.start.line === line)
       for (const inj of inject(parsed, rules, { avoid, asserting })) {

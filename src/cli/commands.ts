@@ -454,7 +454,7 @@ export function nearest(words: readonly string[]): string {
 // ---------------------------------------------------------------- help
 
 const HEAD = 'bbyu: test-suite evaluator (prove a suite got faster at the same quality)'
-const FOOT = ['Global options: --root <dir>. Exit codes: 0 ok, 1 a check or gate failed, 2 usage error.']
+const FOOT = ['Global options: --root <dir>; --quiet shows no progress, --verbose shows the tests\' output too. Exit codes: 0 ok, 1 a check or gate failed, 2 usage error.']
 const indent = (text: string, pad: string) => text.split('\n').map((l) => pad + l)
 
 /** One command's usage: each form, then what it does. */

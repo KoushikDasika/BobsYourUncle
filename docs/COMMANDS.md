@@ -18,6 +18,28 @@ what each command reports, its config and its JSON. `bbyu help <group>` and
 - `bbyu harness mcp` serves `bbyu_prime`, `bbyu_triage`, `bbyu_status`, `bbyu_findings`, `bbyu_explain`, `bbyu_ack` (with `false_positive`), the gap tools `bbyu_gaps`, `bbyu_gap_add` and `bbyu_report_draft` (which only drafts), `bbyu_ledger`, `bbyu_flakes`, the flake tools `bbyu_flake_hunt`, `bbyu_flake_repro`, `bbyu_flake_verify` and `bbyu_flake_nominate`, `bbyu_diff`, `bbyu_ab_last`, `bbyu_advise`, and the claim tools `bbyu_claims_pending`, `bbyu_claims_set`, `bbyu_claims_pairs`, `bbyu_claims_judge`, `bbyu_weak_oracle`. The tool names did not change with the groups.
 
 
+## While it runs
+
+`bbyu suite run` shows the tests' output on stdout as it comes. A copy stays in
+`.bbyu/reports/<suite>/<run>/output.log`.
+
+Every other command that runs tests says on stderr what it is doing: which run
+of how many, how each ended, why it waits, and about how long is left:
+
+```
+bbyu 16:38:22 e2e: run 5 of 12, arm A, repetition 2; about 17 min left
+bbyu 16:40:20 e2e: passed in 118 s, 526 results
+bbyu 16:40:21 waiting: load 14.02 above ab.max_load 12 (3 of at most 60 waits)
+bbyu 16:58:10 e2e: mutant 3 of 20, ../lib/chat.ex:238, 8 test files; about 25 min left
+bbyu 16:59:40 ../lib/chat.ex:238 killed
+```
+
+On a terminal the tests' output is shown between these lines. In a log or an
+agent's shell it is left out; `--verbose` puts it in. `--quiet` turns all of
+it off. The report itself goes to stdout, so `bbyu ab > report.txt` and
+`--json` hold nothing else. Ctrl-C stops the tests with bbyu, and runs the
+suite's `stop` command.
+
 ## Your own test command
 
 A suite names its test runner and, when the tests start some other way than

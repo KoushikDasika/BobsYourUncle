@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { note, timeLeft } from '../core/progress.js'
 import type { BbyuConfig } from '../core/config.js'
 import type { TestStatus } from '../core/model.js'
 import { canRunFiles, runSuite, unfinished, unfinishedText, type ExceptTest, type RunOutcome } from '../runners/run.js'
@@ -145,7 +146,7 @@ function stoppedRun(run: RunOutcome, timeoutSeconds: number): [KillOutcome, numb
   return null
 }
 
-async function killOne(root: string, store: Store, o: KillRunOptions, tree: string, m: Mutant, base: Baseline, map: ReturnType<typeof buildTestMap>): Promise<KillResult> {
+async function killOne(root: string, store: Store, o: KillRunOptions, tree: string, m: Mutant, base: Baseline, map: ReturnType<typeof buildTestMap>, which: string, left: string): Promise<KillResult> {
   const suite = o.config.suites[o.suite]
   const file = path.join(tree, suite.cwd, m.file)
   const checked = await mutatedText(path.join(tree, suite.cwd), m)
@@ -162,7 +163,7 @@ async function killOne(root: string, store: Store, o: KillRunOptions, tree: stri
     for (const files of groups) {
       const recorded = files ? files.reduce((s, f) => s + (base.fileSeconds.get(f) ?? 0), 0) : [...base.fileSeconds.values()].reduce((s, x) => s + x, 0)
       const timeoutSeconds = Math.max(o.minTimeout ?? 5, 3 * (recorded + base.overhead))
-      const run: RunOutcome = await runSuite(root, o.config, o.suite, store, { tree, variant: o.variant ?? undefined, files, purpose: 'mutant', timeoutSeconds, ...(o.except ? { except: o.except } : {}) })
+      const run: RunOutcome = await runSuite(root, o.config, o.suite, store, { tree, variant: o.variant ?? undefined, files, purpose: 'mutant', timeoutSeconds, label: `${which}, ${m.file}:${m.line}${files ? `, ${files.length === 1 ? files[0] : `${files.length} test files`}` : ''}${left}`, ...(o.except ? { except: o.except } : {}) })
       const stopped = stoppedRun(run, timeoutSeconds)
       if (stopped) return done(...stopped)
       const all = [...statuses(store, run.runId)]
@@ -200,9 +201,18 @@ export async function runKills(root: string, store: Store, o: KillRunOptions): P
     const map = buildTestMap(path.join(trees[0], suite.cwd), suite, o.config)
     const queue = [...o.mutants]
     const results: KillResult[] = []
+    const seconds: number[] = []
     await Promise.all(
       trees.map(async (tree) => {
-        for (let m = queue.shift(); m; m = queue.shift()) results.push(await killOne(root, store, o, tree, m, base, map))
+        for (let m = queue.shift(); m; m = queue.shift()) {
+          const which = `mutant ${o.mutants.length - queue.length} of ${o.mutants.length}`
+          const left = timeLeft(seconds, (queue.length + 1) / workers)
+          const from = Date.now()
+          const r = await killOne(root, store, o, tree, m, base, map, which, left)
+          seconds.push((Date.now() - from) / 1000)
+          results.push(r)
+          note(`${m.file}:${m.line} ${r.outcome}${r.detail ? ` (${r.detail})` : ''}`)
+        }
       }),
     )
     const order = new Map(o.mutants.map((m, i) => [m.id, i]))

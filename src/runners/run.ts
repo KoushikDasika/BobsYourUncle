@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CONTAINER_FULL, type BbyuConfig, type SuiteConfig, type VariantConfig } from '../core/config.js'
+import { followOutput, note, span } from '../core/progress.js'
 import { gitDirty, gitHead, gitTreeHash } from '../core/git.js'
 import { isToolRunner, type ReportFormat, type RunEnvironment, type RunPurpose, type RunStatus, type ToolRunner } from '../core/model.js'
 import { parseReport } from '../ingest/index.js'
@@ -12,6 +13,7 @@ import { holdSuite } from './hold.js'
 import { createArgs, engineVersion, ensureImage, execContainer, type ContainerExec, type ContainerRun } from './container.js'
 import { hostMachine, resolveProfile, type AppliedProfile } from './profile.js'
 import { checkStarts, containerCgroup, procReader, startSampling, type CgroupTotals, type LoadSummary, type Sample, type SamplerOptions } from './sampler.js'
+import { onInterrupt } from './interrupt.js'
 import { shellQuote } from './quote.js'
 import { inContainer, MIX_WRAPPER, TOOLS, takingArgs, withFlags, type Tool } from './tools.js'
 
@@ -248,6 +250,8 @@ export interface ExecResult {
 }
 
 const TIME = '/usr/bin/time'
+/** From asking an interrupted run to end to ending it. */
+const INTERRUPT_MS = 1000
 
 /**
  * Run a shell command in its own process group with a timeout. Output goes to
@@ -272,17 +276,24 @@ export function execCommand(command: string, opts: { cwd: string; env: Record<st
       killGroup(child.pid, sig)
       for (const p of tree) signal(p, sig)
     }
+    const settled = onInterrupt(async () => {
+      stopTree('SIGTERM')
+      await new Promise((r) => setTimeout(r, INTERRUPT_MS))
+      stopTree('SIGKILL')
+    })
     const timer = setTimeout(() => {
       timedOut = true
       stopTree('SIGTERM')
       setTimeout(() => stopTree('SIGKILL'), 2000).unref()
     }, opts.timeoutSeconds * 1000)
     child.on('error', (e) => {
+      settled()
       clearTimeout(timer)
       closeSync(fd)
       reject(e)
     })
     child.on('close', (code, signal) => {
+      settled()
       clearTimeout(timer)
       if (timedOut) stopTree('SIGKILL')
       closeSync(fd)
@@ -351,6 +362,8 @@ export interface RunOptions {
   /** Run only these test files (relative to the suite's cwd), through run_files. */
   files?: string[]
   purpose?: RunPurpose
+  /** What this run is, for the person watching (`arm A, repetition 2`); its purpose by default. */
+  label?: string
   /** Directory standing in for the project root, e.g. a worktree. Defaults to `root`. */
   tree?: string
   experimentId?: number
@@ -503,6 +516,10 @@ async function execSampled(root: string, config: BbyuConfig, name: string, comma
   const release = holdSuite(root, name)
   const sampling = startSampling(config.load.sample_ms, o.opts.sampling)
   const stopBeside = startBeside(o.opts.profile?.beside ?? null, o.cwd, path.join(o.reportDir, 'beside.log'))
+  const settled = onInterrupt(() => {
+    stopBeside()
+    return stopLeftovers(o.stop, o)
+  })
   try {
     const exec = await execCommand(command, { cwd: o.cwd, env: o.env, timeoutSeconds: o.timeoutSeconds, logFile: path.join(o.reportDir, 'output.log'), onSpawn: (pid) => sampling.attach(pid) })
     const samples = sampling.stop(o.startedAt)
@@ -511,6 +528,7 @@ async function execSampled(root: string, config: BbyuConfig, name: string, comma
     sampling.stop()
     throw e
   } finally {
+    settled()
     stopBeside()
     release()
   }
@@ -687,6 +705,20 @@ function statusOf(exec: ExecResult, oom: boolean, reportError: string | undefine
   return exec.exitCode === 0 ? 'passed' : 'failed'
 }
 
+const PURPOSE_TEXT: Partial<Record<RunPurpose, string>> = { baseline: 'the unchanged suite, to compare with', mutant: 'a mutant', probe: 'a probe run', hunt: 'a run as it is', replay: 'a past bug put back', triage: 'one full run' }
+
+/** What a run is, when its caller does not say. */
+function purposeText(opts: RunOptions): string {
+  const what = PURPOSE_TEXT[purposeOf(opts)] ?? 'running'
+  return opts.files ? `${what}, ${opts.files.length === 1 ? opts.files[0] : `${opts.files.length} test files`}` : what
+}
+
+/** How a run ended, in a line. */
+function endText(status: RunStatus, results: readonly { status: string }[], wallSeconds: number): string {
+  const failed = results.filter((r) => r.status === 'failed' || r.status === 'error').length
+  return `${status} in ${span(wallSeconds)}, ${results.length} result${results.length === 1 ? '' : 's'}${failed ? `, ${failed} failed` : ''}`
+}
+
 /** Why the run was made: as asked, else an experiment's arm or a plain suite run. */
 const purposeOf = (opts: RunOptions): RunPurpose => opts.purpose ?? (opts.experimentId ? 'experiment' : 'suite')
 
@@ -716,7 +748,9 @@ async function setUp(root: string, suite: SuiteConfig, name: string, p: Prepared
   const mark = path.join(p.tree, '.bbyu', `setup-${name}`)
   if (existsSync(mark)) return
   const logFile = path.join(p.reportDir, 'setup.log')
-  const r = await execCommand(sub(suite.setup, p.reportDir), { cwd: p.cwd, env: p.cmd.env, timeoutSeconds: suite.timeout, logFile })
+  note(`${name}: setup in a new worktree: ${suite.setup}`)
+  const unfollow = followOutput(logFile)
+  const r = await execCommand(sub(suite.setup, p.reportDir), { cwd: p.cwd, env: p.cmd.env, timeoutSeconds: suite.timeout, logFile }).finally(unfollow)
   if (r.timedOut || r.exitCode !== 0) throw new RunError(`suite ${name}: setup ${r.timedOut ? `did not finish in ${suite.timeout} s` : `failed (exit ${r.exitCode})`} in ${p.tree}; see ${logFile}`)
   mkdirSync(path.dirname(mark), { recursive: true })
   writeFileSync(mark, '')
@@ -730,7 +764,9 @@ export async function runSuite(root: string, config: BbyuConfig, name: string, s
   const loadBefore = os.loadavg()[0]
   const startedAt = Date.now()
   const before = stampOf(p.report)
-  const { exec, samples, cgroup, container, stopNote } = await execute(root, config, name, p, opts, startedAt)
+  note(`${name}: ${opts.label ?? purposeText(opts)}`)
+  const unfollow = followOutput(path.join(reportDir, 'output.log'))
+  const { exec, samples, cgroup, container, stopNote } = await execute(root, config, name, p, opts, startedAt).finally(unfollow)
   const loadAfter = os.loadavg()[0]
 
   const finishedAt = Date.now()
@@ -738,6 +774,7 @@ export async function runSuite(root: string, config: BbyuConfig, name: string, s
   const killed = memoryKill(container, cgroup)
   const oom = !exec.timedOut && outOfMemory(exec.exitCode, killed)
   const status = statusOf(exec, oom, reportError)
+  note(`${name}: ${endText(status, results, exec.wallSeconds)}`)
   const environment = environmentOf(profile, container, cgroup)
   const notRun = oom ? unreachedCount(store, name, results) : 0
   const runId = store.recordRun(

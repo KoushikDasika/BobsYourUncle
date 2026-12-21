@@ -6,6 +6,7 @@ import { existsSync, readFileSync as readText } from 'node:fs'
 import path from 'node:path'
 import { loadConfig } from '../core/config.js'
 import { commitTreeHash } from '../core/git.js'
+import { withProgress } from '../core/progress.js'
 import { REPORT_FORMATS, type ReportFormat } from '../core/model.js'
 import { initProject } from '../engine/init.js'
 import { doctor, type Check } from '../report/doctor.js'
@@ -108,7 +109,7 @@ function ingestMutation(io: Io, root: string, cwd: string, suite: string, format
   return 0
 }
 
-export async function runCommand({ args, root, io }: Ctx): Promise<number> {
+export async function runCommand({ args, root, io, live }: Ctx): Promise<number> {
   const variant = args.opt('--variant')
   const profileName = args.opt('--profile')
   const reps = args.int('--reps', 1, 1)
@@ -124,7 +125,8 @@ export async function runCommand({ args, root, io }: Ctx): Promise<number> {
   let worst = 0
   try {
     for (let i = 1; i <= reps; i++) {
-      const r = await runSuite(root, config, suite, store, { variant, timeoutSeconds, ...(profile ? { profile } : {}) })
+      // The tests' output is what this command is for: on stdout, whoever reads it.
+      const r = await withProgress(live?.onStdout ?? null, () => runSuite(root, config, suite, store, { variant, timeoutSeconds, ...(profile ? { profile } : {}), label: `repetition ${i} of ${reps}` }))
       const label = `${suite}${variant ? `@${variant}` : ''}${profile ? ` on ${profile.name}` : ''} rep ${i}/${reps}`
       for (const l of runLines(r, label, root)) line(io, l)
       if (r.status !== 'passed') worst = 1

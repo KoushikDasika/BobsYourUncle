@@ -25,7 +25,8 @@ import { FindingError } from '../engine/baseline.js'
 import { DiffError } from '../engine/diff.js'
 import { existsSync } from 'node:fs'
 import { allHelp, commandsMarkdown, commandUsage, groupHelp, GROUPS, mainHelp, ownArgs, resolve, spelling, type Command, type Group } from './commands.js'
-import { line, version, type Ctx, type Io } from './ctx.js'
+import { line, version, type Ctx, type Io, type Live } from './ctx.js'
+import { withProgress } from '../core/progress.js'
 
 export type { Ctx, Io } from './ctx.js'
 
@@ -42,6 +43,44 @@ interface Opts {
   io?: Io
   stdin?: () => Promise<string>
   streams?: Ctx['streams']
+  /** Someone watches the command work: the CLI itself, not the MCP server's calls. `terminal`: on a terminal. */
+  watched?: { terminal: boolean }
+}
+
+/** The process's own streams. A reader that went away (`| head`) ends the printing, not the command. */
+function processIo(): Io {
+  const to = (s: NodeJS.WriteStream) => {
+    let open = true
+    if (!s.listenerCount('error'))
+      s.on('error', (e: NodeJS.ErrnoException) => {
+        if (e.code !== 'EPIPE') throw e
+        open = false
+      })
+    return (text: string) => void (open && s.write(text))
+  }
+  return { out: to(process.stdout), err: to(process.stderr) }
+}
+
+const clock = () => new Date().toTimeString().slice(0, 8)
+
+/**
+ * The live view of a command: its lines on stderr, so stdout holds the report
+ * alone. The tests' output joins them on a terminal or with `--verbose`: a
+ * command may run the suite hundreds of times, and a log or an agent wants the
+ * lines, not all of that.
+ */
+function liveView(io: Io, terminal: boolean, verbose: boolean): Live {
+  let midLine = false
+  const show = (write: (s: string) => void) => (s: string) => {
+    if (!s) return
+    write(s)
+    midLine = !s.endsWith('\n')
+  }
+  const note = (text: string) => {
+    io.err(`${midLine ? '\n' : ''}bbyu ${clock()} ${text}\n`)
+    midLine = false
+  }
+  return { progress: { note, ...(terminal || verbose ? { output: show(io.err) } : {}) }, onStdout: { note, output: show(io.out) } }
 }
 
 const isGroup = (w: string | undefined): w is Group => GROUPS.some((g) => g.name === w)
@@ -80,7 +119,8 @@ function oldNote(argv: readonly string[], typed: string, command: Command, io: I
 
 /** Run the CLI. Returns the exit code; never calls process.exit. */
 export async function main(argv: readonly string[], opts: Opts = {}): Promise<number> {
-  const io: Io = opts.io ?? { out: (s) => process.stdout.write(s), err: (s) => process.stderr.write(s) }
+  const io: Io = opts.io ?? processIo()
+  const watched = opts.watched ?? (opts.io ? undefined : { terminal: !!process.stderr.isTTY })
   const own = ownArgs(argv)
   const first = own.find((a) => !a.startsWith('--'))
   if (first === 'version' || (first === undefined && own.includes('--version'))) {
@@ -107,7 +147,7 @@ export async function main(argv: readonly string[], opts: Opts = {}): Promise<nu
     return 0
   }
   if (r.via === 'old') oldNote(argv, r.typed, r.command, io)
-  return run(r.command, r.via === 'shortcut' ? `bbyu ${r.command.name}` : spelling(r.command), r.argv, io, opts)
+  return run(r.command, r.via === 'shortcut' ? `bbyu ${r.command.name}` : spelling(r.command), r.argv, io, { ...opts, ...(watched ? { watched } : {}) })
 }
 
 async function run(command: Command, spelled: string, argv: string[], io: Io, opts: Opts): Promise<number> {
@@ -119,13 +159,19 @@ async function run(command: Command, spelled: string, argv: string[], io: Io, op
     const rootOpt = args.opt('--root')
     root = rootOpt ? path.resolve(opts.cwd ?? process.cwd(), rootOpt) : findRoot(opts.cwd ?? process.cwd())
     const here = root
+    // Not what follows `--`: that is another program's command line.
+    const own = ownArgs(argv)
+    const quiet = own.includes('--quiet') && args.flag('--quiet')
+    const verbose = own.includes('--verbose') && args.flag('--verbose')
+    const live = opts.watched && !quiet && !command.quiet ? liveView(io, opts.watched.terminal, verbose) : null
     const invoke: Ctx['invoke'] = async (a) => {
       let out = ''
       let err = ''
       const code = await main(a, { cwd: here, io: { out: (s) => (out += s), err: (s) => (err += s) }, stdin: async () => '' })
       return { code, out, err }
     }
-    return await command.run({ args, root, io, stdin: opts.stdin ?? readStdin, version: version(), invoke, ...(opts.streams ? { streams: opts.streams } : {}) })
+    const ctx: Ctx = { args, root, io, stdin: opts.stdin ?? readStdin, version: version(), invoke, live, ...(opts.streams ? { streams: opts.streams } : {}) }
+    return await withProgress(live?.progress ?? null, () => command.run(ctx))
   } catch (e) {
     return failed(e, command, spelled, io)
   } finally {

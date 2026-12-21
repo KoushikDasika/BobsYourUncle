@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import type { Readable, Writable } from 'node:stream'
 import type { Args } from './args.js'
+import type { Progress } from '../core/progress.js'
 
 /** What every command handler gets (PLAN 15): its arguments with the command words taken off, the root, and the streams. */
 
@@ -12,6 +13,13 @@ export interface Io {
 /** A bbyu command line run in-process: its exit code and what it printed. */
 export type Invoke = (argv: string[]) => Promise<{ code: number; out: string; err: string }>
 
+/** Who watches: the stream progress lines go to, and whether the tests' output is wanted beside them. */
+export interface Live {
+  progress: Progress
+  /** Shows the tests' output on stdout, for the command whose point it is. */
+  onStdout: Progress
+}
+
 export interface Ctx {
   args: Args
   root: string
@@ -20,6 +28,8 @@ export interface Ctx {
   version: string
   /** Runs another bbyu command line in-process, with no stdin (what `bbyu harness mcp` serves). */
   invoke: Invoke
+  /** What to show while the command works; null when nobody watches (the MCP server, a hook, `--quiet`). */
+  live: Live | null
   /** The raw streams `bbyu harness mcp` serves on; process stdin and stdout by default. */
   streams?: { stdin: Readable; stdout: Writable }
 }

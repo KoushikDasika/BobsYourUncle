@@ -277,7 +277,7 @@ async function replayCase(root: string, store: Store, o: ReplayArmOptions, c: Re
   try {
     execFileSync('git', ['apply', '-'], { cwd: o.tree, input: c.patch, stdio: ['pipe', 'ignore', 'pipe'] })
     const subset = files !== null && canRunFiles(sc, variant) ? files : undefined
-    r = await runSuite(root, o.config, o.suite, store, { tree: o.tree, variant, files: subset, purpose: 'replay', timeoutSeconds: o.timeoutSeconds })
+    r = await runSuite(root, o.config, o.suite, store, { tree: o.tree, variant, files: subset, purpose: 'replay', timeoutSeconds: o.timeoutSeconds, label: `with the fix ${short(c.commit)} taken back` })
   } finally {
     restore(o.tree, saved)
   }

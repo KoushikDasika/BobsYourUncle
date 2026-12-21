@@ -10,6 +10,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { findConfigFile, loadConfig, parseConfig, type BbyuConfig, type SuiteConfig } from '../core/config.js'
 import { detectFrameworks, detectReports, detectStacks, detectStarters, detectTools, noteUnsupported, suitesOf, type DetectedSuite, type Evidence, type Framework, type FoundReport, type Stack, type Starter, type Tool } from '../core/detect.js'
 import { gapFingerprint, noteGap, peekGaps } from '../core/gaps.js'
+import { note } from '../core/progress.js'
 import { matchAny } from '../core/glob.js'
 import { isToolRunner, type ReportFormat } from '../core/model.js'
 import { ParseError, parseReports } from '../ingest/index.js'
@@ -145,6 +146,7 @@ async function staticPass(root: string, config: BbyuConfig, files: string[], max
   const targets = testFiles(files, config)
   const cut = targets.length > max ? `linted the first ${max} of ${targets.length} test files; bbyu lint reads them all` : null
   const cache = new Map<string, ParsedFile | null>()
+  note(`reading ${Math.min(targets.length, max)} test files`)
   const r = await lintProject(root, config, { ...(cut ? { paths: targets.slice(0, max) } : {}), cache })
   noteForeignTests(root, files)
   const parsed = [...cache.values()].filter((p): p is ParsedFile => !!p)

@@ -1,3 +1,4 @@
+import { note, timeLeft } from '../core/progress.js'
 import { noteGap } from '../core/gaps.js'
 import os from 'node:os'
 import path from 'node:path'
@@ -111,6 +112,8 @@ export interface PreparedArm {
 }
 
 export interface RepInfo {
+  /** Which run of the experiment this is, for the person watching. */
+  label?: string
   cold: boolean
   rep: number
   experimentId: number
@@ -213,7 +216,7 @@ export interface AbOptions {
 export function suiteRepRunner(root: string, suite: string, store: Store, timeoutSeconds?: number, profile?: AppliedProfile): RepRunner {
   return async (arm, info) => {
     const seeded = info.orderSeed === undefined ? {} : seedOptions(arm.config.suites[suite]!, arm.spec.variant, info.orderSeed)
-    const r = await runSuite(root, arm.config, suite, store, { tree: arm.tree, variant: arm.spec.variant ?? undefined, experimentId: info.experimentId, timeoutSeconds, ...seeded, ...(profile ? { profile } : {}) })
+    const r = await runSuite(root, arm.config, suite, store, { tree: arm.tree, variant: arm.spec.variant ?? undefined, experimentId: info.experimentId, timeoutSeconds, ...seeded, ...(profile ? { profile } : {}), ...(info.label ? { label: info.label } : {}) })
     const m = r.load?.metrics
     return { runId: r.runId, status: r.status, wallSeconds: r.wallSeconds, cpuSeconds: r.cpuSeconds, ...observedOutcomes(store, r.runId), ...(r.load ? { foreign: { cpu: m?.cpu_foreign?.mean ?? null, gpu: m?.gpu_util_foreign?.mean ?? null } } : {}) }
   }
@@ -327,19 +330,24 @@ async function execute(
   // Why a repetition may not start now: the load average, or the GPU, above its gate.
   const busy = (l: number, g: number | null) =>
     l > st.maxLoad ? `load ${l.toFixed(2)} above ab.max_load ${st.maxLoad}` : st.maxGpu !== null && g !== null && g > st.maxGpu ? `GPU ${Math.round(g)}% above ab.max_gpu_util ${st.maxGpu}%` : null
-  for (const step of schedule) {
+  const walls: number[] = []
+  for (const [i, step] of schedule.entries()) {
     let l = load()
     let g = readGpu()
     for (let why = busy(l, g); why; why = busy(l, g)) {
       records.push({ ...step, skipped: true, load: l, ...(g === null ? {} : { gpu: g }), reason: why })
       skipped++
       if (skipped > st.maxRetries) return { records, skipped, noise: `${skipped} repetitions started above ab.max_load ${st.maxLoad}${st.maxGpu === null ? '' : ` or ab.max_gpu_util ${st.maxGpu}%`}; gave up after ab.max_retries ${st.maxRetries}` }
+      note(`waiting: ${why} (${skipped} of at most ${st.maxRetries} waits)`)
       await sleep(Math.min(60_000, 2_000 * skipped))
       l = load()
       g = readGpu()
     }
-    const info: RepInfo = { cold: step.cold, rep: step.rep, experimentId: expId, ...(step.flake ? { flake: true, orderSeed: step.orderSeed } : {}) }
+    const label = `run ${i + 1} of ${schedule.length}, arm ${step.arm}, ${step.cold ? 'cold (not counted)' : step.flake ? 'for flakes (not timed)' : `repetition ${step.rep}`}${timeLeft(walls, schedule.length - i)}`
+    const info: RepInfo = { cold: step.cold, rep: step.rep, experimentId: expId, label, ...(step.flake ? { flake: true, orderSeed: step.orderSeed } : {}) }
     records.push({ ...step, skipped: false, load: l, ...(g === null ? {} : { gpu: g }), result: await run(arms[step.arm], info) })
+    const wall = records.at(-1)!.result!.wallSeconds
+    if (!step.cold && wall !== null) walls.push(wall)
   }
   return { records, skipped, noise: null }
 }
@@ -534,6 +542,7 @@ async function measureAxes(root: string, store: Store, opts: AbOptions, expId: n
   const out: Axis[] = []
   if (opts.kills !== false && !given.has('K')) out.push(await killAxis(root, store, opts.suite, expId, arms, st, unreliable))
   if (opts.replay !== false && !given.has('R') && countCases(store, opts.suite)) out.push(await replayAxis(root, store, opts.suite, expId, arms, opts.timeoutSeconds, unreliable))
+  if (!given.has('L') && st.lintSources.length) note(`lint: ${st.lintSources.map((s) => s.tool).join(', ')} on both arms`)
   if (!given.has('L')) out.push(measureLintAxis(st.lintSources, { dir: arms.A.tree, files: st.tests }, { dir: arms.B.tree, files: st.tests }, opts.exec))
   return out
 }
