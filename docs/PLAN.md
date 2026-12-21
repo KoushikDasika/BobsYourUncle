@@ -485,7 +485,7 @@ Rules for all of them:
 ### 7.1 Shape
 
 TypeScript on Node ≥ 22.5, `node:sqlite`, tree-sitter WASM, vitest, pnpm. The
-same stack as bmu, so the two read alike and could share code later. MIT.
+same stack as bmu, so the two read alike and could share code later. MITNC-1.0.
 
 ```
 bin/bbyu.js

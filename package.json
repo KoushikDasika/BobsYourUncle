@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "Test-suite evaluator: prove a suite got faster at the same quality, and guard new tests",
   "type": "module",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/KoushikDasika/BobsYourUncle.git"
