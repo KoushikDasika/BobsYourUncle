@@ -339,9 +339,14 @@ logs, run the repro, fix the cause in the idiom, run verify.
 - Gate output that is not a structured report cannot be ingested. ExUnit's
   text output is one such case: only a JUnit file (or `bbyu run`) gets ExUnit
   history in.
-- A `playwright-list` log keeps each failure's title but not its error. The
-  stored result has no message and no fingerprint, so failures cannot be
-  grouped.
+- A `playwright-list` log kept each failure's title but not its error, so
+  failures could not be grouped. Since byu-2ef.28 each numbered failure block
+  gives its failed result the block's error line as message and the text
+  before its attachments as detail, so it gets a fingerprint. A
+  `playwright-json` report's files are resolved against its `config.rootDir`
+  relative to the suite's directory, so both formats give one test one id.
+  Rows a store kept before that stay split under the short path; re-ingest
+  those reports into a fresh store to join them.
 - A report that names no commit (GdUnit4 JUnit, most logs) is put on a tree by
   the worktree's last commit before the report's mtime. That guess is wrong
   when the worktree had uncommitted changes.

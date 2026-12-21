@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, readdirSync, rmSync, writeFileSync } from '
 import path from 'node:path'
 import { bbyu } from './helpers/cli.js'
 import { toyProject } from './helpers/toy.js'
+import { tempDir } from './helpers/tmp.js'
 import { loadConfig, parseConfig } from '../src/core/config.js'
 import { Store } from '../src/store/db.js'
 import { huntFlakes, separates } from '../src/probes/flake.js'
@@ -100,6 +101,15 @@ describe('bbyu flake hunt', () => {
     expect(by['tests/a_self.tests › remembers']).toMatchObject({ class: 'self-pollution' })
     expect(by['tests/a_self.tests › steady']).toMatchObject({ class: 'unknown' })
     expect(r.skipped).toContainEqual({ file: 'tests/a_self.tests', perturbation: 'hermetic', reason: expect.stringMatching(/^a hunt run under "no network, read-only disk" produced no report/) })
+    expect(r.skipped.find((s: { perturbation: string }) => s.perturbation === 'hermetic').reason).not.toContain('erofs')
+  })
+
+  it('says in the skip reason when a hermetic run with no report hit a read-only file system', async () => {
+    const root = toy({ 'f_stable.tests': 'steady 5\n' }, { reps: 1, wrappers: { hermetic: 'echo "{:error, :erofs}"; true {cmd}' } })
+    await seen(root)
+    const r = await hunt(root, '--tests', 'tests/f_stable.tests')
+    const reason = r.skipped.find((s: { perturbation: string }) => s.perturbation === 'hermetic').reason
+    expect(reason).toMatch(/produced no report .*; the log shows a read-only file system error \(erofs\): the sandbox stopped the run, not the test/)
   })
 
   it('classes a test that fails only under the one-core wrapper as async-wait', async () => {
@@ -331,7 +341,7 @@ describe('perturbations', () => {
     expect(o.files).toEqual(['t.exs'])
     expect(o.wrap!('mix test', { cwd: '/r', reportDir: '/r/rep' })).toBe("taskset -c 0 /bin/sh -c 'mix test --max-cases 1'")
     const sandboxed = runOptions({ perturbation: 'hermetic', label: 'x', scope: 'files', sandbox: true }, { root: '/r', config, files: [] })
-    expect(sandboxed.wrap!('true', { cwd: '/r', reportDir: '/r/rep' })).toMatch(/^bwrap --unshare-net .* --chdir \/r -- \/bin\/sh -c true$/)
+    expect(sandboxed.wrap!('true', { cwd: '/r', reportDir: path.join(tempDir(), 'rep') })).toMatch(/^bwrap --unshare-net .* --chdir \/r -- \/bin\/sh -c true$/)
     expect(sandboxed.env).toEqual({ TMPDIR: '/tmp' })
   })
 

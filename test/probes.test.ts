@@ -6,7 +6,7 @@ import { parseConfig } from '../src/core/config.js'
 import { parallelEfficiency, runParallel } from '../src/engine/ledger.js'
 import { outcomes, recordMeasured, type Outcome } from '../src/probes/common.js'
 import { compareFile, shards } from '../src/probes/display.js'
-import { findBwrap, sandboxArgv } from '../src/probes/hermetic.js'
+import { findBwrap, readOnlyNote, runtimeDirIn, sandboxArgv, sandboxCommand } from '../src/probes/hermetic.js'
 import { bisect } from '../src/probes/order.js'
 import { changedPaths, creditExunit, helperLeftovers, matchTest, readRecords, type HelperRecord, type Run } from '../src/probes/pollution.js'
 import { isLoopback } from '../src/probes/playwright_net.js'
@@ -83,6 +83,28 @@ describe('bbyu probe hermetic', () => {
     expect(argv.join(' ')).toContain('--ro-bind / / --dev /dev --proc /proc --tmpfs /tmp')
     expect(argv.join(' ')).toContain('--bind /p/.bbyu/reports/x /p/.bbyu/reports/x --bind /p/_build /p/_build')
     expect(findBwrap('')).toBeNull()
+  })
+
+  it('gives the suite a fresh writable runtime dir in place of $XDG_RUNTIME_DIR, and keeps the network cut', () => {
+    const argv = sandboxArgv('/usr/bin/bwrap', '/p', '/p/.bbyu/reports/x', [], '/run/user/1000').join(' ')
+    expect(argv).toContain('--unshare-net')
+    expect(argv).toContain('--ro-bind / /')
+    expect(argv).toContain('--bind /p/.bbyu/reports/x/xdg-runtime /run/user/1000')
+    expect(sandboxArgv('/usr/bin/bwrap', '/p', '/p/r', []).join(' ')).not.toContain('xdg-runtime')
+    const reportDir = path.join(tempDir(), 'rep')
+    const cmd = sandboxCommand('bwrap', '/p', { cwd: '/p', reportDir }, [], 'mix test', '/run/user/1000')
+    expect(cmd).toContain(`--bind ${runtimeDirIn(reportDir)} /run/user/1000`)
+    expect(cmd).toMatch(/--chdir \/p -- \/bin\/sh -c 'mix test'$/)
+    expect(existsSync(runtimeDirIn(reportDir))).toBe(true)
+  })
+
+  it('says when a sandboxed run with no report hit the read-only root', () => {
+    const dir = tempDir()
+    expect(readOnlyNote(dir)).toBe('')
+    writeFileSync(path.join(dir, 'output.log'), '** (MatchError) no match of right hand side value: {:error, :erofs}\n')
+    expect(readOnlyNote(dir)).toContain('read-only file system error (erofs)')
+    writeFileSync(path.join(dir, 'output.log'), 'EROFS: Read-only file system, open /run/user/1000/x\n')
+    expect(readOnlyNote(dir)).toContain('add the path to probe.writable')
   })
 })
 

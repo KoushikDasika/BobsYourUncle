@@ -279,7 +279,7 @@ export async function runSuite(root: string, config: BbyuConfig, name: string, s
   let reportError: string | undefined
   if (existsSync(report)) {
     try {
-      results = parseReport(readFileSync(report, 'utf8'), cmd.format, name)
+      results = parseReport(readFileSync(report, 'utf8'), cmd.format, name, cwd)
     } catch (e) {
       reportError = (e as Error).message
     }

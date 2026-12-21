@@ -149,6 +149,7 @@ const COMMANDS: Record<string, Command> = {
       format as ReportFormat,
       suite,
       reports,
+      path.resolve(root, config.suites[suite]?.cwd ?? '.'),
     )
     const store = new Store(root)
     try {

@@ -34,7 +34,9 @@ suites:
 `bwrap --unshare-net` with the root mounted read-only, a tmpfs on `/tmp` and
 `/var/tmp`, `TMPDIR=/tmp`, the report directory and each `probe.writable`
 path bound read-write, and the project itself shown read-only again (it may
-live under `/tmp`). A test that passed normally and fails in the sandbox is
+live under `/tmp`). `$XDG_RUNTIME_DIR`, when set, is covered by a fresh
+writable directory under the report directory, as `/tmp` is: an app that opens
+a socket there would otherwise fail on the read-only root. A test that passed normally and fails in the sandbox is
 rerun both ways (its files alone, when the suite has `run_files`). Only a test
 that fails in the sandbox twice and passes normally twice gets a
 `non-hermetic` finding, so one flaky failure is not reported.
@@ -44,7 +46,8 @@ failure message is in the finding. A test that reaches a service on loopback
 (a database on `localhost`) passes, because loopback works in the sandbox. A
 suite that cannot start at all in the sandbox (it compiles into a read-only
 `_build`, or downloads at start) produces no report: the probe fails and names
-the log. List what the build writes in `probe.writable`; a path missing after
+the log, and says when the log shows a read-only file system error (`erofs`).
+A flake hunt's `hermetic` condition is skipped with the same reason. List what the build writes in `probe.writable`; a path missing after
 the normal run is created as an empty directory, since bwrap binds only paths
 that exist.
 

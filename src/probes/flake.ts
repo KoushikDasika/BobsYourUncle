@@ -27,6 +27,7 @@ import { holdSuite } from '../runners/hold.js'
 import { resolveCommand, runSuite, shellQuote } from '../runners/run.js'
 import type { Store } from '../store/db.js'
 import { failedStatus, label, probeFix, ProbeError, saveProbe, upsertMeasured, type MeasuredFinding } from './common.js'
+import { readOnlyNote } from './hermetic.js'
 import { bisect } from './order.js'
 import { changedPaths, snapshot } from './pollution.js'
 import { baselineCondition, CLASS_OF, conditionsFor, DIRECTION, MAKES_LOAD, PERTURBATIONS, runOptions, withQuota, type CauseClass, type Condition, type PerturbName, type Unavailable } from './perturb.js'
@@ -257,7 +258,7 @@ async function runOnce(c: Ctx, cond: Condition, files: string[]): Promise<RunRec
   c.report.runs.push(r.runId)
   c.report.spent += r.wallSeconds
   c.maxWall = Math.max(c.maxWall, r.wallSeconds)
-  if (r.status === 'timeout' || r.status === 'error') throw new ProbeError(`a hunt run under "${cond.label}" ${r.status === 'timeout' ? 'timed out' : `produced no report (${r.reportError})`}; see ${path.relative(c.root, r.reportDir)}/output.log`)
+  if (r.status === 'timeout' || r.status === 'error') throw new ProbeError(`a hunt run under "${cond.label}" ${r.status === 'timeout' ? 'timed out' : `produced no report (${r.reportError})`}; see ${path.relative(c.root, r.reportDir)}/output.log${cond.sandbox || cond.perturbation === 'hermetic' ? readOnlyNote(r.reportDir) : ''}`)
   return { runId: r.runId, reportDir: r.reportDir, load: r.loadBefore }
 }
 

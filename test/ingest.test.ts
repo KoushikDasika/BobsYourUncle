@@ -4,6 +4,7 @@ import path from 'node:path'
 import { parseJunit } from '../src/ingest/junit.js'
 import { parsePlaywrightJson, parsePlaywrightList } from '../src/ingest/playwright.js'
 import { parseShardTimes } from '../src/ingest/shard-times.js'
+import { fingerprint } from '../src/core/fingerprint.js'
 import { parseReport, parseReports, ParseError } from '../src/ingest/index.js'
 import { Store } from '../src/store/db.js'
 import { bbyu } from './helpers/cli.js'
@@ -83,6 +84,76 @@ describe('playwright list', () => {
       ['a.spec.ts', 'flaky one', 'chromium', 'passed', 0.3, 2],
       ['b.spec.ts', 'skipped without project', '', 'skipped', 0, 1],
     ])
+  })
+})
+
+describe('playwright list failure blocks', () => {
+  const log = [
+    '  ✘  1 [firefox] › e2e/tests/login.spec.ts:3:1 › logs in (900ms)',
+    '  ✓  2 [firefox] › e2e/tests/login.spec.ts:3:1 › logs in (retry #1) (800ms)',
+    '  ✓  3 [chromium] › e2e/tests/login.spec.ts:3:1 › logs in (1.2s)',
+    '  -  4 [chromium] › e2e/tests/login.spec.ts:9:3 › admin › sees the panel',
+    '  ✘  5 [chromium] › e2e/tests/login.spec.ts:12:3 › admin › times out (30.0s)',
+    '',
+    '',
+    '  1) [chromium] › e2e/tests/login.spec.ts:12:3 › admin › times out ────────────────────────',
+    '',
+    '    Test timeout of 30000ms exceeded.',
+    '',
+    '    Error: locator.click: Test timeout of 30000ms exceeded.',
+    '',
+    '      12 |   await page.getByRole("button").click();',
+    '        at /repo/e2e/tests/login.spec.ts:12:31',
+    '',
+    '    attachment #1: trace (application/zip) ────────────────',
+    '    test-results/trace.zip',
+    '',
+    '  2) [firefox] › e2e/tests/login.spec.ts:3:1 › logs in ───────────────────────────────────',
+    '',
+    '    \x1b[31mError: expect(received).toBe(expected) // Object.is equality\x1b[39m',
+    '',
+    '    Expected: "Welcome, Ada"',
+    '',
+    '    Retry #1 ──────────────────────────────────────────────────────────────',
+    '',
+    '    Error: a later attempt has its own error',
+    '',
+    '  1 failed',
+    '    [chromium] › e2e/tests/login.spec.ts:12:3 › admin › times out ──────────',
+    '  1 flaky',
+    '  1 skipped',
+    '  1 passed (31.0s)',
+  ].join('\n')
+
+  it('gives each failed result the error line of its block, the text before the attachments as detail, and a fingerprint', () => {
+    const r = parsePlaywrightList(log, 'e2e')
+    const failed = r.filter((x) => x.status === 'failed')
+    expect(failed.map((x) => [x.case, x.project, x.attempt, x.message])).toEqual([
+      ['logs in', 'firefox', 1, 'Error: expect(received).toBe(expected) // Object.is equality'],
+      ['admin › times out', 'chromium', 1, 'Error: locator.click: Test timeout of 30000ms exceeded.'],
+    ])
+    const timeout = failed[1]!
+    expect(timeout.detail).toContain('Test timeout of 30000ms exceeded.')
+    expect(timeout.detail).toContain('at /repo/e2e/tests/login.spec.ts:12:31')
+    expect(timeout.detail).not.toContain('attachment')
+    // The retry's own error does not leak into the first attempt.
+    expect(failed[0]!.detail).not.toContain('a later attempt')
+    expect(r.filter((x) => x.status !== 'failed').every((x) => x.message === undefined)).toBe(true)
+    expect(fingerprint(timeout.message, timeout.detail)).toMatch(/^[0-9a-f]{16}$/)
+  })
+
+  it('reads the Overdrive gate failure', () => {
+    const r = parsePlaywrightList(fixture('pilot/overdrive/web-gate.list.log'), 'od-web')
+    expect(r.filter((x) => x.status === 'failed').map((x) => [x.file, x.case, x.message])).toEqual([['e2e/game.spec.js', 'boots, renders the garage and selects a starting loadout', 'Error: a kill between route 5 s and 13 s']])
+  })
+
+  it('gives a JSON report and a list log of the same run the same test ids', () => {
+    const key = (x: { file: string; case: string; project?: string }) => `${x.file} | ${x.case} | ${x.project}`
+    const json = parsePlaywrightJson(fixture('reports/playwright.json'), 'e2e', '/repo')
+    expect(new Set(json.map(key))).toEqual(new Set(parsePlaywrightList(log, 'e2e').map(key)))
+    expect(json[0]!.file).toBe('e2e/tests/login.spec.ts')
+    // A rootDir outside the suite's directory (a report from another machine) keeps the report's paths.
+    expect(parsePlaywrightJson(fixture('reports/playwright.json'), 'e2e', '/elsewhere')[0]!.file).toBe('tests/login.spec.ts')
   })
 })
 

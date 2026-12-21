@@ -8,20 +8,22 @@ import { ParseError } from './shard-times.js'
 export { ParseError }
 
 /** Parse any supported report into results for `suite`. */
-export function parseReport(text: string, format: ReportFormat, suite: string): TestResult[] {
-  return parseReports([text], format, suite)
+export function parseReport(text: string, format: ReportFormat, suite: string, cwd?: string): TestResult[] {
+  return parseReports([text], format, suite, undefined, cwd)
 }
 
 /**
  * Several reports of one run (a sharded suite writes one per shard) as one
  * result list, in the order given. A test in two reports keeps both results
  * as attempts, so a duplicate shows instead of one overwriting the other.
+ * `cwd` is the suite's directory: file paths are made relative to it where the
+ * report says where its own paths start (Playwright JSON's rootDir).
  */
-export function parseReports(texts: readonly string[], format: ReportFormat, suite: string, names?: readonly string[]): TestResult[] {
+export function parseReports(texts: readonly string[], format: ReportFormat, suite: string, names?: readonly string[], cwd?: string): TestResult[] {
   return numberRepeats(
     texts.flatMap((t, i) => {
       try {
-        return parseRaw(t, format, suite)
+        return parseRaw(t, format, suite, cwd)
       } catch (e) {
         // With several reports, say which one is malformed.
         if (e instanceof ParseError && names?.[i] && texts.length > 1) throw new ParseError(`${names[i]}: ${e.message}`)
@@ -31,12 +33,12 @@ export function parseReports(texts: readonly string[], format: ReportFormat, sui
   )
 }
 
-function parseRaw(text: string, format: ReportFormat, suite: string): TestResult[] {
+function parseRaw(text: string, format: ReportFormat, suite: string, cwd?: string): TestResult[] {
   switch (format) {
     case 'junit':
       return parseJunit(text, { suite }).results
     case 'playwright-json':
-      return parsePlaywrightJson(text, suite)
+      return parsePlaywrightJson(text, suite, cwd)
     case 'playwright-list':
       return parsePlaywrightList(text, suite)
     case 'shard-times':

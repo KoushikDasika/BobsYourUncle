@@ -256,7 +256,7 @@ recorded in [FLAKINESS.md](FLAKINESS.md).
 - **Verify needs a hunt repro.** The persona and dispatcher flakes have none,
   so neither can be verified today.
 
-**Ingest and probes (byu-2ef.28)**
+**Ingest and probes (byu-2ef.28, fixed)**
 
 - **One Playwright test had two identities.** A `playwright-json` report names
   files relative to the config's `testDir` (`game.spec.js`). A

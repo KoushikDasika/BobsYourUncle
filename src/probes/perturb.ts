@@ -10,7 +10,7 @@ import path from 'node:path'
 import type { BbyuConfig, SuiteConfig } from '../core/config.js'
 import { prng, shuffled } from '../core/stats.js'
 import { canRunFiles, shellQuote, type RunOptions } from '../runners/run.js'
-import { sandboxArgv } from './hermetic.js'
+import { sandboxCommand } from './hermetic.js'
 
 export const PERTURBATIONS = ['twice', 'alone', 'shuffle', 'one-core', 'cpu-quota', 'stress', 'parallel-copies', 'workers-1', 'tz', 'clock', 'seed', 'hermetic'] as const
 export type PerturbName = (typeof PERTURBATIONS)[number]
@@ -214,7 +214,7 @@ export function runOptions(c: Condition, ctx: { root: string; config: BbyuConfig
   const files = c.scope === 'files' ? ctx.files : c.order
   const wrap = (command: string, w: { cwd: string; reportDir: string }) => {
     let cmd = c.append ? `${command} ${c.append}` : command
-    if (c.sandbox) cmd = [...sandboxArgv('bwrap', ctx.root, w.reportDir, ctx.config.probe.writable), '--chdir', w.cwd, '--', '/bin/sh', '-c', cmd].map(shellQuote).join(' ')
+    if (c.sandbox) cmd = sandboxCommand('bwrap', ctx.root, w, ctx.config.probe.writable, cmd)
     if (c.wrapper) cmd = c.wrapper.split('{cmd}').join(`/bin/sh -c ${shellQuote(cmd)}`)
     return cmd
   }

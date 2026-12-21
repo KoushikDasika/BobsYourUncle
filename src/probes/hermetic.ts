@@ -4,7 +4,7 @@
  * and fails there, twice, needed the network or the disk: `non-hermetic`.
  */
 import { spawnSync } from 'node:child_process'
-import { accessSync, constants, existsSync, mkdirSync } from 'node:fs'
+import { accessSync, constants, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import type { BbyuConfig } from '../core/config.js'
 import { canRunFiles, runSuite, shellQuote, type RunOutcome } from '../runners/run.js'
@@ -37,8 +37,17 @@ export function findBwrap(pathEnv: string | undefined): string | null {
   return null
 }
 
-/** The bwrap argv that wraps a command: no network, read-only root, tmpfs temp, the report dir and `writable` bound read-write. */
-export function sandboxArgv(bwrap: string, root: string, reportDir: string, writable: string[]): string[] {
+/** Where a sandboxed run's `$XDG_RUNTIME_DIR` lives: a fresh directory in its report dir. */
+export const runtimeDirIn = (reportDir: string) => path.join(reportDir, 'xdg-runtime')
+
+/**
+ * The bwrap argv that wraps a command: no network, read-only root, tmpfs
+ * temp, the report dir and `writable` bound read-write. `runtimeDir` (the
+ * user's `$XDG_RUNTIME_DIR`, when set) is covered by a fresh writable
+ * directory, as /tmp is: an app that opens a socket there would otherwise fail
+ * on the read-only root, and the probe would measure itself.
+ */
+export function sandboxArgv(bwrap: string, root: string, reportDir: string, writable: string[], runtimeDir?: string): string[] {
   const rw = writable.map((w) => path.resolve(root, w))
   return [
     bwrap,
@@ -52,8 +61,22 @@ export function sandboxArgv(bwrap: string, root: string, reportDir: string, writ
     // The project may itself live under /tmp: show it again, read-only, over the tmpfs.
     '--ro-bind', root, root,
     '--bind', reportDir, reportDir,
+    ...(runtimeDir ? ['--bind', runtimeDirIn(reportDir), runtimeDir] : []),
     ...rw.flatMap((p) => ['--bind', p, p]),
   ]
+}
+
+/** The shell command that runs `command` in the sandbox, with its runtime dir made. */
+export function sandboxCommand(bwrap: string, root: string, w: { cwd: string; reportDir: string }, writable: string[], command: string, runtimeDir = process.env.XDG_RUNTIME_DIR): string {
+  if (runtimeDir) mkdirSync(runtimeDirIn(w.reportDir), { recursive: true })
+  return [...sandboxArgv(bwrap, root, w.reportDir, writable, runtimeDir || undefined), '--chdir', w.cwd, '--', '/bin/sh', '-c', command].map(shellQuote).join(' ')
+}
+
+/** For a sandboxed run with no report: whether its log shows the read-only root got in the way. */
+export function readOnlyNote(reportDir: string): string {
+  const log = path.join(reportDir, 'output.log')
+  const text = existsSync(log) ? readFileSync(log, 'utf8') : ''
+  return /\berofs\b|read-only file system/i.test(text) ? '; the log shows a read-only file system error (erofs): the sandbox stopped the run, not the test (add the path to probe.writable)' : ''
 }
 
 function checkBwrap(bwrap: string) {
@@ -61,19 +84,22 @@ function checkBwrap(bwrap: string) {
   if (r.status !== 0) throw new ProbeError(`bwrap is on PATH (${bwrap}) but cannot make a sandbox here: ${(r.stderr || r.error?.message || `exit ${r.status}`).trim()}. Nothing was measured.`)
 }
 
+/** A run's outcomes; a run with no report stops the probe, and a sandboxed one says whether the read-only root was why. */
+function outcomesOrThrow(root: string, store: Store, r: RunOutcome, what: string) {
+  if (r.status !== 'timeout' && r.status !== 'error') return outcomes(store, r.runId)
+  const why = r.status === 'timeout' ? 'timed out' : `produced no report (${r.reportError})`
+  throw new ProbeError(`${what} ${why}; see ${path.relative(root, r.reportDir)}/output.log${what.includes('sandbox') ? readOnlyNote(r.reportDir) : ''}. Nothing was measured.`)
+}
+
 export async function probeHermetic(root: string, store: Store, config: BbyuConfig, suite: string, env: NodeJS.ProcessEnv = process.env): Promise<HermeticReport> {
   const sc = config.suites[suite]
   const bwrap = findBwrap(env.PATH)
   if (!bwrap) throw new ProbeError('bwrap (bubblewrap) is not on PATH. The hermetic probe runs the suite under `bwrap --unshare-net` and never reports a pass it did not measure: install bubblewrap and run it again.')
   checkBwrap(bwrap)
-  const wrap = (command: string, ctx: { cwd: string; reportDir: string }) =>
-    [...sandboxArgv(bwrap, root, ctx.reportDir, config.probe.writable), '--chdir', ctx.cwd, '--', '/bin/sh', '-c', command].map(shellQuote).join(' ')
+  const wrap = (command: string, ctx: { cwd: string; reportDir: string }) => sandboxCommand(bwrap, root, ctx, config.probe.writable, command, env.XDG_RUNTIME_DIR)
   const normal = (files?: string[]) => runSuite(root, config, suite, store, { purpose: 'probe', ...(files ? { files } : {}) })
   const sandboxed = (files?: string[]) => runSuite(root, config, suite, store, { purpose: 'probe', wrap, env: { TMPDIR: '/tmp' }, ...(files ? { files } : {}) })
-  const reported = (r: RunOutcome, what: string) => {
-    if (r.status === 'timeout' || r.status === 'error') throw new ProbeError(`${what} ${r.status === 'timeout' ? 'timed out' : `produced no report (${r.reportError})`}; see ${path.relative(root, r.reportDir)}/output.log. Nothing was measured.`)
-    return outcomes(store, r.runId)
-  }
+  const reported = (r: RunOutcome, what: string) => outcomesOrThrow(root, store, r, what)
 
   const runs = { normal: [] as number[], sandbox: [] as number[] }
   const base = await normal()

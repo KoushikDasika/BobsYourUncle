@@ -1,0 +1,58 @@
+
+Running 3 tests using 3 workers
+
+renderer: ANGLE (NVIDIA Corporation, NVIDIA GB10/PCIe, OpenGL ES 3.2)
+renderer: ANGLE (NVIDIA Corporation, NVIDIA GB10/PCIe, OpenGL ES 3.2)
+renderer: ANGLE (NVIDIA Corporation, NVIDIA GB10/PCIe, OpenGL ES 3.2)
+overdrive-phone-portrait (overdrive:0 "OVERDRIVE" at 1, speed 67, route 50): overdrive:0, 196 banner pixels spanning 85.0 of 88.0 points
+mixed-enemy capture: both enemy kinds and 104 ring pixels at route 5 s
+repair-gates (gates:2 "GATE 2/3" at 1, gates 2/3): gates:2, 112 banner pixels spanning 67.0 of 69.0 points
+salvo release: 1 live marks, ready yes, 1 seekers
+shoulder-check (raider-check:1 "SHOULDER CHECK" at 1, kills 25): raider-check:1, 258 banner pixels spanning 138.0 of 141.0 points
+backup strike at route 7 s: 1 ground, 1 air, 2 hostile shots before, kills 2 -> 2
+portrait gun cycle at route 8 s, pod 0: from RAIL
+hit count: shot from route 5 s to 13 s, kills 0, hits 0
+  ✘  2 e2e/game.spec.js:77:1 › boots, renders the garage and selects a starting loadout (42.9s)
+boss-cannon-down (cannon:1 "LEFT CANNON DOWN · THINNER VOLLEYS" at 1, cannons L0 R1008): cannon:1, 565 banner pixels spanning 317.0 of 321.0 points
+repair gate chains on: Lumen Viaduct, Tempest Span
+  ✓  3 e2e/game.spec.js:346:1 › resume a banked campaign, clear both new highways and bosses, then restart (2.4m)
+  ✓  1 e2e/game.spec.js:944:1 › Retina phone › phone touch controls, rotation, desktop resize and focus loss remain playable (2.8m)
+
+
+  1) e2e/game.spec.js:77:1 › boots, renders the garage and selects a starting loadout ──────────────
+
+    Error: a kill between route 5 s and 13 s
+
+    expect(received).toBeGreaterThan(expected)
+
+    Expected: > 0
+    Received:   0
+
+      261 |   console.log(`hit count: shot from route ${field(unfired, "Route")} s to ${field(fired, "Route")} s, kills ${field(fired, "Kills")}, hits ${field(fired, "Hits")}`);
+      262 |   expect(Number(field(fired, "Kills")),
+    > 263 |     `a kill between route ${field(unfired, "Route")} s and 13 s`).toBeGreaterThan(0);
+          |                                                                   ^
+      264 |   expect(Number(field(fired, "Hits"))).toBeGreaterThanOrEqual(Number(field(fired, "Kills")));
+      265 |   // Medals are earned only by destroying the boss.
+      266 |   expect(field(fired, "Medal")).toBe("none");
+        at /work/hooray-games/games/overdrive/game/e2e/game.spec.js:263:67
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    reports/web/results/game-boots-renders-the-garage-and-selects-a-starting-loadout/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: reports/web/results/game-boots-renders-the-garage-and-selects-a-starting-loadout/error-context.md
+
+    Error Context: reports/web/results/game-boots-renders-the-garage-and-selects-a-starting-loadout/error-context.md
+
+    attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────
+    reports/web/results/game-boots-renders-the-garage-and-selects-a-starting-loadout/trace.zip
+    Usage:
+
+        npx playwright show-trace reports/web/results/game-boots-renders-the-garage-and-selects-a-starting-loadout/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    e2e/game.spec.js:77:1 › boots, renders the garage and selects a starting loadout ───────────────
+  2 passed (2.8m)
