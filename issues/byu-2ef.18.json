@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Koushik Dasika",
   "blocked_by": [],
   "blocks": [
     "byu-2ef.19",
@@ -12,8 +12,8 @@
   "labels": [],
   "parent": "byu-2ef",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Flake record: flips from history, retry passes, failure fingerprints and clusters; bbyu flakes",
   "type": "feature",
-  "updated_at": "2026-12-21T02:19:56Z"
+  "updated_at": "2026-12-21T03:02:27Z"
 }
