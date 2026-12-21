@@ -154,6 +154,8 @@ describe('help in three sizes', () => {
   it('README holds the command table generated from the table', async () => {
     const md = (await bbyu(tempDir(), 'help', '--markdown')).stdout
     expect(md).toBe(commandsMarkdown())
+    // README names current spellings only.
+    for (const o of TABLE.flatMap((x) => x.old)) expect(md).not.toContain(`\`bbyu ${o}\``)
     expect(readFileSync(path.join(REPO, 'README.md'), 'utf8'), 'README.md is stale: paste `node bin/bbyu.js help --markdown` between the bbyu:commands markers').toContain(`<!-- bbyu:commands:begin -->\n${md}<!-- bbyu:commands:end -->`)
   })
 })
