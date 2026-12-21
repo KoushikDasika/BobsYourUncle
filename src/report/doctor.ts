@@ -5,7 +5,8 @@ import { SCHEMA_VERSION, Store } from '../store/db.js'
 import { listGaps } from '../store/gaps.js'
 import { GAP_KINDS } from '../core/gaps.js'
 import { conditionsFor, PERTURBATIONS, whichOnPath } from '../probes/perturb.js'
-import { allProfiles, applyProfile, controls, describeProfile, hostMachine } from '../runners/profile.js'
+import { allProfiles, applyProfile, containerMachine, controls, describeProfile, hostMachine, type Machine } from '../runners/profile.js'
+import { engineFacts } from '../runners/container.js'
 import { capabilities } from '../runners/sampler.js'
 
 export interface Check {
@@ -32,6 +33,16 @@ function profileChecks(loaded: LoadedConfig | null, which?: (tool: string) => st
   const out: Check[] = controls(loaded.config, m).map((c) => ({ name: `  control ${c.name}`, ok: true, detail: c.available ? `available (${c.detail})` : `not available: ${c.detail}` }))
   for (const [name, spec] of Object.entries(allProfiles(loaded.config))) out.push({ name: `  profile ${name}`, ok: true, detail: describeProfile(applyProfile(name, spec, loaded.config, m)).replace(/^profile \S+: /, '') })
   return out
+}
+
+/** The container backend, when the config or a profile asks for it (docs/FLAKINESS.md 14.5); nothing here fails doctor. */
+function containerChecks(loaded: LoadedConfig | null, root: string, which?: (tool: string) => string | null): Check[] {
+  if (!loaded) return []
+  const m: Machine = hostMachine(which ?? ((t) => whichOnPath(t)))
+  const cfg = loaded.config
+  const wanted = cfg.hardware.backend === 'container' || Object.values(cfg.profiles).some((p) => p.backend === 'container')
+  if (!wanted) return [{ name: 'container backend', ok: true, detail: 'off (hardware.backend: host, and no profile asks for a container)' }]
+  return [{ name: 'container backend', ok: true, detail: `on (${cfg.hardware.backend === 'container' ? 'hardware.backend: container' : 'a profile asks for it'})` }, ...engineFacts(cfg, root, containerMachine(m)).map((f) => ({ name: `  ${f.name}`, ok: true, detail: f.available ? f.detail : `not available: ${f.detail}` }))]
 }
 
 /** Open gaps by kind (PLAN 14.2): what bbyu could not handle here. A gap is bbyu's to fix, so it never fails doctor. */
@@ -72,6 +83,7 @@ export function doctor(root: string, which?: (tool: string) => string | null): C
 
   checks.push(...loadChecks(loaded))
   checks.push(...profileChecks(loaded, which))
+  checks.push(...containerChecks(loaded, root, which))
 
   for (const [name, s] of Object.entries(loaded?.config.suites ?? {})) {
     const dir = path.resolve(root, s.cwd)

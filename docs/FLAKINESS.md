@@ -643,6 +643,92 @@ runner with no GPU.
 pilot repository on 2026-12-21. Their gates run on the shared host, so the
 profile to hold is the busy host, not a runner size.
 
+**As built (byu-2ef.33).**
+
+- **Config.** `hardware.backend: host | container` (default `host`), and
+  `hardware.container`: `engine` (`docker`), `image` or `build: {context,
+  dockerfile}` (not both), `workdir` (`/work`), `mounts`, `user` (default the
+  caller's uid:gid), `env` (variable names only, never values), `network`
+  (`host`), `gpu` (`none` or `all`), and `args`. A profile can set
+  `backend: container` on its own. The built-in `container-full` (no limit)
+  exists only under the container backend. `bbyu doctor` says the backend is
+  off, or checks the engine, the cgroup version and driver, each limit, the
+  GPU device, the image, and containers a run left behind. `doctor --profile P`
+  prints the create command, and `--probe` starts the image and prints the
+  limits and each runtime's core count as the container sees them.
+- **One choke point.** Under the container backend every run, whatever asked
+  for it, runs in the image under `container-full` or its profile. A hunt's
+  wrapper runs inside the container; a stressor still runs beside it, on the
+  host. The command is `create`, `start -a`, `inspect`, `rm`, with a
+  `bbyu.run=<run>` label. `--entrypoint /bin/sh` replaces the image's own
+  entrypoint, as GitHub Actions does for job containers. The worktree is
+  mounted at `workdir`, the report directory at its own path, and bbyu's own
+  helper files read-only at theirs, so no command is rewritten. Variables pass
+  by name (`-e NAME`); their values are only in the engine client's
+  environment. A run's container is removed by label when it ends, when it
+  times out, and on SIGINT, SIGTERM or SIGHUP, after which the signal does
+  what it would have done.
+- **Recorded.** Each run stores the backend, the engine version, the image id,
+  the limits as resolved, and the start-up time (from asking for the container
+  to its start). Wall time runs from the container's start to its finish, as
+  the engine recorded them.
+- **Throttled share** is `nr_throttled / nr_periods`: the share of CPU periods
+  the quota throttled. `throttled_usec` sums over each CPU's run queue, so
+  over wall time it can exceed 1 and was not used. The raw milliseconds are
+  kept beside it (`throttled_ms`). It is stored per run and per sample, and
+  `bbyu flakes --load` tests it like any load metric, with scope `limit`.
+- **Where the cgroup is read.** The container's first process's
+  `/proc/<pid>/cgroup`, under `BBYU_CGROUP_ROOT` (default `/sys/fs/cgroup`).
+  When the host cannot read it, `exec` in the container reads it every
+  ⌈2000 / `load.sample_ms`⌉ samples, and the run says so. On the host
+  backend, a `systemd-run` scope of the run's own process tree is read the
+  same way. The cgroup is gone once the container exits, so the totals are its
+  last readings: a run that dies within one sample period has no peak memory.
+- **Out of memory.** A run is `out-of-memory` only when its own process died
+  of SIGKILL (exit 137, or no status) and the engine or the cgroup saw a
+  memory kill. The engine's `OOMKilled` flag alone means some process in the
+  container was killed. When the runner survives that, its results stand, and
+  the run notes that a test that failed then failed under memory pressure.
+  Tests an out-of-memory run never reached are not stored: they are counted
+  as not run, and add no failing observation. A mutant whose run is killed
+  for memory counts as killed.
+- **The block device** for an IO limit is found from `stat` of the run's
+  directory and `/sys/dev/block`, not from mount table text. With none
+  (overlay, tmpfs, network filesystem), each IO part is skipped with the
+  reason. IOPS limits are container-only; on the host they are skipped.
+- **GPU.** `gpu: all` uses `--device nvidia.com/gpu=all` when `docker info`
+  lists that CDI device, and `--gpus all` otherwise.
+- **`quota-vs-cores`** runs after `shuffle`. Under the container backend it
+  pairs `{cpus: N}` against `{cpuset: N}`; on the host, `CPUQuota=N×100%`
+  against `taskset` on N cores (`flake.oversub_cpus`, default 2). Failing
+  under the quota and not the cores is `oversubscribed`. The quota run also
+  counts as failing when the test failed at all while throttled in more than
+  `flake.oversub_min` percent (default 25) of its periods. Failing under both
+  is `async-wait`. The fix is the stack's: ExUnit's `max_cases`, Playwright's
+  `workers:`, GDScript's `OS.get_processor_count()`.
+- **The sweep** under the container backend puts `container-full` at the top,
+  and first runs a host reference (`host-full`, not a level). A test whose
+  outcome on the host and in `container-full` separates (the hunt's rule, in
+  either direction) is an `environment` finding naming the image, with
+  `container-full` as its repro. The class is never nominated, since no
+  perturbation proves it. A sweep pins one image id for every level. A hunt
+  and `bbyu flake repro` resolve the image to its id once, so every run and
+  repro command names the id, not the tag.
+- **Not compared.** Headroom is not compared with a sweep on another backend
+  or in another image, and the sweep and `bbyu flakes` say why. Flips are
+  counted only between runs of one backend and image. In `bbyu ab`, both arms
+  run in one image id. When the two trees would build different images, the
+  experiment is refused; `--image <image>` pins one for both.
+- **Tests.** bbyu's own tests use a fake engine (`test/fixtures/container`)
+  that runs each container's command on the host. They need no engine.
+  `test/container.integration.test.ts` checks the limits on a real engine. It
+  needs `BBYU_TEST_IMAGE`, a local image with `/bin/sh`, and is skipped with
+  that reason without it. It passed with `alpine:latest` on the pilot host on
+  2026-12-21: `cpu.max`, `memory.max`, swap 0, `pids.max` and `/dev/shm`
+  as set; a 256 MB read under 128M was `out-of-memory`; four busy loops under
+  `cpus: 1` were throttled in more than half their periods; and 40 MB written
+  under `write_bps: 10M` took 2 to 8 s.
+
 **Later, not in the first ticket.**
 
 - Stall injection: `pause` freezes a container through the freezer cgroup

@@ -13,9 +13,11 @@
 import { existsSync, readFileSync, readlinkSync, statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { BUILTIN_PROFILES, type BbyuConfig, type ProfileConfig } from '../core/config.js'
+import { BUILTIN_PROFILES, builtinProfiles, type Backend, type BbyuConfig, type ProfileConfig } from '../core/config.js'
+import { allowedCores, engineListsCdiGpu, resolveContainer, type ContainerMachine, type ContainerPlan } from './container.js'
+import { bytes, coreCount, ioLimits } from './limits.js'
 
-export { BUILTIN_PROFILES }
+export { BUILTIN_PROFILES, bytes, coreCount }
 
 /** Environment for software rendering: Mesa's llvmpipe for OpenGL, in place of the GPU driver. */
 export const SOFTWARE_RENDERING: Readonly<Record<string, string>> = { LIBGL_ALWAYS_SOFTWARE: '1', GALLIUM_DRIVER: 'llvmpipe', __GLX_VENDOR_LIBRARY_NAME: 'mesa' }
@@ -28,6 +30,22 @@ export interface Machine {
   which: (tool: string) => string | null
   /** The block device holding `dir`, for an IO limit, or null. */
   ioDevice: (dir: string) => string | null
+  /** What the container backend needs; tests that leave it out get every core usable and no CDI GPU. */
+  container?: ContainerMachine
+}
+
+/** The container backend's view of a machine. */
+export function containerMachine(m: Machine): ContainerMachine {
+  return (
+    m.container ?? {
+      cores: m.cores,
+      allowedCores: () => Array.from({ length: m.cores }, (_, i) => i),
+      ioDevice: m.ioDevice,
+      cdiGpu: () => false,
+      uid: process.getuid?.() ?? 0,
+      gid: process.getgid?.() ?? 0,
+    }
+  )
 }
 
 /**
@@ -59,13 +77,30 @@ export function blockDevice(dir: string, sys = '/sys/dev/block'): string | null 
 
 /** This machine. */
 export function hostMachine(which: (tool: string) => string | null): Machine {
-  return { cores: os.availableParallelism(), controllers: userControllers(), which, ioDevice: (dir) => blockDevice(dir) }
+  const cores = os.availableParallelism()
+  const cdi = new Map<string, boolean>()
+  const container: ContainerMachine = {
+    cores,
+    allowedCores: () => allowedCores(cores),
+    ioDevice: (dir) => blockDevice(dir),
+    cdiGpu: (engine) => {
+      if (!cdi.has(engine)) cdi.set(engine, engineListsCdiGpu(engine))
+      return cdi.get(engine)!
+    },
+    uid: process.getuid?.() ?? 0,
+    gid: process.getgid?.() ?? 0,
+  }
+  return { cores, controllers: userControllers(), which, ioDevice: (dir) => blockDevice(dir), container }
 }
 
 /** A profile put into effect: plain data, so a hunt can store it and replay it. */
 export interface AppliedProfile {
   name: string
   spec: ProfileConfig
+  /** `host`: the wrapper below. `container`: the run goes into the image of `container`. */
+  backend: Backend
+  /** The container the run goes into, under the container backend. */
+  container?: ContainerPlan
   /** A template with `{cmd}`, or null when nothing wraps the command. */
   wrapper: string | null
   env: Record<string, string>
@@ -87,7 +122,7 @@ export class ProfileError extends Error {
 
 /** Every profile a project has: the built-in ones, then its own. */
 export function allProfiles(cfg: BbyuConfig): Record<string, ProfileConfig> {
-  return { ...BUILTIN_PROFILES, ...cfg.profiles }
+  return { ...builtinProfiles(cfg), ...cfg.profiles }
 }
 
 /** A profile by name, or an error that lists the names there are. */
@@ -98,16 +133,31 @@ export function profileSpec(cfg: BbyuConfig, name: string): ProfileConfig {
   return spec
 }
 
-/** The core count a `cpus` value means on this machine. */
-export function coreCount(cpus: number, cores: number): number {
-  return Math.min(cores, cpus >= 1 ? Math.floor(cpus) : Math.max(1, Math.round(cores * cpus)))
-}
 
 /** The share of the machine's CPU a profile leaves, from 0 to 1: the smaller of its cores and its quota. */
 export function cpuShare(spec: ProfileConfig, cores: number): number {
   const byCores = spec.cpus === undefined ? 1 : coreCount(spec.cpus, cores) / cores
   const byQuota = spec.cpu_quota === undefined ? 1 : Math.min(1, spec.cpu_quota / 100 / cores)
-  return Math.min(byCores, byQuota)
+  const bySet = spec.cpuset === undefined ? 1 : Math.min(1, spec.cpuset / cores)
+  return Math.min(byCores, byQuota, bySet)
+}
+
+/** The IO bandwidth properties, when the profile limits bandwidth. */
+function ioWant(spec: ProfileConfig, m: Machine, dir: string): { part: string; controller: string; props: () => string[] | string } | null {
+  const io = ioLimits(spec)
+  if (!io?.read_bps && !io?.write_bps) return null
+  const each = [
+    ['read', 'IOReadBandwidthMax', io.read_bps],
+    ['write', 'IOWriteBandwidthMax', io.write_bps],
+  ].filter((x): x is [string, string, string] => !!x[2])
+  return {
+    part: `IO bandwidth ${typeof spec.io === 'string' ? spec.io : each.map(([d, , v]) => `${d} ${v}`).join(', ')}`,
+    controller: 'io',
+    props: () => {
+      const dev = m.ioDevice(dir)
+      return dev ? each.map(([, prop, v]) => `${prop}=${dev} ${v}`) : `no block device found for ${dir}`
+    },
+  }
 }
 
 /** systemd properties for a quota, a memory cap and an IO limit, each only where its controller is delegated. */
@@ -115,15 +165,8 @@ function systemdParts(spec: ProfileConfig, m: Machine, dir: string, a: AppliedPr
   const want: { part: string; controller: string; props: () => string[] | string }[] = []
   if (spec.cpu_quota !== undefined) want.push({ part: `CPUQuota=${spec.cpu_quota}%`, controller: 'cpu', props: () => [`CPUQuota=${spec.cpu_quota}%`] })
   if (spec.memory !== undefined) want.push({ part: `MemoryMax=${spec.memory}`, controller: 'memory', props: () => [`MemoryMax=${spec.memory}`, 'MemorySwapMax=0'] })
-  if (spec.io !== undefined)
-    want.push({
-      part: `IO bandwidth ${spec.io}`,
-      controller: 'io',
-      props: () => {
-        const dev = m.ioDevice(dir)
-        return dev ? [`IOReadBandwidthMax=${dev} ${spec.io}`, `IOWriteBandwidthMax=${dev} ${spec.io}`] : `no block device found for ${dir}`
-      },
-    })
+  const io = ioWant(spec, m, dir)
+  if (io) want.push(io)
   if (!want.length) return []
   if (!m.which('systemd-run')) {
     for (const w of want) a.skipped.push({ part: w.part, reason: 'systemd-run is not installed', tool: 'systemd-run' })
@@ -169,8 +212,32 @@ function besideParts(spec: ProfileConfig, cfg: BbyuConfig, m: Machine, a: Applie
  * Put a profile into effect on this machine. `dir` is where the suite runs
  * (its disk is the one an IO limit applies to).
  */
-export function applyProfile(name: string, spec: ProfileConfig, cfg: BbyuConfig, m: Machine, dir = '.'): AppliedProfile {
-  const a: AppliedProfile = { name, spec, wrapper: null, env: {}, beside: null, gpuBusy: false, applied: [], skipped: [], timeoutFactor: 1 }
+export function applyProfile(name: string, spec: ProfileConfig, cfg: BbyuConfig, m: Machine, dir = '.', root = '.'): AppliedProfile {
+  const backend = spec.backend ?? cfg.hardware.backend
+  const a: AppliedProfile = { name, spec, backend, wrapper: null, env: {}, beside: null, gpuBusy: false, applied: [], skipped: [], timeoutFactor: 1 }
+  return backend === 'container' ? applyContainer(a, cfg, m, dir, root) : applyHost(a, cfg, m, dir)
+}
+
+/** The fields only a container can honour, each skipped on the host with the reason. */
+function containerOnly(spec: ProfileConfig, a: AppliedProfile) {
+  const why = 'only the container backend can apply it (hardware.backend: container, or backend: container on the profile)'
+  const io = ioLimits(spec)
+  const parts: [unknown, string][] = [
+    [spec.cpuset, `${spec.cpuset} cores as a core set (cpuset)`],
+    [spec.shm, `/dev/shm ${spec.shm}`],
+    [spec.pids, `at most ${spec.pids} processes`],
+    [spec.network, `network ${spec.network}`],
+    [io?.read_iops, `${io?.read_iops} read operations a second`],
+    [io?.write_iops, `${io?.write_iops} write operations a second`],
+    [spec.gpu === 'none' || spec.gpu === 'all' ? spec.gpu : undefined, `GPU ${spec.gpu === 'none' ? 'withheld' : 'granted'}`],
+  ]
+  for (const [v, part] of parts) if (v !== undefined) a.skipped.push({ part, reason: why })
+}
+
+/** The host backend: taskset, systemd-run, a stressor beside. */
+function applyHost(a: AppliedProfile, cfg: BbyuConfig, m: Machine, dir: string): AppliedProfile {
+  const spec = a.spec
+  containerOnly(spec, a)
   let inner = pinCores(spec, m, a)
   const pinned = inner !== '{cmd}'
   const props = systemdParts(spec, m, dir, a)
@@ -193,6 +260,31 @@ export function applyProfile(name: string, spec: ProfileConfig, cfg: BbyuConfig,
   return a
 }
 
+/**
+ * The container backend: the limits become engine flags; a stressor still runs
+ * beside the container on the host, and a wrapper runs inside it.
+ */
+function applyContainer(a: AppliedProfile, cfg: BbyuConfig, m: Machine, dir: string, root: string): AppliedProfile {
+  const spec = a.spec
+  const r = resolveContainer(spec, cfg, containerMachine(m), dir, root)
+  a.container = r.plan
+  a.applied.push(...r.applied)
+  a.skipped.push(...r.skipped)
+  const beside = besideParts(spec, cfg, m, a)
+  if (beside.length) a.beside = beside.join(' & ')
+  if (spec.gpu === 'software') {
+    Object.assign(a.env, SOFTWARE_RENDERING)
+    a.applied.push('software rendering (LIBGL_ALWAYS_SOFTWARE, llvmpipe)')
+  }
+  if (spec.env) Object.assign(a.env, spec.env)
+  if (spec.wrap) {
+    a.wrapper = spec.wrap
+    a.applied.push(`wrapped in the container: ${spec.wrap}`)
+  }
+  a.timeoutFactor = spec.timeout_factor ?? Math.max(1, Math.round((1 / r.share) * 100) / 100)
+  return a
+}
+
 /** `taskset -c 0-<n-1> {cmd}` for a core count below the machine's, when taskset is here. */
 function pinCores(spec: ProfileConfig, m: Machine, a: AppliedProfile): string {
   if (spec.cpus === undefined) return '{cmd}'
@@ -211,8 +303,8 @@ function pinCores(spec: ProfileConfig, m: Machine, a: AppliedProfile): string {
 const quoteProp = (p: string) => (/\s/.test(p) ? `'${p}'` : p)
 
 /** The profile by name, applied here. */
-export function resolveProfile(name: string, cfg: BbyuConfig, m: Machine, dir = '.'): AppliedProfile {
-  return applyProfile(name, profileSpec(cfg, name), cfg, m, dir)
+export function resolveProfile(name: string, cfg: BbyuConfig, m: Machine, dir = '.', root = '.'): AppliedProfile {
+  return applyProfile(name, profileSpec(cfg, name), cfg, m, dir, root)
 }
 
 /** One line for a person: what applies and what was skipped. */
@@ -238,18 +330,12 @@ export type Rank = [number, number, number]
 /** `a` leaves at least the hardware `b` does on every resource. */
 export const dominates = (a: Rank, b: Rank) => a[0] >= b[0] && a[1] >= b[1] && a[2] >= b[2]
 
-/** A systemd size in bytes (`512M`, `4G`). */
-export function bytes(size: string): number {
-  const m = /^(\d+(?:\.\d+)?)([KMGT]?)$/.exec(size)
-  if (!m) return NaN
-  return Number(m[1]) * 1024 ** ' KMGT'.indexOf(m[2] || ' ')
-}
 
 /** The resource a profile reduces most, for the class of a failure under it. */
 export function profileResource(spec: ProfileConfig): 'cpu' | 'memory' | 'gpu' | 'io' | null {
   if (spec.gpu === 'busy') return 'gpu'
   if (spec.memory !== undefined) return 'memory'
-  if (spec.cpus !== undefined || spec.cpu_quota !== undefined || spec.cpu_stress) return 'cpu'
+  if (spec.cpus !== undefined || spec.cpu_quota !== undefined || spec.cpuset !== undefined || spec.cpu_stress) return 'cpu'
   if (spec.io !== undefined) return 'io'
   return null
 }

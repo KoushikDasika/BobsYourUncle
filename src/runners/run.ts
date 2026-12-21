@@ -3,14 +3,15 @@ import { existsSync, mkdirSync, openSync, closeSync, readFileSync } from 'node:f
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { BbyuConfig, SuiteConfig, VariantConfig } from '../core/config.js'
+import { CONTAINER_FULL, type BbyuConfig, type SuiteConfig, type VariantConfig } from '../core/config.js'
 import { gitDirty, gitHead, gitTreeHash } from '../core/git.js'
-import type { ReportFormat, RunPurpose, RunStatus } from '../core/model.js'
+import type { ReportFormat, RunEnvironment, RunPurpose, RunStatus } from '../core/model.js'
 import { parseReport } from '../ingest/index.js'
 import type { Store } from '../store/db.js'
 import { holdSuite } from './hold.js'
-import type { AppliedProfile } from './profile.js'
-import { checkStarts, startSampling, type LoadSummary, type Sample, type SamplerOptions } from './sampler.js'
+import { createArgs, engineVersion, ensureImage, execContainer, type ContainerExec, type ContainerRun } from './container.js'
+import { hostMachine, resolveProfile, type AppliedProfile } from './profile.js'
+import { checkStarts, containerCgroup, procReader, startSampling, type CgroupTotals, type LoadSummary, type Sample, type SamplerOptions } from './sampler.js'
 
 export class RunError extends Error {
   override name = 'RunError'
@@ -240,6 +241,8 @@ export interface RunOptions {
   sampling?: Partial<SamplerOptions>
   /** Run under a reduced-hardware profile (docs/FLAKINESS.md 14.3): its wrapper outermost, its environment, its stressor beside, its timeout factor. */
   profile?: AppliedProfile
+  /** On the host even under the container backend: the sweep's reference for the environment class (docs/FLAKINESS.md 14.5). */
+  onHost?: boolean
 }
 
 export interface RunOutcome {
@@ -257,13 +260,26 @@ export interface RunOutcome {
   load?: LoadSummary
   /** Why a profile's condition was not reached (a busy GPU the sampler did not see busy); the run's results were not kept. */
   unreached?: string
+  /** Where it ran, and what its own cgroup showed. */
+  environment: RunEnvironment
+  /** Tests the suite has reported before that this run did not reach (an out-of-memory kill): not run, never failed. */
+  notRun?: number
+  /** Said once per run: what the limits do not cover. */
+  notes: string[]
 }
 
 let seq = 0
 
-/** The profile's wrapper around the whole command, which runs as `/bin/sh -c '...'`. */
+/** The profile's wrapper around the whole command, which runs as `/bin/sh -c '...'` (in the container, for the container backend). */
 function withProfile(command: string, profile: AppliedProfile | undefined): string {
   return profile?.wrapper ? profile.wrapper.split('{cmd}').join(`/bin/sh -c ${shellQuote(command)}`) : command
+}
+
+/** A container run: `<engine> run --rm` with the flags bbyu's create would use, so a person can repeat it. */
+function containerCommand(command: string, profile: AppliedProfile, at: Omit<ContainerRun, 'command' | 'label' | 'env'> & { env: Record<string, string> }): string {
+  const plan = profile.container!
+  const args = createArgs(plan, plan.imageId ?? plan.image, { ...at, label: 'repro', command: withProfile(command, profile) })
+  return [plan.engine, 'run', '--rm', ...args.slice(1)].map(shellQuote).join(' ')
 }
 
 /**
@@ -272,8 +288,8 @@ function withProfile(command: string, profile: AppliedProfile | undefined): stri
  * ends. (`set -m` would give it a group of its own, but sh refuses job control
  * without a terminal.)
  */
-export function profileCommand(command: string, profile: AppliedProfile | undefined): string {
-  const c = withProfile(command, profile)
+export function profileCommand(command: string, profile: AppliedProfile | undefined, at?: Omit<ContainerRun, 'command' | 'label' | 'env'> & { env: Record<string, string> }): string {
+  const c = profile?.container && at ? containerCommand(command, profile, at) : withProfile(command, profile)
   return profile?.beside ? `(${profile.beside}) & s=$!; ${c}; r=$?; pkill -P $s 2>/dev/null; kill $s 2>/dev/null; exit $r` : c
 }
 
@@ -319,7 +335,8 @@ async function execSampled(root: string, config: BbyuConfig, name: string, comma
   const stopBeside = startBeside(o.opts.profile?.beside ?? null, o.cwd, path.join(o.reportDir, 'beside.log'))
   try {
     const exec = await execCommand(command, { cwd: o.cwd, env: o.env, timeoutSeconds: o.timeoutSeconds, logFile: path.join(o.reportDir, 'output.log'), onSpawn: (pid) => sampling.attach(pid) })
-    return { exec, samples: sampling.stop(o.startedAt) }
+    const samples = sampling.stop(o.startedAt)
+    return { exec, samples, cgroup: sampling.cgroup(), container: null }
   } catch (e) {
     sampling.stop()
     throw e
@@ -329,6 +346,118 @@ async function execSampled(root: string, config: BbyuConfig, name: string, comma
   }
 }
 
+/** Run the command in the profile's container with the sampler on the container's cgroup; the suite is held meanwhile. */
+async function execInContainer(root: string, config: BbyuConfig, name: string, command: string, o: { tree: string; cwd: string; env: Record<string, string>; timeoutSeconds: number; reportDir: string; startedAt: number; label: string; opts: RunOptions }) {
+  const profile = o.opts.profile!
+  const release = holdSuite(root, name)
+  const sampling = startSampling(config.load.sample_ms, o.opts.sampling)
+  const proc = o.opts.sampling?.proc ?? procReader()
+  const stopBeside = startBeside(profile.beside, o.cwd, path.join(o.reportDir, 'beside.log'))
+  try {
+    const c = await execContainer(
+      profile.container!,
+      { root, tree: o.tree, cwd: o.cwd, reportDir: o.reportDir, label: o.label, env: o.env, command },
+      { timeoutSeconds: o.timeoutSeconds, logFile: path.join(o.reportDir, 'output.log'), onStart: (pid, id) => sampling.attach(pid, containerCgroup(proc, pid, profile.container!.engine, id, config.load.sample_ms)) },
+    )
+    const samples = sampling.stop(o.startedAt)
+    const cgroup = sampling.cgroup()
+    return { exec: { exitCode: c.exitCode, signal: c.signal, timedOut: c.timedOut, wallSeconds: c.wallSeconds, cpuSeconds: cgroup?.cpuSeconds ?? null }, samples, cgroup, container: c }
+  } catch (e) {
+    sampling.stop()
+    throw e
+  } finally {
+    stopBeside()
+    release()
+  }
+}
+
+/**
+ * The profile a run without one gets: under the container backend every run
+ * goes into the image (`container-full`), so no run of the project is
+ * compared across backends.
+ */
+export function defaultProfile(root: string, config: BbyuConfig, cwd: string): AppliedProfile | undefined {
+  return config.hardware.backend === 'container' ? resolveProfile(CONTAINER_FULL, config, hostMachine(() => null), cwd, root) : undefined
+}
+
+/**
+ * The config with the container backend's image resolved to its id (built
+ * first when it is built): every run made from it, and every repro command,
+ * names the same image, even if the tag moves meanwhile. Unchanged on the host.
+ */
+export function pinnedConfig(root: string, config: BbyuConfig): BbyuConfig {
+  const base = defaultProfile(root, config, root)
+  if (!base?.container) return config
+  const id = ensureImage(base.container, root)
+  return { ...config, hardware: { ...config.hardware, container: { ...config.hardware.container, image: id, build: null } } }
+}
+
+/**
+ * The run itself was killed for memory: it died of SIGKILL (exit 137, or no
+ * status), and the engine or the cgroup saw a memory kill. A memory kill the
+ * runner survived (a test's child process) leaves the run's results standing;
+ * the engine's OOMKilled flag alone says only that some process was killed.
+ */
+export function outOfMemory(exitCode: number | null, memoryKill: boolean): boolean {
+  return (exitCode === 137 || exitCode === null) && memoryKill
+}
+
+/** Some process in the run was killed for memory: the engine or the cgroup says so. */
+const memoryKill = (container: ContainerExec | null, cgroup: CgroupTotals | null) => !!container?.oomKilled || (cgroup?.oomKills ?? 0) > 0
+
+/** Where the run ran, from its profile, its container and its cgroup. */
+function environmentOf(profile: AppliedProfile | undefined, container: ContainerExec | null, cgroup: CgroupTotals | null): RunEnvironment {
+  const own = { throttledShare: cgroup?.throttledShare ?? null, memPeakMb: cgroup?.memPeakMb ?? null, oomKills: cgroup?.oomKills ?? null }
+  if (!profile?.container) return { backend: 'host', ...own }
+  const plan = profile.container
+  const version = engineVersion(plan.engine)
+  return { backend: 'container', engine: `${path.basename(plan.engine)}${version ? ` ${version}` : ''}`, imageId: container?.imageId ?? plan.imageId, limits: plan.limits, containerStartMs: container?.startMs ?? null, ...own }
+}
+
+/** Notes said once per run. */
+function runNotes(profile: AppliedProfile | undefined, cgroup: CgroupTotals | null, survived: boolean): string[] {
+  const notes: string[] = []
+  if (survived) notes.push('a process in the run was killed for memory, and the runner went on: its results stand, and a test that failed for it failed under memory pressure')
+  const net = profile?.container?.network
+  if (net && net !== 'none') notes.push(`the limits cover the test container only: services it reaches over the network (${net}) are not limited`)
+  if (cgroup?.via === 'exec') notes.push(`the container's cgroup was not readable on the host: read by exec in the container, at a lower rate`)
+  return notes
+}
+
+/** A run that did not finish: it timed out, left no report, or was killed for memory. */
+export const unfinished = (s: RunStatus) => s === 'timeout' || s === 'error' || s === 'out-of-memory'
+
+/** Why a run did not finish, for a person. */
+export function unfinishedText(r: Pick<RunOutcome, 'status' | 'reportError'>): string {
+  if (r.status === 'timeout') return 'timed out'
+  if (r.status === 'out-of-memory') return 'was killed for memory'
+  return `produced no report (${r.reportError})`
+}
+
+/** For a person: where a run ran, what its own cgroup showed, what it did not reach, and its notes. */
+export function environmentLines(r: Pick<RunOutcome, 'environment' | 'notRun' | 'notes' | 'status'>): string[] {
+  const e = r.environment
+  const out: string[] = []
+  if (e.backend === 'container') {
+    const limits = Object.entries(e.limits ?? {}).map(([k, v]) => `${k} ${v}`)
+    out.push(`container: ${e.engine ?? '?'}, image ${e.imageId ?? '?'}, ${limits.length ? `limits ${limits.join(', ')}` : 'no limit'}${e.containerStartMs != null ? `, start-up ${e.containerStartMs} ms (not in the wall time)` : ''}`)
+  }
+  const own: string[] = []
+  if (e.throttledShare != null) own.push(`throttled in ${Math.round(e.throttledShare * 100)}% of CPU periods`)
+  if (e.memPeakMb != null) own.push(`memory peak ${e.memPeakMb} MB`)
+  if (e.oomKills) own.push(`${e.oomKills} out-of-memory kill${e.oomKills === 1 ? '' : 's'}`)
+  if (own.length) out.push(`own cgroup: ${own.join(', ')}`)
+  if (r.status === 'out-of-memory') out.push(`killed for memory: ${r.notRun ?? 0} known test${r.notRun === 1 ? '' : 's'} not reached, counted as not run (never failed)`)
+  out.push(...r.notes)
+  return out
+}
+
+/** Tests the suite reported before that this run did not. */
+function unreachedCount(store: Store, name: string, results: readonly { file: string; case: string; project?: string }[]): number {
+  const seen = new Set(results.map((r) => `${r.file}\u0000${r.case}\u0000${r.project ?? ''}`))
+  return store.tests(name).filter((t) => !seen.has(`${t.file}\u0000${t.name}\u0000${t.project}`)).length
+}
+
 /** The results that count. A busy-GPU run the sampler did not see busy is not a run under that profile: none of its results count. */
 function runResults(config: BbyuConfig, profile: AppliedProfile | undefined, samples: Sample[], read: ReturnType<typeof readReport>, startedAt: number, finishedAt: number) {
   const unreached = profile?.gpuBusy ? gpuNotReached(config, samples) : null
@@ -336,8 +465,23 @@ function runResults(config: BbyuConfig, profile: AppliedProfile | undefined, sam
   return { results: checkStarts(read.results, startedAt, finishedAt).results, reportError: read.reportError, unreached: null }
 }
 
-/** Run one suite once, record the conditions, ingest the report. */
-export async function runSuite(root: string, config: BbyuConfig, name: string, store: Store, opts: RunOptions = {}): Promise<RunOutcome> {
+/** Where and how a run happens, worked out before it starts. */
+interface Prepared {
+  tree: string
+  cwd: string
+  stamp: string
+  reportDir: string
+  cmd: ResolvedCommand
+  profile: AppliedProfile | undefined
+  /** The command before the profile's wrapper. */
+  inner: string
+  command: string
+  report: string
+  env: Record<string, string>
+  timeoutSeconds: number
+}
+
+function prepare(root: string, config: BbyuConfig, name: string, opts: RunOptions): Prepared {
   const suite = config.suites[name]
   if (!suite) throw new RunError(`no suite ${name} in config (has: ${Object.keys(config.suites).join(', ') || 'none'})`)
   const tree = opts.tree ?? root
@@ -347,18 +491,65 @@ export async function runSuite(root: string, config: BbyuConfig, name: string, s
   const reportDir = path.join(root, '.bbyu', 'reports', name, stamp)
   mkdirSync(reportDir, { recursive: true })
   const cmd = resolveCommand(name, suite, opts.variant, reportDir, opts.files, opts.seed, opts.except, opts.template)
-  const command = withProfile(opts.wrap ? opts.wrap(cmd.command, { cwd, reportDir }) : cmd.command, opts.profile)
-  const report = path.resolve(cwd, cmd.report)
+  const profile = opts.profile ?? (opts.onHost ? undefined : defaultProfile(root, config, cwd))
+  const inner = opts.wrap ? opts.wrap(cmd.command, { cwd, reportDir }) : cmd.command
+  return {
+    tree,
+    cwd,
+    stamp,
+    reportDir,
+    cmd,
+    profile,
+    inner,
+    command: withProfile(inner, profile),
+    report: path.resolve(cwd, cmd.report),
+    env: { ...cmd.env, ...profile?.env, ...opts.env },
+    timeoutSeconds: (opts.timeoutSeconds ?? suite.timeout) * (profile?.timeoutFactor ?? 1),
+  }
+}
 
+/** The run's status: a timeout, a kill for memory, no report, or the exit code. */
+function statusOf(exec: ExecResult, oom: boolean, reportError: string | undefined): RunStatus {
+  if (exec.timedOut) return 'timeout'
+  if (oom) return 'out-of-memory'
+  if (reportError) return 'error'
+  return exec.exitCode === 0 ? 'passed' : 'failed'
+}
+
+/** Why the run was made: as asked, else an experiment's arm or a plain suite run. */
+const purposeOf = (opts: RunOptions): RunPurpose => opts.purpose ?? (opts.experimentId ? 'experiment' : 'suite')
+
+/** Run the prepared command, in the profile's container or on the host. */
+function execute(root: string, config: BbyuConfig, name: string, p: Prepared, opts: RunOptions, startedAt: number) {
+  const { tree, cwd, reportDir, profile, command, env, timeoutSeconds } = p
+  const o2 = profile === opts.profile ? opts : { ...opts, profile }
+  if (profile?.container) return execInContainer(root, config, name, command, { tree, cwd, env, timeoutSeconds, reportDir, startedAt, label: p.stamp, opts: o2 })
+  return execSampled(root, config, name, command, { cwd, env, timeoutSeconds, reportDir, startedAt, opts: o2 })
+}
+
+/** The command a run records: for a container, the `run --rm` form in the image it ran. */
+function recordedCommand(root: string, p: Prepared, container: ContainerExec | null): string {
+  const { profile, tree, cwd, reportDir, env } = p
+  if (!profile?.container) return p.command
+  return containerCommand(p.inner, { ...profile, container: { ...profile.container, imageId: container?.imageId ?? null } }, { root, tree, cwd, reportDir, env })
+}
+
+/** Run one suite once, record the conditions, ingest the report. */
+export async function runSuite(root: string, config: BbyuConfig, name: string, store: Store, opts: RunOptions = {}): Promise<RunOutcome> {
+  const p = prepare(root, config, name, opts)
+  const { tree, cwd, reportDir, cmd, profile } = p
   const loadBefore = os.loadavg()[0]
   const startedAt = Date.now()
-  const timeoutSeconds = (opts.timeoutSeconds ?? suite.timeout) * (opts.profile?.timeoutFactor ?? 1)
-  const { exec, samples } = await execSampled(root, config, name, command, { cwd, env: { ...cmd.env, ...opts.profile?.env, ...opts.env }, timeoutSeconds, reportDir, startedAt, opts })
+  const { exec, samples, cgroup, container } = await execute(root, config, name, p, opts, startedAt)
   const loadAfter = os.loadavg()[0]
 
   const finishedAt = Date.now()
-  const { results, reportError, unreached } = runResults(config, opts.profile, samples, readReport(report, cmd.format, name, cwd), startedAt, finishedAt)
-  const status: RunStatus = exec.timedOut ? 'timeout' : reportError ? 'error' : exec.exitCode === 0 ? 'passed' : 'failed'
+  const { results, reportError, unreached } = runResults(config, profile, samples, readReport(p.report, cmd.format, name, cwd), startedAt, finishedAt)
+  const killed = memoryKill(container, cgroup)
+  const oom = !exec.timedOut && outOfMemory(exec.exitCode, killed)
+  const status = statusOf(exec, oom, reportError)
+  const environment = environmentOf(profile, container, cgroup)
+  const notRun = oom ? unreachedCount(store, name, results) : 0
   const runId = store.recordRun(
     {
       suite: name,
@@ -375,16 +566,32 @@ export async function runSuite(root: string, config: BbyuConfig, name: string, s
       commit: gitHead(tree),
       dirty: gitDirty(tree),
       treeHash: gitTreeHash(tree),
-      source: path.relative(root, report),
+      source: path.relative(root, p.report),
       format: cmd.format,
-      command,
+      command: recordedCommand(root, p, container),
       cwd: path.relative(root, cwd) || '.',
       experimentId: opts.experimentId ?? null,
-      purpose: opts.purpose ?? (opts.experimentId ? 'experiment' : 'suite'),
-      profile: opts.profile?.name ?? null,
+      purpose: purposeOf(opts),
+      profile: profile?.name ?? null,
+      environment,
     },
     results,
   )
   const load = config.load.sample_ms > 0 ? store.recordSamples(runId, config.load.sample_ms, samples, config.load.keep_runs) : undefined
-  return { runId, status, exitCode: exec.exitCode, wallSeconds: exec.wallSeconds, cpuSeconds: exec.cpuSeconds, results: results.length, reportDir, loadBefore, ...(reportError ? { reportError } : {}), ...(unreached ? { unreached } : {}), ...(load ? { load } : {}) }
+  return {
+    runId,
+    status,
+    exitCode: exec.exitCode,
+    wallSeconds: exec.wallSeconds,
+    cpuSeconds: exec.cpuSeconds,
+    results: results.length,
+    reportDir,
+    loadBefore,
+    environment,
+    notes: runNotes(profile, cgroup, killed && !oom),
+    ...(notRun ? { notRun } : {}),
+    ...(reportError && !oom ? { reportError } : {}),
+    ...(unreached ? { unreached } : {}),
+    ...(load ? { load } : {}),
+  }
 }

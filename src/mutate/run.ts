@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { BbyuConfig } from '../core/config.js'
 import type { TestStatus } from '../core/model.js'
-import { canRunFiles, runSuite, type ExceptTest, type RunOutcome } from '../runners/run.js'
+import { canRunFiles, runSuite, unfinished, unfinishedText, type ExceptTest, type RunOutcome } from '../runners/run.js'
 import { applyWorkingChanges, createWorktree, removeWorktree } from '../runners/worktree.js'
 import type { Store } from '../store/db.js'
 import { listFiles, codeHash, markInvalid, MutateError, stillParses } from './generate.js'
@@ -69,7 +69,7 @@ function statuses(store: Store, runId: number): Map<number, TestStatus> {
 
 async function baseline(root: string, store: Store, o: KillRunOptions, tree: string): Promise<Baseline> {
   const run = await runSuite(root, o.config, o.suite, store, { tree, variant: o.variant ?? undefined, purpose: 'baseline', ...(o.except ? { except: o.except } : {}) })
-  if (run.status === 'timeout' || run.status === 'error') throw new MutateError(`the unmutated suite run ${run.status === 'timeout' ? 'timed out' : `produced no report (${run.reportError})`}; cannot measure kills`)
+  if (unfinished(run.status)) throw new MutateError(`the unmutated suite run ${unfinishedText(run)}; cannot measure kills`)
   const rows = store.db
     .prepare('SELECT t.file, r.test_id, r.status, r.seconds FROM results r JOIN tests t ON t.id = r.test_id WHERE r.run_id=?')
     .all(run.runId) as { file: string; test_id: number; status: TestStatus; seconds: number }[]
@@ -114,6 +114,17 @@ function killersIn(seen: [number, TestStatus][], unreliable?: ReadonlySet<number
   return { failing: failing.length, killers: failing.filter((id) => !unreliable?.has(id)) }
 }
 
+/**
+ * A mutant run stopped before its tests answered: past its timeout, or killed
+ * for memory (the unmutated suite finished under the same limits, so the
+ * mutant made it run out). Null for a run that finished.
+ */
+function stoppedRun(run: RunOutcome, timeoutSeconds: number): [KillOutcome, number[], string] | null {
+  if (run.status === 'timeout') return ['timeout', [], `over ${timeoutSeconds.toFixed(1)} s`]
+  if (run.status === 'out-of-memory') return ['killed', [], 'the run was killed for memory']
+  return null
+}
+
 async function killOne(root: string, store: Store, o: KillRunOptions, tree: string, m: Mutant, base: Baseline, map: ReturnType<typeof buildTestMap>): Promise<KillResult> {
   const suite = o.config.suites[o.suite]
   const file = path.join(tree, suite.cwd, m.file)
@@ -132,7 +143,8 @@ async function killOne(root: string, store: Store, o: KillRunOptions, tree: stri
       const recorded = files ? files.reduce((s, f) => s + (base.fileSeconds.get(f) ?? 0), 0) : [...base.fileSeconds.values()].reduce((s, x) => s + x, 0)
       const timeoutSeconds = Math.max(o.minTimeout ?? 5, 3 * (recorded + base.overhead))
       const run: RunOutcome = await runSuite(root, o.config, o.suite, store, { tree, variant: o.variant ?? undefined, files, purpose: 'mutant', timeoutSeconds, ...(o.except ? { except: o.except } : {}) })
-      if (run.status === 'timeout') return done('timeout', [], `over ${timeoutSeconds.toFixed(1)} s`)
+      const stopped = stoppedRun(run, timeoutSeconds)
+      if (stopped) return done(...stopped)
       const seen = [...statuses(store, run.runId)].filter(([id]) => base.passing.has(id))
       ran?.push(...seen.map(([id]) => id))
       const { failing, killers } = killersIn(seen, o.unreliable)

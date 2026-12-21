@@ -142,7 +142,7 @@ describe('co-failure clusters', () => {
 })
 
 describe('conditions', () => {
-  const rec = (over: object) => ({ id: 0, variant: null, tree: 't', startedAt: 0, wall: 1, load: 1, cores: 8, status: 'passed', cold: false, ...over })
+  const rec = (over: object) => ({ id: 0, variant: null, tree: 't', startedAt: 0, wall: 1, load: 1, cores: 8, status: 'passed', cold: false, env: 'host', ...over })
 
   it('reports a condition only when it separates failing from passing runs, as an association', () => {
     const c = conditions([rec({ cores: 2 }), rec({ cores: 1 })], [rec({ cores: 8 }), rec({ cores: 16 }), rec({ cores: 8 })])

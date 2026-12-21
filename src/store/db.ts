@@ -9,8 +9,11 @@ import { METRICS, summarize, type LoadSummary, type Sample } from '../runners/sa
  * Migrations, oldest first. The schema version is `PRAGMA user_version`, which
  * equals the number of migrations applied. Append; never edit a shipped one.
  */
-/** The metric columns of `run_samples`, in the order the sampler gives them. Fixed: a shipped migration names them. */
+/** The metric columns of `run_samples`, in the order the sampler gives them. */
 const SAMPLE_COLUMNS = METRICS
+/** The columns migration 8 created. Fixed: a shipped migration names them; later ones add the rest. */
+const SAMPLE_COLUMNS_8 = METRICS.slice(0, METRICS.indexOf('gpu_temp') + 1)
+const CGROUP_COLUMNS = METRICS.slice(METRICS.indexOf('gpu_temp') + 1)
 
 export const MIGRATIONS: readonly string[] = [
   // 1: the ledger
@@ -254,7 +257,7 @@ export const MIGRATIONS: readonly string[] = [
   CREATE TABLE run_samples (
     run_id INTEGER NOT NULL REFERENCES runs (id) ON DELETE CASCADE,
     offset_ms INTEGER NOT NULL,
-    ${SAMPLE_COLUMNS.map((c) => `${c} REAL`).join(',\n    ')},
+    ${SAMPLE_COLUMNS_8.map((c) => `${c} REAL`).join(',\n    ')},
     PRIMARY KEY (run_id, offset_ms)
   );
   ALTER TABLE runs ADD COLUMN sample_ms INTEGER;
@@ -282,9 +285,27 @@ export const MIGRATIONS: readonly string[] = [
     note TEXT
   );
   `,
+  // 11: where a run ran (host or container: engine, image id, limits, start-up time) and its own cgroup's evidence (docs/FLAKINESS.md 14.5)
+  `
+  ALTER TABLE runs ADD COLUMN backend TEXT;
+  ALTER TABLE runs ADD COLUMN engine TEXT;
+  ALTER TABLE runs ADD COLUMN image_id TEXT;
+  ALTER TABLE runs ADD COLUMN limits TEXT;
+  ALTER TABLE runs ADD COLUMN container_start_ms INTEGER;
+  ALTER TABLE runs ADD COLUMN throttled_share REAL;
+  ALTER TABLE runs ADD COLUMN mem_peak_mb REAL;
+  ALTER TABLE runs ADD COLUMN oom_kills INTEGER;
+  ${CGROUP_COLUMNS.map((c) => `ALTER TABLE run_samples ADD COLUMN ${c} REAL;`).join('\n  ')}
+  `,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length
+
+/** The environment columns of a run: backend, engine, image id, limits, start-up, throttled share, peak memory, out-of-memory kills. */
+function environmentValues(e: RunInfo['environment']): (string | number | null | undefined)[] {
+  if (!e) return [null, null, null, null, null, null, null, null]
+  return [e.backend, e.engine, e.imageId, e.limits ? JSON.stringify(e.limits) : null, e.containerStartMs, e.throttledShare, e.memPeakMb, e.oomKills]
+}
 
 /** Every table the store holds (PLAN 7.2), plus `meta`. */
 export const TABLES = [
@@ -365,6 +386,14 @@ export interface RunRow {
   sample_ms: number | null
   load_summary: string | null
   profile: string | null
+  backend: string | null
+  engine: string | null
+  image_id: string | null
+  limits: string | null
+  container_start_ms: number | null
+  throttled_share: number | null
+  mem_peak_mb: number | null
+  oom_kills: number | null
 }
 
 export interface ResultRow {
@@ -453,8 +482,9 @@ export class Store {
   insertRun(r: RunInfo): number {
     const res = this.db
       .prepare(
-        `INSERT INTO runs(suite,variant,started_at,finished_at,wall_s,cpu_s,exit_code,status,load_before,load_after,cores,commit_sha,dirty,source,format,command,cwd,experiment_id,purpose,tree_hash,profile)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO runs(suite,variant,started_at,finished_at,wall_s,cpu_s,exit_code,status,load_before,load_after,cores,commit_sha,dirty,source,format,command,cwd,experiment_id,purpose,tree_hash,profile,
+           backend,engine,image_id,limits,container_start_ms,throttled_share,mem_peak_mb,oom_kills)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         ...[
@@ -479,6 +509,7 @@ export class Store {
           r.purpose ?? 'suite',
           r.treeHash,
           r.profile,
+          ...environmentValues(r.environment),
         ].map((v) => v ?? null),
       )
     return Number(res.lastInsertRowid)

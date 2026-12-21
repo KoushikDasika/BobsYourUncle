@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url'
 import type { BbyuConfig } from '../core/config.js'
 import { parseSource } from '../lang/source.js'
 import type { Node } from '../lang/treesitter.js'
-import { runSuite } from '../runners/run.js'
+import { runSuite, unfinished, unfinishedText } from '../runners/run.js'
 import { removeWorktree } from '../runners/worktree.js'
 import type { Store } from '../store/db.js'
 import { outcomes, probeFix, ProbeError, recordMeasured, saveProbe, type MeasuredFinding, type Outcome } from './common.js'
@@ -203,7 +203,7 @@ export async function probeMemo(root: string, store: Store, config: BbyuConfig, 
       writeFileSync(abs, text)
     }
     const r = await runSuite(root, config, suite, store, { purpose: 'probe', tree, env: { BBYU_MEMO_OUT: out } })
-    if (r.status === 'timeout' || r.status === 'error') throw new ProbeError(`the memo run ${r.status === 'timeout' ? 'timed out' : `produced no report (${r.reportError})`}; see ${r.reportDir}/output.log`)
+    if (unfinished(r.status)) throw new ProbeError(`the memo run ${unfinishedText(r)}; see ${r.reportDir}/output.log`)
     const calls = readMemo(out)
     if (!calls) throw new ProbeError(`the GdUnit4 memo hook did not load (GdUnit4 5.1 or later registers session hooks); see ${r.reportDir}/output.log`)
     const found = repeatedSetup(calls, [...outcomes(store, r.runId).values()])

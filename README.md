@@ -34,7 +34,7 @@ to run next, and what it could not do. It needs no config and starts no test.
 |---|---|
 | `bbyu triage [--run] [--selftest] [--json] [--out file]` | First contact, in five parts: what bbyu found (stacks, frameworks bbyu runs and cannot run with their evidence, suites with test files and cases, how tests are started today, reports on disk, native linters and mutation tools); a run/ingest/rules/lint/mutation/flakes/ab matrix per suite; where the time and the risk probably are (the ledger headline from reports on disk, advice from stored runs, the recommended rules' findings); a ladder of commands with rough costs; and the gaps met. Every line about the suite is marked `static`, `measured` or `not measured`. Writes only `.bbyu/`; `--run` runs each suite once under `ab.max_load`; `--selftest` adds precision and recall per rule. See [PLAN 14.1](docs/PLAN.md) |
 | `bbyu init [--local] [--force]` | Write `bbyu.config.yaml` (or `.bbyu/config.yaml` with `--local`) with detected ExUnit, GdUnit4 and Playwright suites (the same detection as `triage`, five directories down, fixtures and templates left out) |
-| `bbyu doctor` | Check Node, config, store and each suite's `cwd`; lists open gaps by kind |
+| `bbyu doctor [--profile P [--suite S] [--probe]]` | Check Node, config, store and each suite's `cwd`; lists open gaps by kind, and the container backend's engine, limits and image when it is on. `--profile` prints the command profile P resolves to; `--probe` starts the image under it and prints the limits as the container sees them |
 | `bbyu status` | One line: suites, tests, runs, open findings, open gaps |
 | `bbyu ingest <report>... --suite S --format F [--commit SHA] [--samples FILE]` | Store one run from a report, or from several (one per shard: results concatenated, a test in two reports kept as two attempts); `--commit` joins a CI report to the history of that commit's tree (see [`bbyu flakes`](#bbyu-flakes)); `--samples` attaches the load `bbyu sample` recorded around it. Formats: `junit`, `playwright-json` (files resolved against the report's `rootDir`, relative to the suite's `cwd`), `playwright-list` (each failure block's error kept), `shard-times`; `stryker` and `muex` store a mutant set with its kills |
 | `bbyu ledger [--suite S] [--top N] [--last N] [--value] [--json]` | Measured cost per suite; `--value` adds what each test is worth from the last kill matrix |
@@ -44,7 +44,7 @@ to run next, and what it could not do. It needs no config and starts no test.
 | `bbyu flake hunt [--suite S] [--tests <file[:name]>...] [--changed] [--budget S] [--reps N] [--json]` · `flake repro <id>` · `flake verify <id>` · `flake nominate <id> --class C --model M` | Run flaky tests under the conditions that provoke each cause class (twice in one process, order, one core, CPU quota, stress, parallel copies, zone, clock, seed, sandbox), name the class, and keep a command that reproduces the failure; `verify` reruns it until the recorded fail rate is ruled out, and refuses a change that only hides the flake; `nominate` (with `inference: on`) takes an agent's class for a flake no hunt classed and shows it only when that class's perturbations reproduce the failure. See [docs/PROBES.md](docs/PROBES.md#flake-hunt-name-the-cause-keep-a-repro) |
 | `bbyu mutate [--suite S] [--since ref] [--cap N] [--json]` | Freeze a mutant set for the code tree and run it: killed, timed out, survived, invalid |
 | `bbyu mutate --matrix [--suite S] [--sample N] [--cap N] [--json]` | Kill matrix: every mapped test on each sampled mutant, no early stop; unique kills per second, greedy order, budget curve, dead weight |
-| `bbyu ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--flake-reps N] [--profile P] [--json]` | A/B experiment: speed-up with a 95% interval and the quality axes. `--flake-reps` adds untimed repetitions, each with its own order seed, for F and O only. `--profile` runs both arms' repetitions on one hardware profile, and the verdict says which |
+| `bbyu ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--flake-reps N] [--profile P] [--image I] [--json]` | A/B experiment: speed-up with a 95% interval and the quality axes. `--flake-reps` adds untimed repetitions, each with its own order seed, for F and O only. `--profile` runs both arms' repetitions on one hardware profile, and the verdict says which. Under the container backend both arms run in one image id; `--image` pins it when the two trees would build different ones |
 | `bbyu advise [--suite S] [--top N] [--last N] [--json]` | Hot spots mapped to the strategy playbook (PLAN 13), slowest stake first: the tests, the seconds at stake, the native construct for the suite's stack, and the `bbyu ab` command with the axes its risk class needs. See [`bbyu advise`](#bbyu-advise) |
 | `bbyu diff [ref] [--json]` | Verdict on a change against `ref` (default: the merge base with the default branch): seconds added per suite, new findings, weakened tests, and whether each new test kills a mutant on the changed lines that no other test kills |
 | `bbyu lint [paths] [--changed] [--stdin --stdin-filename F] [--format text\|json\|sarif\|github]` | Static rules on test files, like a linter; writes nothing. `--print-docs` prints `docs/RULES.md` |
@@ -667,4 +667,27 @@ noisy when the arms' foreign load differs by more than `load.arm_gap`.
 ```yaml
 load: { sample_ms: 1000, keep_runs: 200, min_effect: 0.15, min_obs: 3, arm_gap: 0.2 }   # the defaults
 ab: { max_gpu_util: 80 }   # percent; off when left out
+```
+
+#### Container backend
+
+docs/FLAKINESS.md 14.5. Off by default. With `hardware.backend: container`,
+every run goes into one image under Docker limits: `cpus` and `cpu_quota` as a
+quota, `cpuset` as a core set, `memory` with swap off, `io` bandwidth and
+IOPS on the worktree's disk, `shm`, `pids`, `network` and `gpu`. Each run
+records the engine, the image id, the limits and its start-up time, apart from
+its wall time. From the run's own cgroup it records the throttled share (the
+share of CPU periods its quota throttled), its peak memory and memory kills; a
+run killed for memory is `out-of-memory`, and the tests it never reached are
+not run. The `quota-vs-cores` hunt perturbation tells `oversubscribed` (a pool
+sized from the host's cores, throttled under a quota) from `async-wait`. bbyu
+adds no privileged flag and mounts no engine socket, but access to the
+engine's socket is equal to root on the host.
+
+```yaml
+hardware:
+  backend: container
+  container: { image: "ghcr.io/acme/ci:2026-12", env: [MIX_ENV], network: none }   # or build: { context: ci }
+profiles:
+  ci-runner: { cpus: 4, memory: 16G, shm: 1G, io: { write_bps: 200M } }
 ```

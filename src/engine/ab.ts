@@ -10,8 +10,10 @@ import { bootstrapRatioOfMedians, median, type RatioEstimate } from '../core/sta
 import { normalizePath } from '../core/glob.js'
 import { parseSource } from '../lang/source.js'
 import type { ParsedFile } from '../rules/types.js'
-import { runSuite, type RunOptions } from '../runners/run.js'
+import { defaultProfile, runSuite, type RunOptions } from '../runners/run.js'
 import type { AppliedProfile } from '../runners/profile.js'
+import { buildTag, ensureImage, imageId } from '../runners/container.js'
+import { environmentKey } from './flakes.js'
 import { gpuUtilNow } from '../runners/sampler.js'
 import { applyWorkingChanges, createWorktree, removeWorktree, untrackedFiles } from '../runners/worktree.js'
 import type { Store } from '../store/db.js'
@@ -171,7 +173,7 @@ export interface ExperimentRecord {
   reason: string
   exitCode: number
   /** The hardware profile both arms' repetitions ran under (docs/FLAKINESS.md 14.3); absent on full hardware. */
-  profile?: { name: string; applied: string[] }
+  profile?: { name: string; applied: string[]; image?: string }
   reps: { arm: ArmLabel; rep: number; cold: boolean; flake?: boolean; orderSeed?: number; skipped: boolean; load: number; gpu?: number | null; foreign?: { cpu: number | null; gpu: number | null }; runId: number | null; wall: number | null; status: string | null; reason?: string }[]
 }
 
@@ -189,6 +191,8 @@ export interface AbOptions {
   timeoutSeconds?: number
   /** Run both arms' repetitions under this hardware profile; every part of it must apply here. */
   profile?: AppliedProfile
+  /** Under the container backend: the image both arms run in, when the two trees would build different ones. */
+  image?: string
   /** Injected for tests; defaults read the real machine. */
   load?: () => number
   /** GPU utilisation now, in percent; null without a GPU. Read only when ab.max_gpu_util is set. */
@@ -341,13 +345,56 @@ async function execute(
 }
 
 /** Why the speed cannot be trusted: the load gate gave up, a repetition had no usable report, or the arms ran under different foreign load. */
-function noiseOf(gate: string | null, broken: RepRecord[], speed: SpeedReport): string | null {
+function noiseOf(gate: string | null, broken: RepRecord[], speed: SpeedReport, env: string | null = null): string | null {
   if (gate) return gate
+  if (env) return env
   if (broken.length) return `${broken.length} repetition(s) produced no usable report (${broken.map((r) => `${r.arm}${r.rep}: ${r.result!.status}`).join(', ')})`
   return speed.noisy ?? null
 }
 
-const unusable = (r: RepRecord) => r.result!.status === 'error' || r.result!.status === 'timeout'
+const unusable = (r: RepRecord) => r.result!.status === 'error' || r.result!.status === 'timeout' || r.result!.status === 'out-of-memory'
+
+/**
+ * The container both arms run in, pinned to one image id (docs/FLAKINESS.md
+ * 14.5): `--image`, or the image both trees build or name. Trees that would
+ * build different images stop the experiment. Undefined on the host.
+ */
+export function pinContainer(root: string, opts: AbOptions, arms: Record<ArmLabel, PreparedArm>): AppliedProfile | undefined {
+  const cfg = arms.A.config
+  const base = opts.profile ?? defaultProfile(root, cfg, path.resolve(arms.A.tree, cfg.suites[opts.suite]?.cwd ?? '.'))
+  if (!base?.container) {
+    if (opts.image) throw new AbError('--image pins the image of the container backend; this experiment runs on the host')
+    return opts.profile
+  }
+  const plan = base.container
+  let id: string
+  if (opts.image) {
+    const found = imageId(plan.engine, opts.image)
+    if (!found) throw new AbError(`--image ${opts.image}: ${plan.engine} has no such image`)
+    id = found
+  } else if (plan.build) {
+    const tags = { A: buildTag(arms.A.tree, plan.build), B: buildTag(arms.B.tree, plan.build) }
+    if (tags.A !== tags.B) throw new AbError(`the two trees would build different images (A: ${tags.A}, B: ${tags.B}: ${plan.build.dockerfile} or its context differs), so the arms would not run in the same environment; pin one image for both with --image <image>`)
+    id = ensureImage({ ...plan, image: tags.A }, arms.A.tree)
+  } else id = ensureImage(plan, root)
+  return { ...base, container: { ...plan, imageId: id } }
+}
+
+/** Why the repetitions cannot be compared: they ran on different backends or in different images. */
+function environmentNoise(store: Store, done: RepRecord[]): string | null {
+  const ids = done.map((r) => r.result!.runId).filter((x): x is number => x !== null)
+  const envs = new Map<string, string[]>()
+  for (const id of ids) {
+    const row = store.getRun(id)
+    if (!row) continue
+    const k = environmentKey(row.backend, row.image_id)
+    envs.set(k, [...(envs.get(k) ?? []), String(id)])
+  }
+  if (envs.size < 2) return null
+  const keys = [...envs.keys()]
+  const what = keys.some((k) => k === 'host') ? 'backend' : 'image id'
+  return `the repetitions ran in different environments (${keys.map((k) => `${k}: runs ${envs.get(k)!.join(', ')}`).join('; ')}): speed is never compared across a different ${what}`
+}
 
 /** K is always required; R once a replay case is recorded; then O, F, L (required once a lint source is configured) and any extra axes. */
 function axesFor(store: Store, suite: string, lintSources: LintSourceConfig[], extra: Axis[] = []): Axis[] {
@@ -378,9 +425,11 @@ export async function runExperiment(root: string, store: Store, opts: AbOptions)
   let measured: Axis[] = []
   let held: Record<ArmLabel, Quarantine[]> = { A: [], B: [] }
   let unreliable: string[] = []
+  let profile: AppliedProfile | undefined
   try {
     const arms = { A: prepare(opts.a), B: prepare(opts.b) }
-    run = await execute(arms, st, expId, opts.runRep ?? suiteRepRunner(root, opts.suite, store, opts.timeoutSeconds, opts.profile), opts.load ?? (() => os.loadavg()[0]), opts.gpu ?? (() => gpuUtilNow()), opts.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))
+    profile = pinContainer(root, opts, arms)
+    run = await execute(arms, st, expId, opts.runRep ?? suiteRepRunner(root, opts.suite, store, opts.timeoutSeconds, profile), opts.load ?? (() => os.loadavg()[0]), opts.gpu ?? (() => gpuUtilNow()), opts.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))
     held = { A: await treeQuarantines(arms.A.tree, arms.A.config, opts.suite), B: await treeQuarantines(arms.B.tree, arms.B.config, opts.suite) }
     unreliable = unreliableTests(store, opts.suite, run.records, held)
     if (!opts.speedOnly && !run.noise) measured = await measureAxes(root, store, opts, expId, arms, st, testIdsOf(store, opts.suite, unreliable))
@@ -391,7 +440,7 @@ export async function runExperiment(root: string, store: Store, opts: AbOptions)
   const done = run.records.filter((r) => !r.skipped && r.result)
   const broken = done.filter(unusable)
   const speed = speedReport(done.filter((r) => !r.flake), st.minGain, st.seed, st.armGap)
-  const noise = noiseOf(run.noise, broken, speed)
+  const noise = noiseOf(run.noise, broken, speed, environmentNoise(store, done))
   const observe = (label: ArmLabel) => observation(store, opts.suite, label === 'A' ? opts.a : opts.b, done.filter((r) => r.arm === label && !unusable(r)), held[label])
   const results = axesFor(store, opts.suite, st.lintSources, [...measured, ...(opts.axes ?? [])])
     .map((ax) => ax.evaluate({ suite: opts.suite, a: observe('A'), b: observe('B') }))
@@ -413,14 +462,14 @@ export async function runExperiment(root: string, store: Store, opts: AbOptions)
     verdict,
     reason,
     exitCode: verdict === 'same-quality-faster' ? 0 : verdict === 'speed-only' && speed.faster ? 3 : 1,
-    ...profileEntry(opts.profile),
+    ...profileEntry(profile),
     reps: run.records.map(repEntry),
   }
   saveRecord(store, record)
   return record
 }
 
-const profileEntry = (p: AppliedProfile | undefined): Pick<ExperimentRecord, 'profile'> => (p ? { profile: { name: p.name, applied: p.applied } } : {})
+const profileEntry = (p: AppliedProfile | undefined): Pick<ExperimentRecord, 'profile'> => (p ? { profile: { name: p.name, applied: p.applied, ...(p.container?.imageId ? { image: p.container.imageId } : {}) } } : {})
 
 function repEntry(r: RepRecord): ExperimentRecord['reps'][number] {
   return {
@@ -620,6 +669,9 @@ function loadLines(r: ExperimentRecord): string[] {
   return L
 }
 
+/** `; holds on profile P (what it applied) in image I`, or nothing. */
+const profileText = (p: ExperimentRecord['profile']) => (p ? `; holds on profile ${p.name} (${p.applied.join(', ') || 'full hardware'})${p.image ? ` in image ${p.image}` : ''}` : '')
+
 export function formatExperiment(r: ExperimentRecord): string {
   const L: string[] = []
   const sp = r.speed
@@ -647,6 +699,6 @@ export function formatExperiment(r: ExperimentRecord): string {
       if (a.items.length > 10) L.push(`    … ${a.items.length - 10} more (--json)`)
     }
   } else L.push('  quality: not assessed (--speed-only)')
-  L.push(`  verdict: ${r.verdict}: ${r.reason}${r.profile ? `; holds on profile ${r.profile.name} (${r.profile.applied.join(', ') || 'full hardware'})` : ''}`)
+  L.push(`  verdict: ${r.verdict}: ${r.reason}${profileText(r.profile)}`)
   return L.join('\n') + '\n'
 }

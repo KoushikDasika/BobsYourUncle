@@ -14,6 +14,8 @@ export interface AbArgs {
   timeoutSeconds: number | undefined
   /** A hardware profile both arms run under. */
   profile: string | undefined
+  /** The image both arms run in, under the container backend. */
+  image: string | undefined
   speedOnly: boolean
   allowCodeDiff: boolean
   keepWorktrees: boolean
@@ -45,6 +47,7 @@ export function parseAbArgs(args: Args): AbArgs {
     seed,
     timeoutSeconds: timeout === undefined ? undefined : Number(timeout),
     profile: args.opt('--profile'),
+    image: args.opt('--image'),
     speedOnly: args.flag('--speed-only'),
     allowCodeDiff: args.flag('--allow-code-diff'),
     keepWorktrees: args.flag('--keep'),

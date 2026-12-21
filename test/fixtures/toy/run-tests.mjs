@@ -22,6 +22,10 @@
 //   crowd              fails when the run selects two files or more, in any order
 //                      (a stand-in for a wait missed under the whole suite's load)
 //   crowd-runs:<n,..>  fails as crowd does, but only on these run numbers
+//   in-container       fails in a container of the fake engine (FAKE_CONTAINER=1): a tool the image lacks
+//   quota              fails under a CPU quota of the fake engine (FAKE_CPUS): a pool sized from the host's cores
+//   few-cores          fails under the fake engine's quota or core set (FAKE_CPUS or FAKE_CPUSET): a missed wait
+//   oom                under the fake engine's memory limit (FAKE_MEMORY), the run is killed here (exit 137, no report)
 //
 // Options: --out <file>  --extra-ms <n> (per test)  --exit <code>  --hang  --no-report
 //          --burn-ms <n> (spin the CPU first, so CPU time is measurable)
@@ -102,6 +106,10 @@ for (const f of only ? only.filter((x) => all.includes(x)) : all) {
       else if (flag === 'tz-west' && new Date(Date.UTC(2026, 0, 1, 6)).getTimezoneOffset() >= 720) fail = 'due date is the day before'
       else if (flag.startsWith('seed-fails:') && seed === flag.slice(11)) fail = `random pick collided (seed ${seed})`
       else if (flag === 'crowd' && crowded) fail = 'timed out waiting for the worker (the suite was busy)'
+      else if (flag === 'in-container' && process.env.FAKE_CONTAINER === '1') fail = 'tool not found in the image'
+      else if (flag === 'quota' && process.env.FAKE_CPUS) fail = `timed out: 20 workers on ${process.env.FAKE_CPUS} CPUs of quota`
+      else if (flag === 'few-cores' && (process.env.FAKE_CPUS || process.env.FAKE_CPUSET)) fail = 'timed out waiting for the worker'
+      else if (flag === 'oom' && process.env.FAKE_MEMORY) process.exit(137)
       else if (flag.startsWith('crowd-runs:') && crowded && flag.slice(11).split(',').map(Number).includes(runNo)) fail = 'timed out waiting for the worker (the suite was busy)'
     }
     if (fail) failed++

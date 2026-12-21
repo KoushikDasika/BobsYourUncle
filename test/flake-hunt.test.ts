@@ -170,7 +170,7 @@ describe('bbyu flake hunt', () => {
     await seen(root)
     const r = await bbyu(root, 'flake', 'hunt', '--tests', 'tests/f_stable.tests')
     expect(r.code).toBe(0)
-    expect(r.stdout).toMatch(/tests\/f_stable\.tests › steady: unknown, no flake reproduced; over \d+ runs a fail rate above \d+% would have shown with 95% probability/)
+    expect(r.stdout).toMatch(/tests\/f_stable\.tests › steady: unknown, no flake reproduced; over \d+ runs a fail rate above [\d.]+% would have shown with 95% probability/)
     expect(r.stdout).toContain('skipped: faketime-not-installed is not installed: clock')
     const j = await hunt(root, '--tests', 'tests/f_stable.tests')
     expect(j.skipped).toContainEqual({ file: 'tests/f_stable.tests', perturbation: 'clock', reason: 'faketime-not-installed is not installed', tool: 'faketime-not-installed' })
@@ -315,8 +315,8 @@ describe('perturbations', () => {
 
   it('skip with the tool named when the tool is missing, without running anything', () => {
     const none = () => null
-    const missing = ['one-core', 'cpu-quota', 'stress', 'clock', 'hermetic', 'memory-cap', 'gpu-busy'].map((p) => conditionsFor(p as (typeof PERTURBATIONS)[number], { suite: sc, config, allFiles: ['a', 'b'], which: none }))
-    expect(missing.map((m) => ('tool' in m ? m.tool : m))).toEqual(['taskset', 'systemd-run', 'stress-ng', 'faketime', 'bwrap', 'systemd-run', 'stress-ng'])
+    const missing = ['quota-vs-cores', 'one-core', 'cpu-quota', 'stress', 'clock', 'hermetic', 'memory-cap', 'gpu-busy'].map((p) => conditionsFor(p as (typeof PERTURBATIONS)[number], { suite: sc, config, allFiles: ['a', 'b'], which: none }))
+    expect(missing.map((m) => ('tool' in m ? m.tool : m))).toEqual(['systemd-run', 'taskset', 'systemd-run', 'stress-ng', 'faketime', 'bwrap', 'systemd-run', 'stress-ng'])
     // A controller the user's systemd was not delegated makes a perturbation unavailable, with the reason.
     const noMemory = conditionsFor('memory-cap', { suite: sc, config, allFiles: [], which: () => '/usr/bin/x', machine: { cores: 20, controllers: new Set(['cpu']), which: () => '/usr/bin/x', ioDevice: () => null } })
     expect(noMemory).toEqual({ perturbation: 'memory-cap', reason: "the memory controller is not delegated to the user's systemd (delegated: cpu)" })
@@ -342,12 +342,12 @@ describe('perturbations', () => {
       PERTURBATIONS.map((p) => conditionsFor(p, { suite: { ...plain, runner }, config, allFiles: ['a', 'b'], which: () => '/bin/true' })).map((c) => (Array.isArray(c) ? c.map((x) => x.append ?? x.seed ?? x.label).join('|') : `skip: ${c.reason}`))
     const ex = labels('exunit')
     expect(ex[0]).toBe('--repeat-until-failure 2')
-    expect(ex[7]).toBe('--max-cases 1')
-    expect(ex[10]).toBe('1|2|3')
+    expect(ex[8]).toBe('--max-cases 1')
+    expect(ex[11]).toBe('1|2|3')
     const pw = labels('playwright')
     expect(pw[0]).toBe('--repeat-each 2 --workers 1')
-    expect(pw[6]).toBe('--repeat-each 4 --workers 4')
-    expect(pw[10]).toMatch(/^skip: the suite has no run_seed/)
+    expect(pw[7]).toBe('--repeat-each 4 --workers 4')
+    expect(pw[11]).toMatch(/^skip: the suite has no run_seed/)
   })
 
   it('compose appended flags, a wrapper and the sandbox into one command', () => {
@@ -361,8 +361,8 @@ describe('perturbations', () => {
   })
 
   it('read the flake section and the repeat, copies and seed templates, and reject bad ones', () => {
-    const c = parseConfig('suites:\n  s:\n    runner: command\n    run: x\n    run_copies: "x --copies {n}"\nflake: { reps: 5, budget: 60, copies: 3, cpu_quota: 40, memory_cap: 512M, gpu_stress: "glmark2 --run-forever", gpu_busy_min: 70, sweep_stop: 0.3, wrappers: { stress: "nice {cmd}" } }\n')
-    expect(c.flake).toEqual({ cluster_distance: 0.5, reps: 5, budget: 60, copies: 3, cpu_quota: 40, wrappers: { stress: 'nice {cmd}' }, verify_max: 60, quarantine_max: 5, hook_budget_s: 60, memory_cap: '512M', gpu_stress: 'glmark2 --run-forever', gpu_busy_min: 70, sweep_stop: 0.3 })
+    const c = parseConfig('suites:\n  s:\n    runner: command\n    run: x\n    run_copies: "x --copies {n}"\nflake: { reps: 5, budget: 60, copies: 3, cpu_quota: 40, memory_cap: 512M, gpu_stress: "glmark2 --run-forever", gpu_busy_min: 70, sweep_stop: 0.3, oversub_min: 40, oversub_cpus: 4, wrappers: { stress: "nice {cmd}" } }\n')
+    expect(c.flake).toEqual({ cluster_distance: 0.5, reps: 5, budget: 60, copies: 3, cpu_quota: 40, wrappers: { stress: 'nice {cmd}' }, verify_max: 60, quarantine_max: 5, hook_budget_s: 60, memory_cap: '512M', gpu_stress: 'glmark2 --run-forever', gpu_busy_min: 70, sweep_stop: 0.3, oversub_min: 40, oversub_cpus: 4 })
     expect(() => parseConfig('flake: { memory_cap: lots }\n')).toThrow(/flake.memory_cap/)
     expect(() => parseConfig('flake: { sweep_stop: 2 }\n')).toThrow(/flake.sweep_stop/)
     expect(c.suites.s!.run_copies).toBe('x --copies {n}')

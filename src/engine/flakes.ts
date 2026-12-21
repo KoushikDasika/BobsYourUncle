@@ -95,6 +95,8 @@ export interface FlakeReport {
   load?: LoadReport
   /** The weakest hardware the suite stayed green on, from the last two `bbyu probe hardware` sweeps; absent before any sweep. */
   headroom?: Headroom
+  /** Where the runs ran (`host`, or `container <image id>`); a flip is counted only between runs of the same one. */
+  environments: string[]
 }
 
 export interface HeadroomPoint {
@@ -112,9 +114,15 @@ export interface Headroom extends HeadroomPoint {
 /** Headroom from the last two sweeps of a suite. */
 export function headroom(store: Store, suite: string): Headroom | null {
   const rows = store.db.prepare("SELECT at, record FROM probes WHERE kind='hardware' AND suite=? ORDER BY id DESC LIMIT 2").all(suite) as { at: number; record: string }[]
-  const [now, before] = rows.map((r) => ({ ...(JSON.parse(r.record) as { headroom: { level: string | null; rank: Rank | null } }).headroom, at: Number(r.at) }))
+  const [now, before] = rows.map((r) => {
+    const rec = JSON.parse(r.record) as { headroom: { level: string | null; rank: Rank | null }; backend?: string; image?: string | null }
+    return { ...rec.headroom, at: Number(r.at), env: environmentKey(rec.backend ?? 'host', rec.image ?? null) }
+  })
   if (!now) return null
-  return { ...now, previous: before ?? null, change: before ? headroomChange(now, before) : null }
+  const point = (x: typeof now) => ({ level: x.level, rank: x.rank, at: x.at })
+  // A headroom found on another backend or in another image says nothing about this one.
+  if (before && before.env !== now.env) return { ...point(now), previous: null, change: `not compared with the sweep before (${before.env}, now ${now.env})` }
+  return { ...point(now), previous: before ? point(before) : null, change: before ? headroomChange(now, before) : null }
 }
 
 /**
@@ -140,6 +148,8 @@ interface RunRec {
   cores: number | null
   status: string
   cold: boolean
+  /** `host`, or `container <image id>`. */
+  env: string
 }
 
 interface Attempt {
@@ -152,21 +162,29 @@ interface Attempt {
 
 const failed = (s: TestStatus) => s === 'failed' || s === 'error'
 
-/** The (variant, tree) a run belongs to; a run with no tree is a group of its own. */
-const groupOf = (r: RunRec) => (r.tree === null ? `run:${r.id}` : `${r.variant ?? ''}\u0000${r.tree}`)
+/**
+ * The (variant, tree, environment) a run belongs to; a run with no tree is a
+ * group of its own. Runs of another backend or image are never compared
+ * (docs/FLAKINESS.md 14.5): a test that passes on the host and fails in the
+ * image is not flaky, it depends on the environment.
+ */
+const groupOf = (r: RunRec) => (r.tree === null ? `run:${r.id}` : `${r.variant ?? ''}\u0000${r.tree}\u0000${r.env}`)
+
+/** Where a run ran, as the flake record compares runs. */
+export const environmentKey = (backend: string | null, image: string | null) => (backend === 'container' ? `container ${image ?? '?'}` : 'host')
 
 function loadRuns(store: Store, suite: string): RunRec[] {
   const rows = store.db
     .prepare(
-      `SELECT r.id, r.variant, r.tree_hash, r.started_at, r.wall_s, r.load_before, r.cores, r.status, MAX(COALESCE(e.cold, 0)) cold
+      `SELECT r.id, r.variant, r.tree_hash, r.started_at, r.wall_s, r.load_before, r.cores, r.status, r.backend, r.image_id, MAX(COALESCE(e.cold, 0)) cold
        FROM runs r LEFT JOIN experiment_reps e ON e.run_id = r.id
        WHERE r.suite = ? AND r.purpose IN (${FLAKE_PURPOSES.map(() => '?').join(',')})
        GROUP BY r.id ORDER BY r.started_at, r.id`,
     )
-    .all(suite, ...FLAKE_PURPOSES) as { id: number; variant: string | null; tree_hash: string | null; started_at: number; wall_s: number | null; load_before: number | null; cores: number | null; status: string; cold: number }[]
+    .all(suite, ...FLAKE_PURPOSES) as { id: number; variant: string | null; tree_hash: string | null; started_at: number; wall_s: number | null; load_before: number | null; cores: number | null; status: string; backend: string | null; image_id: string | null; cold: number }[]
   const seen = new Set<string>()
   return rows.map((r) => {
-    const rec: RunRec = { id: Number(r.id), variant: r.variant, tree: r.tree_hash, startedAt: Number(r.started_at), wall: r.wall_s ?? 0, load: r.load_before, cores: r.cores, status: r.status, cold: false }
+    const rec: RunRec = { id: Number(r.id), variant: r.variant, tree: r.tree_hash, startedAt: Number(r.started_at), wall: r.wall_s ?? 0, load: r.load_before, cores: r.cores, status: r.status, cold: false, env: environmentKey(r.backend, r.image_id) }
     // Cold: the experiment said so, or it is the first run of its tree (nothing built or cached for it yet).
     const g = groupOf(rec)
     rec.cold = Number(r.cold) === 1 || (rec.tree !== null && !seen.has(g))
@@ -385,6 +403,7 @@ export function analyzeFlakes(store: Store, suite: string, opts: FlakeOptions): 
     floor: detectionFloor(repeatRuns),
     flaky: all.map((f) => f.test),
     groups,
+    environments: [...new Set(runList.map((r) => r.env))],
     ...present({ load, headroom: room }),
   }
 }
@@ -422,7 +441,7 @@ function loadConditions(load: LoadReport, test: string): Condition[] {
   if (!s?.verdict || s.verdict === 'not associated' || s.verdict === 'not measured') return []
   const units = new Map(LOAD_METRICS.map((m) => [m.key, m.unit]))
   return s.metrics
-    .filter((m) => m.associated && (m.scope === 'foreign' || m.kind === 'memory'))
+    .filter((m) => m.associated && (m.scope !== 'total' || m.kind === 'memory'))
     .map((m) => ({
       name: m.metric,
       text: `${s.verdict}: ${associationText(m, (x) => (units.get(m.metric) === 'pct' ? `${Math.round(x * 100)}%` : units.get(m.metric) === 'mb' ? `${Math.round(x)} MB` : String(Math.round(x * 100) / 100)))}; confirm: ${s.confirm}`,
@@ -435,13 +454,13 @@ function loadConditions(load: LoadReport, test: string): Condition[] {
  * experiment's own, which F reads directly). `bbyu ab` reads it for F.
  */
 export function flakyOn(store: Store, suite: string, variant: string | null, trees: readonly string[], exclude: ReadonlySet<number> = new Set()): Set<string> {
-  const want = new Set(trees.map((t) => `${variant ?? ''}\u0000${t}`))
+  const want = (r: RunRec) => (r.variant ?? '') === (variant ?? '') && r.tree !== null && trees.includes(r.tree)
   const runList = loadRuns(store, suite).filter((r) => !exclude.has(r.id))
   const runs = new Map(runList.map((r) => [r.id, r]))
   const out = new Set<string>()
   for (const [key, t] of loadAttempts(store, runList.map((r) => r.id))) {
     const f = facts(key, t.file, t.byRun, runs)
-    if (f && [...f.flipRuns].some((id) => want.has(groupOf(runs.get(id)!)))) out.add(key)
+    if (f && [...f.flipRuns].some((id) => want(runs.get(id)!))) out.add(key)
   }
   return out
 }
@@ -477,6 +496,7 @@ const headroomLine = (h: Headroom) => `  hardware headroom: ${h.level ?? 'none (
 export function formatFlakes(r: FlakeReport): string {
   const L = [`${r.suite}: ${floorLine(r)}`]
   if (r.headroom) L.push(headroomLine(r.headroom))
+  if (r.environments.length > 1) L.push(`  runs in ${r.environments.length} environments (${r.environments.join('; ')}): flips are counted only between runs of the same backend and image, never across them`)
   if (!r.flaky.length) {
     L.push('  no test both passed and failed on the same tree in these runs')
     return L.join('\n') + '\n'

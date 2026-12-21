@@ -31,6 +31,18 @@ export interface Sample {
   gpu_mem_foreign_mb: number | null
   gpu_mem_total_mb: number | null
   gpu_temp: number | null
+  /** The run's own cgroup (a container, or a host run's own scope); null without one. Share of CPU periods throttled by its quota. */
+  throttled: number | null
+  /** Time its CPUs spent throttled in the period, summed over CPUs (cpu.stat throttled_usec). */
+  throttled_ms: number | null
+  /** Its memory in use (memory.current). */
+  cg_mem_mb: number | null
+  /** Its memory in use over its limit (memory.max); null without a limit. */
+  cg_mem_frac: number | null
+  /** Its own pressure: the `some avg10` of its cpu, memory and io pressure files. */
+  psi_cpu_own: number | null
+  psi_mem_own: number | null
+  psi_io_own: number | null
 }
 
 export type Metric = Exclude<keyof Sample, 'offset_ms'>
@@ -52,7 +64,17 @@ export const METRICS: readonly Metric[] = [
   'gpu_mem_foreign_mb',
   'gpu_mem_total_mb',
   'gpu_temp',
+  'throttled',
+  'throttled_ms',
+  'cg_mem_mb',
+  'cg_mem_frac',
+  'psi_cpu_own',
+  'psi_mem_own',
+  'psi_io_own',
 ]
+
+/** The cgroup metrics, null in a sample that did not read the cgroup. */
+export const CGROUP_METRICS = ['throttled', 'throttled_ms', 'cg_mem_mb', 'cg_mem_frac', 'psi_cpu_own', 'psi_mem_own', 'psi_io_own'] as const satisfies readonly Metric[]
 
 /** Reads files under a /proc root. */
 export interface ProcReader {
@@ -257,6 +279,196 @@ export interface SamplerOptions {
   now: () => number
   /** Clock ticks per second of /proc/<pid>/stat (`getconf CLK_TCK`, 100 on Linux). */
   clkTck?: number
+  /** Where cgroup v2 is mounted; `BBYU_CGROUP_ROOT` stands in for it. */
+  cgroupRoot?: string
+}
+
+// ---- the run's own cgroup (docs/FLAKINESS.md 14.5) ----
+
+/** The files read from a run's cgroup each period. */
+export const CGROUP_FILES = ['cpu.stat', 'memory.current', 'memory.max', 'memory.peak', 'memory.events', 'io.stat', 'cpu.pressure', 'memory.pressure', 'io.pressure'] as const
+
+/** Reads a run's cgroup: on the host's cgroup mount, or by exec in the container at a lower rate. */
+export interface CgroupSource {
+  read(): Map<string, string | null> | null
+  /** Read every this many samples. */
+  every: number
+  via: 'host' | 'exec'
+  /** Where it reads, for a person. */
+  where: string
+}
+
+export const cgroupRoot = () => process.env.BBYU_CGROUP_ROOT ?? '/sys/fs/cgroup'
+
+/** A cgroup directory read through the filesystem. */
+export function fileCgroup(dir: string): CgroupSource {
+  return {
+    every: 1,
+    via: 'host',
+    where: dir,
+    read: () => {
+      const out = new Map<string, string | null>()
+      for (const f of CGROUP_FILES) {
+        try {
+          out.set(f, readFileSync(path.join(dir, f), 'utf8'))
+        } catch {
+          out.set(f, null)
+        }
+      }
+      return out.get('cpu.stat') === null && out.get('memory.current') === null ? null : out
+    },
+  }
+}
+
+/** `@@file` headers then each file's text, from one exec. */
+export function parseExecDump(text: string): Map<string, string | null> {
+  const out = new Map<string, string | null>(CGROUP_FILES.map((f) => [f, null]))
+  let cur: string | null = null
+  let buf: string[] = []
+  const flush = () => {
+    if (cur !== null) out.set(cur, buf.length ? buf.join('\n') + '\n' : null)
+  }
+  for (const line of text.split('\n')) {
+    if (line.startsWith('@@')) {
+      flush()
+      cur = line.slice(2).trim()
+      buf = []
+    } else if (cur !== null && line !== '') buf.push(line)
+  }
+  flush()
+  return out
+}
+
+/** The container's cgroup read by `<engine> exec`: one exec reads every file, every `every` samples. */
+export function execCgroup(engine: string, id: string, periodMs: number): CgroupSource {
+  const script = `cd /sys/fs/cgroup && for f in ${CGROUP_FILES.join(' ')}; do echo "@@$f"; cat "$f" 2>/dev/null; done`
+  return {
+    every: Math.max(1, Math.ceil(2000 / Math.max(1, periodMs))),
+    via: 'exec',
+    where: `${engine} exec ${id.slice(0, 12)}`,
+    read: () => {
+      const r = spawnSync(engine, ['exec', id, '/bin/sh', '-c', script], { encoding: 'utf8', timeout: 5000 })
+      return r.status === 0 && r.stdout ? parseExecDump(r.stdout) : null
+    },
+  }
+}
+
+/** The cgroup path of a process (`0::/system.slice/docker-<id>.scope`), or null. */
+export function cgroupOf(proc: ProcReader, pid: number | 'self'): string | null {
+  const m = /^0::(\/\S*)$/m.exec(proc.read(`${pid}/cgroup`) ?? '')
+  return m ? m[1]! : null
+}
+
+/** A container's cgroup: on the host when readable there, else by exec. */
+export function containerCgroup(proc: ProcReader, pid: number, engine: string, id: string, periodMs: number, root = cgroupRoot()): CgroupSource {
+  const cg = cgroupOf(proc, pid)
+  const host = cg ? fileCgroup(path.join(root, cg)) : null
+  return host?.read() ? host : execCgroup(engine, id, periodMs)
+}
+
+/** `key value` lines (cpu.stat, memory.events) as numbers. */
+export function parseKeyed(text: string | null | undefined): Map<string, number> {
+  const out = new Map<string, number>()
+  for (const line of (text ?? '').split('\n')) {
+    const [k, v] = line.trim().split(/\s+/)
+    if (k && v !== undefined && Number.isFinite(Number(v))) out.set(k, Number(v))
+  }
+  return out
+}
+
+const numOrNull = (text: string | null | undefined): number | null => {
+  const t = (text ?? '').trim()
+  return t === '' || !Number.isFinite(Number(t)) ? null : Number(t)
+}
+
+/** What the run's cgroup showed over the run, kept on the run (runs.throttled_share, mem_peak_mb, oom_kills). */
+export interface CgroupTotals {
+  via: 'host' | 'exec'
+  where: string
+  /** Periods throttled over periods, 0 to 1; 0 without a quota. */
+  throttledShare: number | null
+  memPeakMb: number | null
+  /** The memory limit in MB, null without one. */
+  memMaxMb: number | null
+  oomKills: number | null
+  cpuSeconds: number | null
+}
+
+const MB = 1024 * 1024
+
+const BLANK_CGROUP: Pick<Sample, (typeof CGROUP_METRICS)[number]> = { throttled: null, throttled_ms: null, cg_mem_mb: null, cg_mem_frac: null, psi_cpu_own: null, psi_mem_own: null, psi_io_own: null }
+
+/** Throttling over one period: the share of CPU periods throttled (0 without a quota) and the throttled time. */
+function throttling(periods: number | null, throttled: number | null, usec: number | null): Pick<Sample, 'throttled' | 'throttled_ms'> {
+  return {
+    throttled: periods === null || throttled === null ? null : periods > 0 ? round(Math.min(1, throttled / periods)) : 0,
+    throttled_ms: usec === null ? null : Math.round(usec / 1000),
+  }
+}
+
+/** Folds cgroup readings into sample columns and the run's totals. */
+export class CgroupReadings {
+  private prev: Map<string, number> | null = null
+  private last: Map<string, number> | null = null
+  private peak: number | null = null
+  private maxSeen = 0
+  private memMax: number | null = null
+  private oom: number | null = null
+  private count = 0
+
+  constructor(readonly src: CgroupSource) {}
+
+  /** The cgroup columns of one sample; null columns when this sample does not read the cgroup or it is gone. */
+  sample(): Pick<Sample, (typeof CGROUP_METRICS)[number]> {
+    if (this.count++ % this.src.every !== 0) return BLANK_CGROUP
+    const files = this.src.read()
+    if (!files) return BLANK_CGROUP
+    const cur = numOrNull(files.get('memory.current'))
+    const { prev, cpu } = this.remember(files, cur)
+    const d = (k: string) => (prev && cpu.has(k) && prev.has(k) ? cpu.get(k)! - prev.get(k)! : null)
+    return {
+      ...throttling(d('nr_periods'), d('nr_throttled'), d('throttled_usec')),
+      cg_mem_mb: cur === null ? null : Math.round(cur / MB),
+      cg_mem_frac: cur === null || this.memMax === null ? null : round(cur / this.memMax),
+      psi_cpu_own: parsePressure(files.get('cpu.pressure') ?? null),
+      psi_mem_own: parsePressure(files.get('memory.pressure') ?? null),
+      psi_io_own: parsePressure(files.get('io.pressure') ?? null),
+    }
+  }
+
+  /** Keep the limit, the peak, the out-of-memory kills and the CPU counters; returns the counters before and now. */
+  private remember(files: Map<string, string | null>, cur: number | null): { prev: Map<string, number> | null; cpu: Map<string, number> } {
+    const max = numOrNull(files.get('memory.max'))
+    if (max !== null) this.memMax = max
+    const peak = numOrNull(files.get('memory.peak'))
+    if (peak !== null) this.peak = Math.max(this.peak ?? 0, peak)
+    if (cur !== null) this.maxSeen = Math.max(this.maxSeen, cur)
+    const oom = parseKeyed(files.get('memory.events')).get('oom_kill')
+    if (oom !== undefined) this.oom = oom
+    const cpu = parseKeyed(files.get('cpu.stat'))
+    const prev = this.prev
+    if (cpu.size) {
+      this.prev = cpu
+      this.last = cpu
+    }
+    return { prev, cpu }
+  }
+
+  totals(): CgroupTotals {
+    const l = this.last
+    const periods = l?.get('nr_periods')
+    const usage = l?.get('usage_usec')
+    const peak = this.peak ?? (this.maxSeen || null)
+    return {
+      via: this.src.via,
+      where: this.src.where,
+      throttledShare: !l ? null : periods ? round(Math.min(1, (l.get('nr_throttled') ?? 0) / periods)) : 0,
+      memPeakMb: peak === null ? null : Math.round(peak / MB),
+      memMaxMb: this.memMax === null ? null : Math.round(this.memMax / MB),
+      oomKills: this.oom,
+      cpuSeconds: usage === undefined ? null : usage / 1e6,
+    }
+  }
 }
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x))
@@ -268,6 +480,9 @@ export class Sampler {
   private t0 = 0
   private root: number | null = null
   private last: { at: number; stat: ReturnType<typeof parseStat>; own: number | null } | null = null
+  /** The run's own cgroup, once known: given (a container), or found in the run's tree (a host run in its own scope). */
+  cgroup: CgroupReadings | null = null
+  private findScope = false
   readonly samples: Sample[] = []
 
   constructor(o: SamplerOptions) {
@@ -275,8 +490,10 @@ export class Sampler {
   }
 
   /** Begin: the first reading is the baseline for the CPU deltas, not a sample. */
-  start(rootPid: number | null) {
+  start(rootPid: number | null, cgroup?: CgroupSource | null) {
     this.root = rootPid
+    this.cgroup = cgroup ? new CgroupReadings(cgroup) : null
+    this.findScope = cgroup === undefined && rootPid !== null
     this.t0 = this.o.now()
     this.last = { at: this.t0, stat: parseStat(this.o.proc.read('stat') ?? ''), own: rootPid === null ? null : ownTree(this.o.proc, rootPid).ticks }
   }
@@ -317,9 +534,28 @@ export class Sampler {
     }
   }
 
+  /**
+   * A host run's own scope: a cgroup a process of the run's tree is in that
+   * bbyu itself is not (systemd-run --scope). Looked for until found.
+   */
+  private scope(tree: { pids: Set<number> } | null) {
+    if (!this.findScope || !tree?.pids.size) return
+    const mine = cgroupOf(this.o.proc, 'self')
+    for (const pid of tree.pids) {
+      const cg = cgroupOf(this.o.proc, pid)
+      if (!cg || cg === mine || !cg.endsWith('.scope')) continue
+      const src = fileCgroup(path.join(this.o.cgroupRoot ?? cgroupRoot(), cg))
+      if (!src.read()) continue
+      this.cgroup = new CgroupReadings(src)
+      this.findScope = false
+      return
+    }
+  }
+
   sample(): Sample {
     const at = this.o.now()
     const tree = this.root === null ? null : ownTree(this.o.proc, this.root)
+    this.scope(tree)
     const { busy, own } = this.cpu(at, tree)
     const s: Sample = {
       offset_ms: at - this.t0,
@@ -332,6 +568,7 @@ export class Sampler {
       run_queue: parseRunQueue(this.o.proc.read('loadavg')),
       mem_avail_mb: parseMemAvailable(this.o.proc.read('meminfo')),
       ...this.gpu(tree),
+      ...(this.cgroup?.sample() ?? BLANK_CGROUP),
     }
     this.samples.push(s)
     return s
@@ -396,24 +633,26 @@ export function checkStarts<T extends { startMs?: number }>(results: T[], from: 
 }
 
 export interface Sampling {
-  /** The run's process started: from now on its tree is own load. */
-  attach(pid: number): void
+  /** The run's process started: from now on its tree is own load. A container gives its cgroup; a host run's own scope is looked for. */
+  attach(pid: number, cgroup?: CgroupSource | null): void
   /** The samples, with offsets counted from `since` (epoch ms; the run's start). */
   stop(since?: number): Sample[]
+  /** What the run's own cgroup showed, when it had one. */
+  cgroup(): CgroupTotals | null
 }
 
 /** Sample every `periodMs` until stopped. Off (no samples) when `periodMs` is 0. */
 export function startSampling(periodMs: number, deps: Partial<SamplerOptions> = {}): Sampling {
-  if (periodMs <= 0) return { attach: () => {}, stop: () => [] }
+  if (periodMs <= 0) return { attach: () => {}, stop: () => [], cgroup: () => null }
   const now = deps.now ?? (() => Date.now())
   const gpu = deps.gpu === undefined ? nvidiaSmi(undefined, periodMs) : deps.gpu
   const sampler = new Sampler({ proc: deps.proc ?? procReader(), gpu, now, ...(deps.clkTck ? { clkTck: deps.clkTck } : {}) })
   let timer: NodeJS.Timeout | null = null
   let t0: number | null = null
   return {
-    attach: (pid) => {
+    attach: (pid, cgroup) => {
       t0 = now()
-      sampler.start(pid)
+      sampler.start(pid, cgroup)
       timer = setInterval(() => sampler.sample(), periodMs)
       timer.unref()
     },
@@ -426,6 +665,7 @@ export function startSampling(periodMs: number, deps: Partial<SamplerOptions> = 
       const shift = since === undefined || t0 === null ? 0 : t0 - since
       return sampler.samples.map((s) => ({ ...s, offset_ms: s.offset_ms + shift }))
     },
+    cgroup: () => sampler.cgroup?.totals() ?? null,
   }
 }
 

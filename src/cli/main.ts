@@ -15,9 +15,10 @@ import { countOpenGaps, recordGaps } from '../store/gaps.js'
 import { readFileSync as readText } from 'node:fs'
 import { REPORT_FORMATS, type ReportFormat } from '../core/model.js'
 import { parseReports, ParseError } from '../ingest/index.js'
-import { runSuite, RunError } from '../runners/run.js'
+import { environmentLines, runSuite, RunError } from '../runners/run.js'
+import { ContainerError, describeCreate, probeContainer } from '../runners/container.js'
 import { checkStarts, loadLine } from '../runners/sampler.js'
-import { describeProfile, hostMachine, ProfileError, resolveProfile } from '../runners/profile.js'
+import { describeProfile, hostMachine, ProfileError, resolveProfile, type AppliedProfile } from '../runners/profile.js'
 import { whichOnPath } from '../probes/perturb.js'
 import { readSamples, sampleCli, SAMPLE_USAGE, SamplesError } from './sample.js'
 import { AbError, defaultBaseRef, formatExperiment, lastExperiment, runExperiment } from '../engine/ab.js'
@@ -57,6 +58,9 @@ Usage: bbyu <command> [options]
 
   init [--local] [--force]   write a starter config and exclude .bbyu/ from git
   doctor                     check Node, config, store and each suite's cwd
+  doctor --profile P [--suite S] [--probe]
+                             the command profile P resolves to; --probe starts the image under it
+                             and prints the limits and core counts as the container sees them
   status                     one-line summary, with the open gap count
   ingest <report>... --suite S --format junit|playwright-json|playwright-list|shard-times [--variant V] [--commit SHA]
          [--samples FILE]    store one run and its results; several reports (one per shard) make one run;
@@ -67,10 +71,12 @@ Usage: bbyu <command> [options]
                              run a suite, record its conditions and ingest its report;
                              --profile runs it on reduced hardware (bbyu doctor lists them)
   ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--flake-reps N] [--seed N]
-     [--speed-only] [--allow-code-diff] [--keep] [--timeout S] [--profile P] [--json]
+     [--speed-only] [--allow-code-diff] [--keep] [--timeout S] [--profile P] [--image I] [--json]
                              A/B experiment: speed-up with a 95% CI and the quality axes.
                              A defaults to the merge-base with the default branch, B to the
                              working tree. Exit 0 only for same-quality-faster.
+                             Under the container backend both arms run in one image id;
+                             --image pins it when the two trees would build different ones.
   ab --last [--suite S] [--json]
                              print the last finished experiment
   mutate [--suite S] [--since ref] [--cap N] [--json]
@@ -218,6 +224,7 @@ const COMMANDS: Record<string, Command> = {
         const r = await runSuite(root, config, suite, store, { variant, timeoutSeconds, ...(profile ? { profile } : {}) })
         const cpu = r.cpuSeconds === null ? '' : `, cpu ${r.cpuSeconds.toFixed(1)} s`
         line(io, `run #${r.runId} ${suite}${variant ? `@${variant}` : ''}${profile ? ` on ${profile.name}` : ''} rep ${i}/${reps}: ${r.status}, ${r.results} results, ${r.wallSeconds.toFixed(2)} s wall${cpu}, load ${r.loadBefore.toFixed(2)}`)
+        for (const l of environmentLines(r)) line(io, `  ${l}`)
         if (r.load) line(io, `  ${loadLine(r.load)}`)
         if (r.unreached) line(io, `  discarded: condition not reached: ${r.unreached}`)
         else if (r.reportError) line(io, `  report: ${r.reportError} (output in ${path.relative(root, r.reportDir)}/output.log)`)
@@ -251,6 +258,7 @@ const COMMANDS: Record<string, Command> = {
         keepWorktrees: o.keepWorktrees,
         timeoutSeconds: o.timeoutSeconds,
         ...(o.profile ? { profile: cliProfile(o.profile, loadConfig(root).config, root, o.suite!) } : {}),
+        ...(o.image ? { image: o.image } : {}),
       })
       io.out(o.json ? JSON.stringify(record, null, 2) + '\n' : formatExperiment(record))
       return record.exitCode
@@ -430,7 +438,12 @@ const COMMANDS: Record<string, Command> = {
   },
 
   doctor({ args, root, io }) {
+    const profileName = args.opt('--profile')
+    const probe = args.flag('--probe')
+    const suite = args.opt('--suite')
     args.done()
+    if (profileName !== undefined) return doctorProfile(io, root, profileName, suite, probe)
+    if (probe || suite !== undefined) throw new UsageError('--probe and --suite go with --profile')
     const checks = doctor(root)
     for (const c of checks) line(io, `${c.ok ? 'ok  ' : 'FAIL'} ${c.name}: ${c.detail}`)
     return checks.every((c) => c.ok) ? 0 : 1
@@ -462,12 +475,38 @@ async function readStdin(): Promise<string> {
 
 /** Errors that are the user's to fix: reported in one line with exit 1. */
 /** A profile by name, applied on this host in the suite's directory (its disk is the one an IO limit applies to). */
-function cliProfile(name: string, config: ReturnType<typeof loadConfig>['config'], root: string, suite: string) {
-  const sc = config.suites[suite]
-  return resolveProfile(name, config, hostMachine((t) => whichOnPath(t)), path.resolve(root, sc?.cwd ?? '.'))
+/** `bbyu doctor --profile`: the resolved command, and with --probe the limits as the image sees them. */
+function doctorProfile(io: Io, root: string, name: string, suite: string | undefined, probe: boolean): number {
+  const { config } = loadConfig(root)
+  if (suite !== undefined && !config.suites[suite]) throw new UsageError(`no suite ${suite} in config`)
+  const s = suite ?? Object.keys(config.suites)[0] ?? ''
+  const p = cliProfile(name, config, root, s)
+  line(io, describeProfile(p))
+  for (const x of p.skipped) line(io, `  skipped: ${x.part}: ${x.reason}`)
+  const sc = config.suites[s]
+  const command = sc?.run ?? '<the suite command>'
+  if (!p.container) return hostProfileLines(io, p, command, probe)
+  const at = { root, tree: root, cwd: path.resolve(root, sc?.cwd ?? '.'), reportDir: path.join(root, '.bbyu', 'reports', s || 'suite', '<run>'), label: '<run>', env: {}, command }
+  line(io, `  resolved: ${describeCreate(p.container, p.container.imageId ?? p.container.image, at)}`)
+  if (p.beside) line(io, `  beside it, on the host: ${p.beside}`)
+  if (!probe) return 0
+  const r = probeContainer(p.container, root)
+  for (const l of r.text.split('\n')) line(io, `  ${l}`)
+  return r.ok ? 0 : 1
 }
 
-const REPORTED = [GapError, ParseError, RunError, ProfileError, AbError, WorktreeError, MutateError, LintError, LintSourceError, FindingError, DiffError, ProbeError, ReplayError, ClaimsError, SelftestError, SamplesError]
+function hostProfileLines(io: Io, p: AppliedProfile, command: string, probe: boolean): number {
+  line(io, `  resolved: ${p.wrapper ? p.wrapper.split('{cmd}').join(`/bin/sh -c ${JSON.stringify(command)}`) : command}${p.beside ? `  (beside it: ${p.beside})` : ''}`)
+  if (probe) line(io, '  --probe starts the image of the container backend; this profile runs on the host')
+  return 0
+}
+
+function cliProfile(name: string, config: ReturnType<typeof loadConfig>['config'], root: string, suite: string) {
+  const sc = config.suites[suite]
+  return resolveProfile(name, config, hostMachine((t) => whichOnPath(t)), path.resolve(root, sc?.cwd ?? '.'), root)
+}
+
+const REPORTED = [GapError, ParseError, RunError, ProfileError, ContainerError, AbError, WorktreeError, MutateError, LintError, LintSourceError, FindingError, DiffError, ProbeError, ReplayError, ClaimsError, SelftestError, SamplesError]
 
 /** Run the CLI. Returns the exit code; never calls process.exit. */
 export async function main(argv: readonly string[], opts: { cwd?: string; io?: Io; stdin?: () => Promise<string>; streams?: Ctx['streams'] } = {}): Promise<number> {

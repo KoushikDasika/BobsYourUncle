@@ -96,6 +96,48 @@ export interface BbyuConfig {
   ci_profile: string | null
   /** The gap record (PLAN 14.2). */
   feedback: FeedbackConfig
+  /** Where profiles take effect: on the host, or in a container (docs/FLAKINESS.md 14.5). */
+  hardware: HardwareConfig
+}
+
+/** The backend profiles apply through (docs/FLAKINESS.md 14.5). */
+export type Backend = 'host' | 'container'
+
+export interface HardwareConfig {
+  /** `host` (the default): taskset and systemd-run. `container`: every run goes into the image. */
+  backend: Backend
+  container: ContainerConfig
+}
+
+export interface ContainerConfig {
+  /** Any CLI that takes docker's flags. */
+  engine: string
+  /** An image by name or id; or null with `build`. */
+  image: string | null
+  /** A context and a Dockerfile, relative to the project root, built once and tagged with the hash of both. */
+  build: { context: string; dockerfile: string } | null
+  /** Where the worktree is mounted. */
+  workdir: string
+  /** Extra mounts as `host:container[:ro]`, the host side relative to the project root. */
+  mounts: string[]
+  /** `uid:gid`; null runs as the caller's uid and gid. */
+  user: string | null
+  /** Names of variables passed through from bbyu's environment; values are never stored. */
+  env: string[]
+  /** `host`, `none`, or a named network. */
+  network: string
+  /** `none` withholds the GPU; `all` grants every GPU. */
+  gpu: 'none' | 'all'
+  /** Passed to the engine's create as written, and shown in the resolved command. */
+  args: string[]
+}
+
+/** Read and write limits on the disk under the worktree. Bandwidth as a size per second; operations per second as a count. */
+export interface IoLimits {
+  read_bps?: string
+  write_bps?: string
+  read_iops?: number
+  write_iops?: number
 }
 
 export interface FeedbackConfig {
@@ -113,10 +155,20 @@ export interface ProfileConfig {
   cpu_stress?: boolean
   /** A hard memory cap with swap off, as systemd reads it: `4G`, `512M`. */
   memory?: string
-  /** Read and write bandwidth on the suite's disk, as systemd reads it: `50M`. */
-  io?: string
-  /** `busy`: flake.gpu_stress runs beside the suite. `software`: software rendering. */
-  gpu?: 'busy' | 'software'
+  /** Read and write bandwidth on the suite's disk, as systemd reads it (`50M`); or each limit apart, operations per second only in a container. */
+  io?: string | IoLimits
+  /** `busy`: flake.gpu_stress runs beside the suite. `software`: software rendering. `none` and `all`: the container withholds or grants the GPU. */
+  gpu?: 'busy' | 'software' | 'none' | 'all'
+  /** `host` or `container`; the default is `hardware.backend`. */
+  backend?: Backend
+  /** Container only: this many of the lowest-numbered cores bbyu may use (`--cpuset-cpus`). */
+  cpuset?: number
+  /** Container only: the size of /dev/shm. */
+  shm?: string
+  /** Container only: the most processes and threads. */
+  pids?: number
+  /** Container only: `host`, `none` or a named network. */
+  network?: string
   env?: Record<string, string>
   /** A command template around everything else, with `{cmd}`: a container command, say. */
   wrap?: string
@@ -168,6 +220,10 @@ export interface FlakeConfig {
   gpu_busy_min: number
   /** The hardware sweep stops descending once more than this share of the suite's tests fail. */
   sweep_stop: number
+  /** quota-vs-cores: a throttled share under the quota above this (percent) counts as oversubscribed. */
+  oversub_min: number
+  /** quota-vs-cores: the N of `cpus: N` against `cpuset: N`. */
+  oversub_cpus: number
 }
 
 export const LINT_TOOLS = ['credo', 'eslint', 'biome'] as const
@@ -247,12 +303,13 @@ export function defaultConfig(): BbyuConfig {
     probe: { writable: [], seeds: 3, seed: 1, headless_variant: 'headless', shards: {}, memo: [] },
     claims: { threshold: 0.85, token_threshold: 0.5 },
     advise: { matrix_share: 0.1, shard_factor: 1.25 },
-    flake: { cluster_distance: 0.5, reps: 3, budget: 900, copies: 4, cpu_quota: 25, wrappers: {}, verify_max: 60, quarantine_max: 5, hook_budget_s: 60, memory_cap: '1G', gpu_stress: null, gpu_busy_min: 50, sweep_stop: 0.2 },
+    flake: { cluster_distance: 0.5, reps: 3, budget: 900, copies: 4, cpu_quota: 25, wrappers: {}, verify_max: 60, quarantine_max: 5, hook_budget_s: 60, memory_cap: '1G', gpu_stress: null, gpu_busy_min: 50, sweep_stop: 0.2, oversub_min: 25, oversub_cpus: 2 },
     lint_sources: [],
     load: { sample_ms: 1000, keep_runs: 200, min_effect: 0.15, min_obs: 3, arm_gap: 0.2 },
     profiles: {},
     ci_profile: null,
     feedback: { min_recall: 0.8 },
+    hardware: { backend: 'host', container: { engine: 'docker', image: null, build: null, workdir: '/work', mounts: [], user: null, env: [], network: 'host', gpu: 'none', args: [] } },
   }
 }
 
@@ -343,7 +400,7 @@ function strMap(c: Ctx, key: string, v: unknown): Record<string, string> {
   return out
 }
 
-const TOP_KEYS = ['suites', 'budgets', 'ab', 'mutate', 'embeddings', 'inference', 'preset', 'rules', 'overrides', 'probe', 'claims', 'advise', 'flake', 'lint_sources', 'load', 'profiles', 'ci_profile', 'feedback'] as const
+const TOP_KEYS = ['suites', 'budgets', 'ab', 'mutate', 'embeddings', 'inference', 'preset', 'rules', 'overrides', 'probe', 'claims', 'advise', 'flake', 'lint_sources', 'load', 'profiles', 'ci_profile', 'feedback', 'hardware'] as const
 const SUITE_KEYS = ['runner', 'cwd', 'run', 'run_files', 'run_except', 'run_repeat', 'run_copies', 'run_seed', 'mutants', 'report', 'format', 'tests', 'code', 'layers', 'variants', 'env', 'timeout', 'workers', 'quarantine'] as const
 const VARIANT_KEYS = ['run', 'run_files', 'run_except', 'report', 'format', 'env'] as const
 const RULE_LEVELS: readonly RuleLevel[] = ['off', 'warn', 'error']
@@ -401,6 +458,8 @@ function flakeSection(c: Ctx, raw: unknown, into: FlakeConfig) {
     gpu_stress: (k, v) => (v === null ? null : str(c, k, v)),
     gpu_busy_min: (k, v) => num(c, k, v, 0, 100),
     sweep_stop: (k, v) => num(c, k, v, 0, 1),
+    oversub_min: (k, v) => num(c, k, v, 0, 100),
+    oversub_cpus: (k, v) => int(c, k, v, 1),
     wrappers: (k, v) => {
       const o = strMap(c, k, v)
       for (const [name, t] of Object.entries(o)) if (!t.includes('{cmd}')) c.fail(`${k}.${name}`, 'must contain {cmd}')
@@ -414,7 +473,7 @@ function profilesSection(c: Ctx, top: Obj, cfg: BbyuConfig) {
   if (top.profiles !== undefined && top.profiles !== null) for (const [name, p] of Object.entries(obj(c, 'profiles', top.profiles, null))) cfg.profiles[name] = profile(c, `profiles.${name}`, p)
   if (top.ci_profile !== undefined && top.ci_profile !== null) {
     cfg.ci_profile = str(c, 'ci_profile', top.ci_profile)
-    const known = [...Object.keys(BUILTIN_PROFILES), ...Object.keys(cfg.profiles)]
+    const known = [...Object.keys(builtinProfiles(cfg)), ...Object.keys(cfg.profiles)]
     if (!known.includes(cfg.ci_profile)) c.fail('ci_profile', `no profile ${cfg.ci_profile} (has: ${[...new Set(known)].join(', ')})`)
   }
 }
@@ -427,7 +486,16 @@ export const BUILTIN_PROFILES: Readonly<Record<string, ProfileConfig>> = {
   '1c': { cpus: 1 },
 }
 
-const PROFILE_KEYS = ['cpus', 'cpu_quota', 'cpu_stress', 'memory', 'io', 'gpu', 'env', 'wrap', 'timeout_factor'] as const
+/** The top of a sweep under the container backend: the same image, no limit. A built-in profile only under that backend. */
+export const CONTAINER_FULL = 'container-full'
+
+/** The built-in profiles of a config: `container-full` joins them under the container backend. */
+export function builtinProfiles(cfg: Pick<BbyuConfig, 'hardware'>): Record<string, ProfileConfig> {
+  return cfg.hardware.backend === 'container' ? { ...BUILTIN_PROFILES, [CONTAINER_FULL]: { backend: 'container' } } : { ...BUILTIN_PROFILES }
+}
+
+const PROFILE_KEYS = ['cpus', 'cpu_quota', 'cpu_stress', 'memory', 'io', 'gpu', 'env', 'wrap', 'timeout_factor', 'backend', 'cpuset', 'shm', 'pids', 'network'] as const
+const IO_KEYS = ['read_bps', 'write_bps', 'read_iops', 'write_iops'] as const
 
 /** A size as systemd reads it: a number with an optional K, M, G or T. */
 function size(c: Ctx, key: string, v: unknown): string {
@@ -449,8 +517,9 @@ function profile(c: Ctx, key: string, v: unknown): ProfileConfig {
     p.cpu_stress = o.cpu_stress as boolean
   }
   if (o.memory !== undefined) p.memory = size(c, `${key}.memory`, o.memory)
-  if (o.io !== undefined) p.io = size(c, `${key}.io`, o.io)
-  if (o.gpu !== undefined) p.gpu = oneOf(c, `${key}.gpu`, o.gpu, ['busy', 'software'] as const)
+  if (o.io !== undefined) p.io = io(c, `${key}.io`, o.io)
+  if (o.gpu !== undefined) p.gpu = oneOf(c, `${key}.gpu`, o.gpu, ['busy', 'software', 'none', 'all'] as const)
+  containerFields(c, key, o, p)
   if (o.env !== undefined) p.env = strMap(c, `${key}.env`, o.env)
   if (o.wrap !== undefined) {
     p.wrap = str(c, `${key}.wrap`, o.wrap)
@@ -458,6 +527,68 @@ function profile(c: Ctx, key: string, v: unknown): ProfileConfig {
   }
   if (o.timeout_factor !== undefined) p.timeout_factor = num(c, `${key}.timeout_factor`, o.timeout_factor, 1)
   return p
+}
+
+/** `io: 50M` limits both directions' bandwidth; an object limits each apart. */
+function io(c: Ctx, key: string, v: unknown): string | IoLimits {
+  if (typeof v !== 'object' || v === null) return size(c, key, v)
+  const o = obj(c, key, v, IO_KEYS)
+  const out: IoLimits = {}
+  if (o.read_bps !== undefined) out.read_bps = size(c, `${key}.read_bps`, o.read_bps)
+  if (o.write_bps !== undefined) out.write_bps = size(c, `${key}.write_bps`, o.write_bps)
+  if (o.read_iops !== undefined) out.read_iops = int(c, `${key}.read_iops`, o.read_iops, 1)
+  if (o.write_iops !== undefined) out.write_iops = int(c, `${key}.write_iops`, o.write_iops, 1)
+  return out
+}
+
+/** The profile fields only the container backend honours, and the backend itself. */
+function containerFields(c: Ctx, key: string, o: Obj, p: ProfileConfig) {
+  if (o.backend !== undefined) p.backend = oneOf(c, `${key}.backend`, o.backend, ['host', 'container'] as const)
+  if (o.cpuset !== undefined) p.cpuset = int(c, `${key}.cpuset`, o.cpuset, 1)
+  if (o.shm !== undefined) p.shm = size(c, `${key}.shm`, o.shm)
+  if (o.pids !== undefined) p.pids = int(c, `${key}.pids`, o.pids, 1)
+  if (o.network !== undefined) p.network = str(c, `${key}.network`, o.network)
+}
+
+/** `hardware` (docs/FLAKINESS.md 14.5). */
+function hardwareSection(c: Ctx, raw: unknown, into: HardwareConfig) {
+  section(c, 'hardware', raw, into, {
+    backend: (k, v) => oneOf(c, k, v, ['host', 'container'] as const),
+    container: (k, v) => {
+      section(c, k, v, into.container, containerSpec(c))
+      if (into.container.image && into.container.build) c.fail(k, 'set image or build, not both')
+      return into.container
+    },
+  })
+}
+
+function containerSpec(c: Ctx): { [K in keyof ContainerConfig]: (k: string, v: unknown) => ContainerConfig[K] } {
+  const each = (k: string, v: unknown, re: RegExp, why: string) =>
+    strList(c, k, v).map((x, i) => {
+      if (!re.test(x)) c.fail(`${k}[${i}]`, why)
+      return x
+    })
+  return {
+    engine: (k, v) => str(c, k, v),
+    image: (k, v) => (v === null ? null : str(c, k, v)),
+    build: (k, v) => {
+      if (v === null) return null
+      const b = obj(c, k, v, ['context', 'dockerfile'])
+      const context = b.context === undefined ? '.' : str(c, `${k}.context`, b.context)
+      return { context, dockerfile: b.dockerfile === undefined ? `${context}/Dockerfile` : str(c, `${k}.dockerfile`, b.dockerfile) }
+    },
+    workdir: (k, v) => {
+      const w = str(c, k, v)
+      if (!w.startsWith('/')) c.fail(k, 'must be an absolute path in the container')
+      return w
+    },
+    mounts: (k, v) => each(k, v, /^[^:]+:\/[^:]*(:(ro|rw))?$/, 'expected host:/container or host:/container:ro'),
+    user: (k, v) => (v === null ? null : str(c, k, v)),
+    env: (k, v) => each(k, v, /^[A-Za-z_][A-Za-z0-9_]*$/, 'a variable name only: values are never written into the config'),
+    network: (k, v) => str(c, k, v),
+    gpu: (k, v) => oneOf(c, k, v, ['none', 'all'] as const),
+    args: (k, v) => strList(c, k, v),
+  }
 }
 
 function validate(raw: unknown, c: Ctx): BbyuConfig {
@@ -518,6 +649,7 @@ function validate(raw: unknown, c: Ctx): BbyuConfig {
     shard_factor: (k, v) => num(c, k, v, 1),
   })
   flakeSection(c, top.flake, cfg.flake)
+  hardwareSection(c, top.hardware, cfg.hardware)
   profilesSection(c, top, cfg)
   section(c, 'feedback', top.feedback, cfg.feedback, { min_recall: (k, v) => num(c, k, v, 0, 1) })
   if (top.embeddings !== undefined && top.embeddings !== null) {

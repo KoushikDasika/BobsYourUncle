@@ -17,7 +17,7 @@ import { whichOnPath } from '../probes/perturb.js'
 import { META } from '../rules/registry.js'
 import { testCases } from '../rules/syntax.js'
 import type { Diagnostic, ParsedFile } from '../rules/types.js'
-import { runSuite as realRunSuite } from '../runners/run.js'
+import { runSuite as realRunSuite, unfinished } from '../runners/run.js'
 import { noteRuleMisses, selftest } from '../selftest/score.js'
 import { Store } from '../store/db.js'
 import { listGaps } from '../store/gaps.js'
@@ -302,7 +302,7 @@ async function runOnce(m: Measure, s: TriageSuite, maxLoad: number): Promise<{ o
   const load = (m.opts.load ?? (() => os.loadavg()[0]!))()
   if (load > maxLoad) return { ok: false, why: `load ${load.toFixed(1)} is over ab.max_load ${maxLoad}; not run` }
   const r = await (m.opts.runSuite ?? realRunSuite)(m.root, m.config, s.name, m.store(), { purpose: 'triage' })
-  return r.status === 'error' || r.status === 'timeout' ? { ok: false, why: `the run ended ${r.status}${r.reportError ? `: ${r.reportError}` : ''}` } : { ok: true, why: null }
+  return unfinished(r.status) ? { ok: false, why: `the run ended ${r.status}${r.reportError ? `: ${r.reportError}` : ''}` } : { ok: true, why: null }
 }
 
 /** Each suite's time, one suite at a time. */

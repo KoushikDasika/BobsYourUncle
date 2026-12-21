@@ -16,7 +16,7 @@
  */
 import type { BbyuConfig } from '../core/config.js'
 import { prng, shuffled } from '../core/stats.js'
-import { canRunFiles, runSuite } from '../runners/run.js'
+import { canRunFiles, runSuite, unfinished, unfinishedText } from '../runners/run.js'
 import type { Store } from '../store/db.js'
 import { failedStatus, filesOf, outcomes, probeFix, ProbeError, recordMeasured, saveProbe, type MeasuredFinding, type Outcome } from './common.js'
 
@@ -129,7 +129,7 @@ export async function probeOrder(root: string, store: Store, config: BbyuConfig,
   const run = async (o: { files?: string[]; seed?: number }) => {
     const r = await runSuite(root, config, suite, store, { purpose: 'probe', ...o })
     runs.push(r.runId)
-    if (r.status === 'timeout' || r.status === 'error') throw new ProbeError(`a probe run ${r.status === 'timeout' ? 'timed out' : `produced no report (${r.reportError})`}; see ${r.reportDir}/output.log`)
+    if (unfinished(r.status)) throw new ProbeError(`a probe run ${unfinishedText(r)}; see ${r.reportDir}/output.log`)
     return outcomes(store, r.runId)
   }
 

@@ -39,7 +39,8 @@ export interface NominateReport {
   result: HuntResult | null
 }
 
-const CLASSES = CAUSE_CLASSES.filter((c) => c !== 'unknown')
+/** The classes a hunt can reproduce: those some perturbation proves (`environment` is the sweep's alone). */
+const CLASSES = CAUSE_CLASSES.filter((c) => c !== 'unknown' && PERTURBATIONS.some((p) => CLASS_OF[p] === c))
 
 interface FlakyRow {
   subject: string

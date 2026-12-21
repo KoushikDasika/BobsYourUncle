@@ -10,10 +10,10 @@ import type { BbyuConfig, SuiteConfig } from '../core/config.js'
 import { git } from '../core/git.js'
 import { matchAny, normalizePath } from '../core/glob.js'
 import { median } from '../core/stats.js'
-import type { TestStatus } from '../core/model.js'
+import type { RunStatus, TestStatus } from '../core/model.js'
 import { buildTestMap } from '../mutate/map.js'
 import { testLabels, treeContext } from '../mutate/run.js'
-import { canRunFiles, runSuite } from '../runners/run.js'
+import { canRunFiles, runSuite, unfinished, unfinishedText } from '../runners/run.js'
 import { applyWorkingChanges, createWorktree, removeWorktree } from '../runners/worktree.js'
 import type { Store } from '../store/db.js'
 import { AXIS_NAMES, type Axis, type AxisResult } from './axes.js'
@@ -247,10 +247,12 @@ export interface ReplayArmOptions {
 }
 
 /** Run each case in `tree`: one unpatched baseline run, then the patch, the mapped tests, and the tree put back. */
+/** Stopped before the tests answered: past its timeout, or killed for memory. */
+const stopped = (s: RunStatus) => s === 'timeout' || s === 'out-of-memory'
+
 export async function replayArm(root: string, store: Store, o: ReplayArmOptions): Promise<ReplayArmRun> {
   const base = await runSuite(root, o.config, o.suite, store, { tree: o.tree, variant: o.variant ?? undefined, purpose: 'baseline', timeoutSeconds: o.timeoutSeconds })
-  if (base.status === 'timeout' || base.status === 'error')
-    throw new ReplayError(`the unpatched suite run ${base.status === 'timeout' ? 'timed out' : `produced no report (${base.reportError})`}; cannot replay`)
+  if (unfinished(base.status)) throw new ReplayError(`the unpatched suite run ${unfinishedText(base)}; cannot replay`)
   const order = statuses(store, base.runId)
   const passing = new Set(order.filter((t) => t.status === 'passed').map((t) => t.id))
   const results: ReplayResult[] = []
@@ -279,7 +281,7 @@ async function replayCase(root: string, store: Store, o: ReplayArmOptions, c: Re
   } finally {
     restore(o.tree, saved)
   }
-  if (r.status === 'timeout') return { case: c, outcome: 'caught', catchers: [], detail: 'the run timed out with the fix reverted', runId: r.runId }
+  if (stopped(r.status)) return { case: c, outcome: 'caught', catchers: [], detail: `the run ${unfinishedText(r)} with the fix reverted`, runId: r.runId }
   if (r.status === 'error') {
     const detail = `the patch applies, but the suite gave no report (${r.reportError}); output in ${path.relative(root, r.reportDir)}/output.log`
     return { case: c, outcome: 'error', catchers: [], detail, runId: r.runId }

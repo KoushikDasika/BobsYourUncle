@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { TestResult } from '../src/core/model.js'
 import { Store } from '../src/store/db.js'
-import { capabilities, checkStarts, gpuUtilNow, loadLine, METRICS, nvidiaSmi, PmonParser, parseGpuLine, procReader, Sampler, startSampling, summarize, type GpuSource, type ProcReader, type Sample } from '../src/runners/sampler.js'
+import { capabilities, CgroupReadings, cgroupOf, checkStarts, execCgroup, fileCgroup, gpuUtilNow, loadLine, METRICS, nvidiaSmi, parseExecDump, PmonParser, parseGpuLine, procReader, Sampler, startSampling, summarize, type GpuSource, type ProcReader, type Sample } from '../src/runners/sampler.js'
 import { analyzeLoad, formatLoad, terciles, windowValue, youden, type LoadSubject, type RunLoad } from '../src/engine/loadstats.js'
 import { analyzeFlakes, recordFlakes } from '../src/engine/flakes.js'
 import { parseJunit, parseStamp } from '../src/ingest/junit.js'
@@ -72,6 +72,14 @@ describe('sampler', () => {
       gpu_mem_foreign_mb: 64681,
       gpu_mem_total_mb: null,
       gpu_temp: 74,
+      // No cgroup of the run's own: a host run without a scope.
+      throttled: null,
+      throttled_ms: null,
+      cg_mem_mb: null,
+      cg_mem_frac: null,
+      psi_cpu_own: null,
+      psi_mem_own: null,
+      psi_io_own: null,
     })
   })
 
@@ -324,6 +332,63 @@ describe('load against flakes', () => {
     const json = JSON.parse((await bbyu(root, 'flakes', '--load', '--json', '--suite', 'unit')).stdout) as { load: { subjects: { verdict: string }[] } }
     expect(json.load.subjects[0]!.verdict).toBe('gpu-associated')
     expect('load' in (JSON.parse((await bbyu(root, 'flakes', '--json', '--suite', 'unit')).stdout) as object)).toBe(false)
+  })
+
+  it('calls a test that fails while its own quota throttles it cpu-associated: throttled share is a metric of its own limit', async () => {
+    const root = tempDir()
+    const store = new Store(root)
+    flakyRuns(store, { fail: 4, pass: 9, sample: (failing, i) => ({ throttled: failing ? 0.45 + (i % 2) * 0.1 : 0.02 + (i % 3) * 0.02, cpu_foreign: 0.05 }) })
+    const r = analyzeFlakes(store, 'unit', { clusterDistance: 0.5, load: LOAD })
+    expect(r.load!.subjects[0]!.verdict).toBe('cpu-associated')
+    const m = r.load!.subjects[0]!.metrics.find((x) => x.metric === 'throttled')!
+    expect(m).toMatchObject({ scope: 'limit', associated: true, threshold: { failsAbove: 4, passesAbove: 0 } })
+    store.close()
+    const out = await bbyu(root, 'flakes', '--load')
+    // Failed in 4 of 4 windows with more than 40% throttled, passed in 9 of 9 below.
+    expect(out.stdout).toMatch(/throttled share \(CPU periods its quota throttled\): AUC 1\.00 .* over 4 failing and 9 passing observations: an association, not a proven cause; fails mostly at ≥ 4\d% \(4 of 4 failures, 0 of 9 passes\)/)
+  })
+
+  it('reads the run’s own cgroup: throttled share per period, memory over its limit, own pressure, and the totals at exit', () => {
+    const dir = tempDir()
+    const write = (f: string, text: string) => writeFileSync(path.join(dir, f), text)
+    write('memory.max', String(256 * 1024 * 1024) + '\n')
+    write('memory.events', 'low 0\nhigh 0\nmax 3\noom 1\noom_kill 1\n')
+    write('cpu.pressure', 'some avg10=40.00 avg60=1.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n')
+    const step = (periods: number, throttled: number, usec: number, mem: number) => {
+      write('cpu.stat', `usage_usec ${periods * 90_000}\nuser_usec 1\nsystem_usec 1\nnr_periods ${periods}\nnr_throttled ${throttled}\nthrottled_usec ${usec}\n`)
+      write('memory.current', String(mem * 1024 * 1024))
+      write('memory.peak', String((mem + 10) * 1024 * 1024))
+    }
+    const g = new CgroupReadings(fileCgroup(dir))
+    step(10, 2, 50_000, 100)
+    expect(g.sample()).toMatchObject({ throttled: null, cg_mem_mb: 100, cg_mem_frac: 0.3906, psi_cpu_own: 0.4, psi_mem_own: null })
+    step(20, 10, 450_000, 128)
+    expect(g.sample()).toMatchObject({ throttled: 0.8, throttled_ms: 400, cg_mem_mb: 128, cg_mem_frac: 0.5 })
+    expect(g.totals()).toEqual({ via: 'host', where: dir, throttledShare: 0.5, memPeakMb: 138, memMaxMb: 256, oomKills: 1, cpuSeconds: 1.8 })
+    // The exec fallback reads every few samples, and one exec's output holds every file.
+    expect(parseExecDump('@@cpu.stat\nnr_periods 4\nnr_throttled 1\n@@memory.current\n@@memory.max\nmax\n').get('cpu.stat')).toBe('nr_periods 4\nnr_throttled 1\n')
+    expect(execCgroup('docker', 'abc', 1000).every).toBe(2)
+    expect(execCgroup('docker', 'abc', 100).every).toBe(20)
+  })
+
+  it('finds a host run’s own scope through /proc/<pid>/cgroup, and leaves bbyu’s own cgroup alone', () => {
+    const procDir = tempDir()
+    const cg = tempDir()
+    mkdirSync(path.join(procDir, 'self'))
+    writeFileSync(path.join(procDir, 'self', 'cgroup'), '0::/user.slice/session.scope\n')
+    for (const [pid, ppid, group] of [[100, 1, '/user.slice/session.scope'], [101, 100, '/user.slice/run-7.scope']] as const) {
+      mkdirSync(path.join(procDir, String(pid)))
+      writeFileSync(path.join(procDir, String(pid), 'stat'), `${pid} (sh) S ${ppid} 100 100 0 -1 0 0 0 0 0 1 1 0 0`)
+      writeFileSync(path.join(procDir, String(pid), 'cgroup'), `0::${group}\n`)
+    }
+    mkdirSync(path.join(cg, 'user.slice', 'run-7.scope'), { recursive: true })
+    writeFileSync(path.join(cg, 'user.slice', 'run-7.scope', 'cpu.stat'), 'usage_usec 5000000\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\n')
+    writeFileSync(path.join(cg, 'user.slice', 'run-7.scope', 'memory.current'), String(64 * 1024 * 1024))
+    const s = new Sampler({ proc: procReader(procDir), gpu: null, now: () => 0, cgroupRoot: cg })
+    s.start(100)
+    expect(s.sample().cg_mem_mb).toBe(64)
+    expect(s.cgroup!.totals()).toMatchObject({ throttledShare: 0, cpuSeconds: 5 })
+    expect(cgroupOf(procReader(procDir), 'self')).toBe('/user.slice/session.scope')
   })
 
   it('computes terciles with Wilson intervals and the Youden cut', () => {

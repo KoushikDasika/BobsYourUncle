@@ -36,7 +36,8 @@ export interface TestKey {
   project: string
 }
 
-export type RunStatus = 'passed' | 'failed' | 'timeout' | 'error' | 'ingested'
+/** `out-of-memory`: the container was killed for memory; tests it never reached are not run, never failed. */
+export type RunStatus = 'passed' | 'failed' | 'timeout' | 'error' | 'ingested' | 'out-of-memory'
 
 /** Why a run happened. Only `suite` runs feed the ledger. */
 /** `hunt`: a flake hunt's run under no perturbation (the test's file alone, or the whole suite as it normally runs): history, like `suite`. */
@@ -67,6 +68,25 @@ export interface RunInfo {
   treeHash?: string | null
   /** The reduced-hardware profile the run used, if any (docs/FLAKINESS.md 14.3). */
   profile?: string | null
+  /** Where it ran (docs/FLAKINESS.md 14.5); a run recorded before the container backend ran on the host. */
+  environment?: RunEnvironment | null
+}
+
+/** Where a run ran: the backend, and in a container the engine, the image id and the limits it resolved to. */
+export interface RunEnvironment {
+  backend: 'host' | 'container'
+  /** `docker 29.2.1`. */
+  engine?: string | null
+  /** The image's id (its digest), never its tag. */
+  imageId?: string | null
+  /** Each limit as the engine took it. */
+  limits?: Record<string, string> | null
+  /** From asking for the container to its start; not part of the run's wall time. */
+  containerStartMs?: number | null
+  /** The run's own cgroup: the share of CPU periods it was throttled in, its peak memory and its out-of-memory kills. */
+  throttledShare?: number | null
+  memPeakMb?: number | null
+  oomKills?: number | null
 }
 
 export type Severity = 'high' | 'medium' | 'low'

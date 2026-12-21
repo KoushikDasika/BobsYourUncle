@@ -13,10 +13,10 @@ import { applyProfile, hostMachine, type AppliedProfile, type Machine } from '..
 import { canRunFiles, shellQuote, type RunOptions } from '../runners/run.js'
 import { sandboxCommand } from './hermetic.js'
 
-export const PERTURBATIONS = ['twice', 'alone', 'shuffle', 'one-core', 'cpu-quota', 'stress', 'parallel-copies', 'workers-1', 'tz', 'clock', 'seed', 'hermetic', 'memory-cap', 'gpu-busy'] as const
+export const PERTURBATIONS = ['twice', 'alone', 'shuffle', 'quota-vs-cores', 'one-core', 'cpu-quota', 'stress', 'parallel-copies', 'workers-1', 'tz', 'clock', 'seed', 'hermetic', 'memory-cap', 'gpu-busy'] as const
 export type PerturbName = (typeof PERTURBATIONS)[number]
 
-export const CAUSE_CLASSES = ['self-pollution', 'order', 'async-wait', 'concurrency', 'time', 'random', 'external', 'memory-pressure', 'gpu-contention', 'unknown'] as const
+export const CAUSE_CLASSES = ['self-pollution', 'order', 'async-wait', 'concurrency', 'time', 'random', 'external', 'memory-pressure', 'gpu-contention', 'oversubscribed', 'environment', 'unknown'] as const
 export type CauseClass = (typeof CAUSE_CLASSES)[number]
 
 /** The class a perturbation proves when it separates failing from passing. */
@@ -24,6 +24,8 @@ export const CLASS_OF: Record<PerturbName, Exclude<CauseClass, 'unknown'>> = {
   twice: 'self-pollution',
   alone: 'order',
   shuffle: 'order',
+  // Failing under the quota and passing on the same number of whole cores; failing under both is async-wait.
+  'quota-vs-cores': 'oversubscribed',
   'one-core': 'async-wait',
   'cpu-quota': 'async-wait',
   stress: 'async-wait',
@@ -107,6 +109,8 @@ export interface Condition {
   quota?: number
   /** A hardware profile, resolved on this machine when the condition was built. */
   profile?: AppliedProfile
+  /** quota-vs-cores: which of the pair this is, the CPU quota or the same number of whole cores. */
+  pair?: 'quota' | 'cores'
 }
 
 export interface Unavailable {
@@ -182,6 +186,7 @@ const BUILDERS: Record<PerturbName, Builder> = {
     if (allFiles.length < 2) return no('the suite has one test file')
     return seeds.map((seed) => ({ perturbation: 'shuffle', label: `the whole suite in shuffled file order, seed ${seed}`, scope: 'suite', order: shuffled(allFiles, prng(seed)), ...(sc.runner === 'exunit' ? { seed } : {}) }))
   },
+  'quota-vs-cores': (ctx) => quotaVsCores(ctx),
   'one-core': (_, { hardware }) => hardware(),
   'cpu-quota': ({ config }, { hardware }) => {
     const r = hardware()
@@ -212,6 +217,31 @@ const BUILDERS: Record<PerturbName, Builder> = {
   },
   'memory-cap': (_, { hardware }) => hardware(),
   'gpu-busy': (_, { hardware }) => hardware(),
+}
+
+/**
+ * The quota against the core set, for one N (flake.oversub_cpus): in a
+ * container `--cpus N` against `--cpuset-cpus` of N cores; on the host a
+ * CPUQuota of N cores against taskset on N cores. Under a quota a process
+ * still sees every core of the host and sizes its pools from them.
+ */
+function quotaVsCores(ctx: PerturbCtx): Condition[] | Unavailable {
+  const n = ctx.config.flake.oversub_cpus
+  const container = ctx.config.hardware.backend === 'container'
+  const machine = ctx.machine ?? hostMachine(ctx.which ?? ((t) => whichOnPath(t)))
+  if (n >= machine.cores) return { perturbation: 'quota-vs-cores', reason: `flake.oversub_cpus ${n} is not below this machine's ${machine.cores} cores` }
+  const pair: [ProfileConfig, 'quota' | 'cores', string][] = [
+    [container ? { cpus: n } : { cpu_quota: n * 100 }, 'quota', `a CPU quota of ${n} cores`],
+    [container ? { cpuset: n } : { cpus: n }, 'cores', `${n} whole cores`],
+  ]
+  const out: Condition[] = []
+  for (const [spec, role, what] of pair) {
+    const a = applyProfile(`quota-vs-cores:${role}`, spec, ctx.config, machine)
+    const miss = a.skipped[0]
+    if (miss) return { perturbation: 'quota-vs-cores', reason: `${what}: ${miss.reason}`, ...(miss.tool ? { tool: miss.tool } : {}) }
+    out.push({ perturbation: 'quota-vs-cores', label: `${what} (${a.applied.filter((x) => !x.startsWith('container ')).join(', ')})`, scope: 'files', profile: a, pair: role })
+  }
+  return out
 }
 
 /**

@@ -22,8 +22,8 @@ export type LoadVerdict = 'cpu-associated' | 'gpu-associated' | 'memory-associat
 export interface LoadMetric {
   key: Metric | 'load_before'
   kind: LoadKind
-  /** `foreign`: what the run itself did not cause. `total`: everything on the host. */
-  scope: 'foreign' | 'total'
+  /** `foreign`: what the run itself did not cause. `total`: everything on the host. `limit`: the run's own cgroup against its own limit. */
+  scope: 'foreign' | 'total' | 'limit'
   label: string
   /** Lower is busier (available memory): tested on the negated value. */
   invert?: boolean
@@ -39,14 +39,17 @@ export const LOAD_METRICS: readonly LoadMetric[] = [
   // Memory is host-wide: its pressure cannot be split into own and foreign.
   { key: 'psi_mem', kind: 'memory', scope: 'total', label: 'memory pressure (host)', unit: 'pct' },
   { key: 'mem_avail_mb', kind: 'memory', scope: 'total', label: 'available memory (host, lower is busier)', invert: true, unit: 'mb' },
+  // The run's own cgroup (a container, or a host run's own scope): its CPU quota and its memory limit (docs/FLAKINESS.md 14.5).
+  { key: 'throttled', kind: 'cpu', scope: 'limit', label: 'throttled share (CPU periods its quota throttled)', unit: 'pct' },
+  { key: 'cg_mem_frac', kind: 'memory', scope: 'limit', label: 'memory in use over its limit', unit: 'pct' },
   { key: 'cpu_busy', kind: 'cpu', scope: 'total', label: 'total CPU busy', unit: 'pct' },
   { key: 'psi_cpu', kind: 'cpu', scope: 'total', label: 'CPU pressure (host)', unit: 'pct' },
   { key: 'gpu_util', kind: 'gpu', scope: 'total', label: 'total GPU utilisation', unit: 'pct' },
   { key: 'gpu_mem_mb', kind: 'gpu', scope: 'total', label: 'total GPU memory', unit: 'mb' },
 ]
 
-/** Metrics a verdict may rest on: foreign load, and memory, which is only measured host-wide. */
-const decides = (m: LoadMetric) => m.scope === 'foreign' || m.kind === 'memory'
+/** Metrics a verdict may rest on: foreign load, the run's own limits, and memory, which is only measured host-wide. */
+const decides = (m: LoadMetric) => m.scope === 'foreign' || m.scope === 'limit' || m.kind === 'memory'
 
 /** What is tested: a flaky test, or a cluster as a whole. */
 export interface LoadSubject {
@@ -74,7 +77,7 @@ export interface MetricResult {
   metric: LoadMetric['key']
   label: string
   kind: LoadKind
-  scope: 'foreign' | 'total'
+  scope: LoadMetric['scope']
   fail: number
   pass: number
   /** Null when too few observations had this metric. */

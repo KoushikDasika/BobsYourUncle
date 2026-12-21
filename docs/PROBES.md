@@ -209,6 +209,7 @@ bisection runs are probes.
 | `twice` | ExUnit `--repeat-until-failure 2`, Playwright `--repeat-each 2 --workers 1`, else the suite's `run_repeat` (`{n}`) | `self-pollution` |
 | `alone` | The whole suite in its normal order, against the file alone (the baseline). Failing only in the suite: a victim; failing only alone: a brittle test | `order` |
 | `shuffle` | The whole suite in seeded shuffled file orders (ExUnit also `--seed`), against the whole suite in its usual order | `order` |
+| `quota-vs-cores` | A CPU quota of `flake.oversub_cpus` cores (default 2) against that many whole cores: `{cpus: N}` against `{cpuset: N}` under the container backend, `CPUQuota` against `taskset` on the host. Failing under the quota only (or at all while throttled in more than `flake.oversub_min`% of its periods) is `oversubscribed`; under both, `async-wait` | `oversubscribed` |
 | `one-core` | Profile `{cpus: 1}`: `taskset -c 0` | `async-wait` |
 | `cpu-quota` | Profile `{cpu_quota: N}`: `systemd-run --user --scope -p CPUQuota=N%` (`flake.cpu_quota`, default 25) | `async-wait` |
 | `stress` | Profile `{cpu_stress: true}`: `stress-ng --cpu 0` beside the run | `async-wait` |
@@ -254,7 +255,7 @@ and lists what it did not try.
 
 ```yaml
 flake: { reps: 3, budget: 900, copies: 4, cpu_quota: 25, wrappers: {}, verify_max: 60, quarantine_max: 5, hook_budget_s: 60,
-         memory_cap: 1G, gpu_stress: null, gpu_busy_min: 50, sweep_stop: 0.2 }   # the defaults
+         memory_cap: 1G, gpu_stress: null, gpu_busy_min: 50, sweep_stop: 0.2, oversub_min: 25, oversub_cpus: 2 }   # the defaults
 ```
 
 **Cannot see.** A flake rarer than about one in `reps` runs under every
@@ -294,6 +295,23 @@ profiles:
   2c4g: { cpus: 2, memory: 4G }
   gpu-busy: { gpu: busy }
 ci_profile: 2c4g
+```
+
+**Under the container backend** (`hardware.backend: container`,
+docs/FLAKINESS.md 14.5) every level runs in one image id, and the top is
+`container-full`, the image with no limit. A host run on full hardware comes
+first as a reference, not a level. A test whose outcome there and in
+`container-full` separates is an `environment` finding naming the image: the
+image differs from the host, not the hardware. Headroom is never compared with
+a sweep on another backend or in another image; the sweep says so instead.
+
+```yaml
+hardware:
+  backend: container
+  container: { image: "ghcr.io/acme/ci:2026-12", env: [MIX_ENV], network: none }
+profiles:
+  ci-runner: { cpus: 4, memory: 16G, shm: 1G, io: { write_bps: 200M } }
+ci_profile: ci-runner
 ```
 
 ### Flake verify: proof that a fix worked

@@ -40,6 +40,7 @@ export type Need =
   | 'retries'
   | 'ticks'
   | 'memory'
+  | 'cores'
 
 const HEX = 'https://hexdocs.pm'
 const GD = 'https://godot-gdunit-labs.github.io/gdUnit4/latest'
@@ -166,6 +167,12 @@ export const IDIOMS: Record<Need, Record<Lang, Idiom>> = {
     elixir: { construct: 'on_exit', form: 'Undo what the test changes in an `on_exit` callback, and start processes with `start_supervised!` so they stop with the test', docs: `${HEX}/ex_unit/ExUnit.Callbacks.html#on_exit/2` },
     gdscript: { construct: 'after_test()', form: 'Undo what the case changes in `after_test()`, and `auto_free()` the nodes it creates', docs: `${GD}/testing/hooks/` },
     javascript: { construct: 'await use(', form: 'A fixture that undoes its change after `await use(value)`, so each test gets it fresh', docs: `${PW}/test-fixtures` },
+  },
+  // A worker pool sized from the host's cores runs on a CPU quota throttled in every period (docs/FLAKINESS.md 14.5).
+  cores: {
+    elixir: { construct: 'max_cases', form: 'Leave `max_cases` at its default, which follows the schedulers online and so the CPU quota; take no value from `System.schedulers/0` and write none by hand above the quota', docs: `${HEX}/ex_unit/ExUnit.html#configure/1` },
+    gdscript: { construct: 'OS.get_processor_count()', form: 'Size thread pools from a project setting, not from `OS.get_processor_count()`, which counts the host\'s cores under a quota', docs: 'https://docs.godotengine.org/en/stable/classes/class_os.html#class-os-method-get-processor-count' },
+    javascript: { construct: 'workers:', form: 'A number for `workers:` in playwright.config, never a percentage or the default (half of `os.cpus().length`); in Node code, `os.availableParallelism()` in place of `os.cpus().length`', docs: `${PW}/test-parallel#limit-workers` },
   },
   quarantine: {
     elixir: { construct: '@tag quarantine:', form: 'A test that may not block the gate yet carries `@tag quarantine: "<ticket> until YYYY-MM-DD"`; it keeps running and is still recorded', docs: `${HEX}/ex_unit/ExUnit.Case.html#module-tags` },

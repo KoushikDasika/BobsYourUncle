@@ -24,7 +24,7 @@ import { detectionFloor, wilson } from '../core/stats.js'
 import { analyzeFlakes } from '../engine/flakes.js'
 import type { Need } from '../rules/idioms.js'
 import { holdSuite } from '../runners/hold.js'
-import { profileCommand, resolveCommand, runSuite, shellQuote } from '../runners/run.js'
+import { pinnedConfig, profileCommand, resolveCommand, runSuite, shellQuote } from '../runners/run.js'
 import type { Store } from '../store/db.js'
 import { failedStatus, label, probeFix, ProbeError, saveProbe, upsertMeasured, type MeasuredFinding } from './common.js'
 import { readOnlyNote } from './hermetic.js'
@@ -130,7 +130,7 @@ export interface HuntDeps {
 }
 
 /** The need each class's fix answers (PLAN 13.7). */
-const CLASS_NEED: Record<Exclude<CauseClass, 'unknown'>, Need> = {
+const CLASS_NEED: Record<Exclude<CauseClass, 'unknown'>, Need | null> = {
   'self-pollution': 'teardown',
   order: 'teardown',
   'async-wait': 'wait',
@@ -140,6 +140,9 @@ const CLASS_NEED: Record<Exclude<CauseClass, 'unknown'>, Need> = {
   external: 'fake',
   'memory-pressure': 'memory',
   'gpu-contention': 'ticks',
+  oversubscribed: 'cores',
+  // The image, not the test: the same fix in every stack.
+  environment: null,
 }
 
 const NEUTRAL_FIX: Record<Exclude<CauseClass, 'unknown'>, string> = {
@@ -152,11 +155,14 @@ const NEUTRAL_FIX: Record<Exclude<CauseClass, 'unknown'>, string> = {
   external: 'Fake the network or disk at the boundary',
   'memory-pressure': 'Free what the test allocates and keep its data small',
   'gpu-contention': 'Assert on state and count game ticks, not frames, pixels or wall time',
+  oversubscribed: 'Size worker pools from the CPU the process may use (the quota), not from the host\'s core count',
+  environment: 'Give the image what the test takes from the host (the tool, its version, a file or a variable), or make the test say what it needs',
 }
 
 /** The fix for a cause class, in the suite's idiom. */
 export function classFix(sc: BbyuConfig['suites'][string], cls: Exclude<CauseClass, 'unknown'>): string {
-  return probeFix(sc, CLASS_NEED[cls], NEUTRAL_FIX[cls])
+  const need = CLASS_NEED[cls]
+  return need ? probeFix(sc, need, NEUTRAL_FIX[cls]) : NEUTRAL_FIX[cls]
 }
 
 class BudgetSpent extends Error {}
@@ -239,6 +245,8 @@ interface RunRec {
   runId: number
   reportDir: string
   load: number
+  /** The share of CPU periods its own cgroup was throttled in, when it had one. */
+  throttled: number | null
 }
 
 /**
@@ -268,7 +276,7 @@ async function runOnce(c: Ctx, cond: Condition, files: string[]): Promise<RunRec
   // A run whose condition the sampler did not see (a GPU that was not busy) is discarded: it is not a pass.
   if (r.unreached) throw new ProbeError(`a hunt run under "${cond.label}" was discarded: condition not reached: ${r.unreached}; see ${path.relative(c.root, r.reportDir)}/beside.log`)
   if (r.status === 'timeout' || r.status === 'error') throw new ProbeError(`a hunt run under "${cond.label}" ${r.status === 'timeout' ? 'timed out' : `produced no report (${r.reportError})`}; see ${path.relative(c.root, r.reportDir)}/output.log${cond.sandbox || cond.perturbation === 'hermetic' ? readOnlyNote(r.reportDir) : ''}`)
-  return { runId: r.runId, reportDir: r.reportDir, load: r.loadBefore }
+  return { runId: r.runId, reportDir: r.reportDir, load: r.loadBefore, throttled: r.environment.throttledShare ?? null }
 }
 
 interface Obs {
@@ -276,12 +284,15 @@ interface Obs {
   failRun: Map<string, RunRec>
   passRun: Map<string, RunRec>
   loads: number[]
+  /** Throttled shares of the runs that had a cgroup of their own. */
+  throttled: number[]
 }
 
-const newObs = (): Obs => ({ tally: new Map(), failRun: new Map(), passRun: new Map(), loads: [] })
+const newObs = (): Obs => ({ tally: new Map(), failRun: new Map(), passRun: new Map(), loads: [], throttled: [] })
 
 function record(c: Ctx, obs: Obs, run: RunRec, targets: HuntTarget[], seen: Map<string, number>) {
   obs.loads.push(run.load)
+  if (run.throttled !== null) obs.throttled.push(run.throttled)
   for (const t of targets) {
     const v = verdict(c.store, run.runId, t)
     if (!v) continue
@@ -387,8 +398,9 @@ export function reproCommand(root: string, config: BbyuConfig, suite: string, co
   const o = runOptions(cond, { root, config, files: [file] })
   const cmd = resolveCommand(suite, sc, undefined, reportDir, o.files, o.seed, undefined, o.template)
   const cwd = path.resolve(root, sc.cwd)
-  const command = profileCommand(o.wrap ? o.wrap(cmd.command, { cwd, reportDir }) : cmd.command, o.profile)
-  const env = Object.entries({ ...cmd.env, ...o.profile?.env, ...o.env })
+  const vars = { ...cmd.env, ...o.profile?.env, ...o.env }
+  const command = profileCommand(o.wrap ? o.wrap(cmd.command, { cwd, reportDir }) : cmd.command, o.profile, { root, tree: root, cwd, reportDir, env: vars })
+  const env = Object.entries(vars)
     .map(([k, v]) => `${k}=${shellQuote(v)}`)
     .join(' ')
   return `cd ${shellQuote(sc.cwd)} && ${env ? env + ' ' : ''}${command}`
@@ -491,6 +503,7 @@ interface Perturb {
  * company fails in both, and that is not order.
  */
 async function perturb(c: Ctx, x: Perturb): Promise<HuntTarget[]> {
+  if (x.p === 'quota-vs-cores') return quotaVsCores(c, x)
   let pending = x.pending
   for (const cond of x.conds) {
     const obs = await measure(c, cond, x.file, pending, x.seen)
@@ -509,7 +522,48 @@ async function perturb(c: Ctx, x: Perturb): Promise<HuntTarget[]> {
   return pending
 }
 
+/**
+ * The quota against the same number of whole cores. Failing under the quota
+ * (clear of the baseline, or at all while throttled in more than
+ * flake.oversub_min of its periods) and not under the cores is
+ * `oversubscribed`: something sizes itself from the host's core count. Failing
+ * under the cores too is `async-wait`: too little CPU, however it is given.
+ */
+async function quotaVsCores(c: Ctx, x: Perturb): Promise<HuntTarget[]> {
+  const quota = x.conds.find((q) => q.pair === 'quota')!
+  const cores = x.conds.find((q) => q.pair === 'cores')!
+  const q = await measure(c, quota, x.file, x.pending, x.seen)
+  const k = await measure(c, cores, x.file, x.pending, x.seen)
+  const throttled = q.throttled.length ? q.throttled.reduce((a, b) => a + b, 0) / q.throttled.length : 0
+  let pending = x.pending
+  for (const t of x.pending) {
+    const v = pairVerdict(c, t, x.baseObs, { cond: quota, obs: q }, { cond: cores, obs: k }, throttled)
+    if (!v) continue
+    pending = pending.filter((y) => y !== t)
+    x.results.set(t.test, await classify(c, { t, p: x.p, how: 'fails', baseObs: x.baseObs, allFiles: x.allFiles, seen: x.seen, ...v }))
+  }
+  return pending
+}
+
+/** One target's verdict from the pair: the class, the condition that reproduces it, and its tallies; null when neither separated. */
+function pairVerdict(c: Ctx, t: HuntTarget, baseObs: Obs, quota: { cond: Condition; obs: Obs }, cores: { cond: Condition; obs: Obs }, throttled: number) {
+  const b = baseObs.tally.get(t.test) ?? { k: 0, n: 0 }
+  const qt = quota.obs.tally.get(t.test) ?? { k: 0, n: 0 }
+  const kt = cores.obs.tally.get(t.test) ?? { k: 0, n: 0 }
+  const underQuota = separates('provokes', qt, b) === 'fails' || (qt.k > 0 && throttled * 100 > c.config.flake.oversub_min)
+  const underCores = separates('provokes', kt, b) === 'fails'
+  if (!underQuota && !underCores) return null
+  const at = underQuota ? { ...quota, tally: qt } : { ...cores, tally: kt }
+  if (underCores) return { cls: 'async-wait' as const, cond: at.cond, tally: at.tally, obs: at.obs, b }
+  const note = `fails ${qt.k}/${qt.n} under ${quota.cond.label} (throttled in ${Math.round(throttled * 100)}% of CPU periods) and ${kt.k}/${kt.n} on ${cores.cond.label}`
+  return { cls: 'oversubscribed' as const, cond: at.cond, tally: at.tally, obs: at.obs, b, note }
+}
+
 interface Classify {
+  /** The class, when the perturbation's own (CLASS_OF) is not the answer. */
+  cls?: Exclude<CauseClass, 'unknown'>
+  /** Said with the class. */
+  note?: string
   t: HuntTarget
   p: PerturbName
   cond: Condition
@@ -560,7 +614,7 @@ async function pin(c: Ctx, x: Classify, repro: Condition): Promise<Pinning> {
  */
 async function classify(c: Ctx, x: Classify): Promise<HuntResult> {
   const { t, p, how } = x
-  const cls = CLASS_OF[p]
+  const cls = x.cls ?? CLASS_OF[p]
   // A condition that cures the failure leaves the baseline as the one that reproduces it.
   const tally = how === 'fails' ? x.tally : x.b
   const fail = how === 'fails' ? x.obs.failRun.get(t.test) : x.baseObs.failRun.get(t.test)
@@ -592,13 +646,14 @@ async function classify(c: Ctx, x: Classify): Promise<HuntResult> {
     return { ...common, class: 'unknown', fix: null, note: `fails in the whole suite (${tally.k}/${tally.n}) against ${x.b.k}/${x.b.n} ${against}; ${notOrder}: CPU or concurrency inside the suite, not order` }
   }
   const need = out.dependsOn?.kind === 'brittle' ? 'data' : CLASS_NEED[cls]
-  return { ...common, ...out, class: cls, fix: probeFix(sc, need, NEUTRAL_FIX[cls]) }
+  return { ...common, ...out, class: cls, fix: need ? probeFix(sc, need, NEUTRAL_FIX[cls]) : NEUTRAL_FIX[cls], ...(x.note ? { note: x.note } : {}) }
 }
 
 /** Hunt the targets of one suite. */
-export async function huntFlakes(root: string, store: Store, config: BbyuConfig, suite: string, opts: HuntOptions = {}, deps: HuntDeps = {}): Promise<HuntReport> {
-  const sc = config.suites[suite]
-  if (!sc) throw new ProbeError(`no suite ${suite} in config`)
+export async function huntFlakes(root: string, store: Store, given: BbyuConfig, suite: string, opts: HuntOptions = {}, deps: HuntDeps = {}): Promise<HuntReport> {
+  if (!given.suites[suite]) throw new ProbeError(`no suite ${suite} in config`)
+  // Every run of the hunt, and every repro, in one image (docs/FLAKINESS.md 14.5).
+  const config = pinnedConfig(root, given)
   const targets = resolveTargets(root, store, config, suite, opts)
   const load = (deps.load ?? (() => os.loadavg()[0]!))()
   const report: HuntReport = { suite, budget: opts.budget ?? config.flake.budget, spent: 0, load: { start: Math.round(load * 100) / 100, max: config.ab.max_load }, runs: [], results: [], skipped: [], notTried: [], alsoFailed: [] }
@@ -732,22 +787,22 @@ function formatUnknown(x: HuntResult): string[] {
   return [`  ${x.test}: unknown, ${what}; over ${x.observations} runs a fail rate above ${pct(x.floor)} would have shown with 95% probability`]
 }
 
+function formatClassed(x: HuntResult): string[] {
+  const L = [`  ${x.test}: ${x.class}${x.provoked ? ' (provoked)' : ''}, fails ${x.tally!.k}/${x.tally!.n} [${pct(x.interval!.low)}–${pct(x.interval!.high)}] under ${x.condition!.label}; baseline ${x.baseline.k}/${x.baseline.n}; load ${x.load ?? '?'}`]
+  if (x.dependsOn) {
+    const who = x.dependsOn.test ?? `a test in ${x.dependsOn.file}`
+    L.push(`    ${x.dependsOn.kind === 'victim' ? `polluter: ${who}` : `state-setter: ${who} (fails alone)`}; ${x.dependsOn.resources.length ? `leaves behind: ${x.dependsOn.resources.join(', ')}` : 'leaves no file behind (the shared state is in memory)'}`)
+  }
+  if (x.quota !== undefined) L.push(`    fails at CPUQuota=${x.quota}% and below`)
+  if (x.note) L.push(`    ${x.note}`)
+  L.push(`    fix: ${x.fix}`, `    repro: bbyu flake repro ${x.finding}`, `           ${x.repro}`)
+  return L
+}
+
 export function formatHunt(r: HuntReport): string {
   const L = [`${r.suite}: flake hunt, ${r.runs.length} runs, ${r.spent.toFixed(1)} s of a ${r.budget} s budget, host load ${r.load.start}`]
   if (!r.results.length) L.push('  no targets: no open flaky finding, and no --tests or --changed')
-  for (const x of r.results) {
-    if (x.class === 'unknown') {
-      L.push(...formatUnknown(x))
-      continue
-    }
-    L.push(`  ${x.test}: ${x.class}${x.provoked ? ' (provoked)' : ''}, fails ${x.tally!.k}/${x.tally!.n} [${pct(x.interval!.low)}–${pct(x.interval!.high)}] under ${x.condition!.label}; baseline ${x.baseline.k}/${x.baseline.n}; load ${x.load ?? '?'}`)
-    if (x.dependsOn) {
-      const who = x.dependsOn.test ?? `a test in ${x.dependsOn.file}`
-      L.push(`    ${x.dependsOn.kind === 'victim' ? `polluter: ${who}` : `state-setter: ${who} (fails alone)`}; ${x.dependsOn.resources.length ? `leaves behind: ${x.dependsOn.resources.join(', ')}` : 'leaves no file behind (the shared state is in memory)'}`)
-    }
-    if (x.quota !== undefined) L.push(`    fails at CPUQuota=${x.quota}% and below`)
-    L.push(`    fix: ${x.fix}`, `    repro: bbyu flake repro ${x.finding}`, `           ${x.repro}`)
-  }
+  for (const x of r.results) L.push(...(x.class === 'unknown' ? formatUnknown(x) : formatClassed(x)))
   for (const a of r.alsoFailed) L.push(`  also failed (not a target): ${a.test}: ${a.tally.k} of ${a.tally.n} runs (runs ${a.runs.map((n) => `#${n}`).join(', ')})${a.message ? `: ${firstLine(a.message)}` : ''}`)
   const byReason = new Map<string, string[]>()
   for (const s of r.skipped) byReason.set(`skipped: ${s.reason}`, [...new Set([...(byReason.get(`skipped: ${s.reason}`) ?? []), s.perturbation])])
@@ -780,9 +835,10 @@ export interface ReproReport {
 }
 
 /** Rerun a hunt's repro condition `reps` times. */
-export async function reproFlake(root: string, store: Store, config: BbyuConfig, id: string, reps: number): Promise<ReproReport> {
+export async function reproFlake(root: string, store: Store, given: BbyuConfig, id: string, reps: number): Promise<ReproReport> {
   const hit = huntResult(store, id)
   if (!hit) throw new ProbeError(`no hunt result with a repro for ${id}; run bbyu flake hunt first`)
+  const config = pinnedConfig(root, given)
   const { suite, result } = hit
   const cond = result.condition!
   const t: HuntTarget = { test: result.test, file: result.file, whole: result.test === result.file, finding: id }
