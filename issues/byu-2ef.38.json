@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T16:17:33Z",
+  "description": "### Why\nFound in byu-2ef.30 (harness e2e, layout experiment). A mutant run's timeout is 3 × (the mapped files' recorded test seconds + the baseline's overhead), and the overhead is wall − Σ test seconds. Under parallel workers Σ test seconds exceeds the wall time, so the overhead is 0 and a mutant mapped to a small file gets the 5 s floor: every layout mutant timed out during the app's boot and counted as killed. A false kill in arm A then makes K demand a kill B cannot be asked for honestly. Second, a timed-out run's processes outside its process group survive: Playwright starts its webServers in their own groups and SIGKILL 2 s after SIGTERM kills Playwright before it stops them, so each timed-out run left a fake LLM server holding a port partition.\n\n### Files\n- src/mutate/run.ts\n- src/runners/run.ts\n- test/mutate.test.ts or a new test file\n- README / docs where the timeout is described\n\n### Action items\n1. Overhead: the baseline's wall minus the span its tests ran over (from recorded start times); without start times, wall − Σ seconds / suite workers.\n2. On a timeout, signal every descendant of the run, not only its process group, then SIGKILL what remains after a grace period.\n\n### Verification\n- `pnpm test`\n- `pnpm typecheck`\n\n### Acceptance\n- [ ] A parallel baseline gives a mutant a timeout that covers the start-up.\n- [ ] A timed-out run leaves no process behind, including one in another process group.",
+  "id": "byu-2ef.38",
+  "labels": [],
+  "parent": "byu-2ef",
+  "priority": 2,
+  "status": "open",
+  "title": "Mutant timeouts: count parallel workers in the overhead, and stop a timed-out run's whole process tree",
+  "type": "bug",
+  "updated_at": "2026-12-21T16:17:33Z"
+}
