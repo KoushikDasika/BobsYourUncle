@@ -11,11 +11,15 @@
     {
       "text": "Scope added from the TUI hunt (byu-2ef.23, ../reports/hh-unit-hunt4.txt): 5. Shuffle and seed conditions run the whole suite, but they are compared with the file-only baseline. A test that fails only inside the suite (from CPU or concurrency) is then classed 'order' at the first shuffle that collects two failures, even though unshuffled whole-suite runs fail too: TUI app_test failed 1/16 in normal order and 5/36 shuffled, and the intervals overlap. Compare order conditions with the whole suite in normal order ('alone'), and class as order only when shuffled runs separate from it. 6. 'provoked' looks only at bbyu flakes history, which leaves hunt runs out, so a test that flipped in unperturbed whole-suite hunt runs is marked provoked. 7. bbyu flake verify needs a hunt repro. A flake found only in history (the persona lock) has no verify command. Allow verify on a history-only flaky finding: rerun the whole suite as-is until the history rate is ruled out (runsToConfirm), capped by flake.verify_max, and say how many runs that needs.",
       "timestamp": "2026-12-21T09:20:43Z"
+    },
+    {
+      "text": "8. flake verify takes the rate to rule out from the hunt's repro tally. For TUI bbyu-cb64f that is 2/3, so verify asks for only 3 clean runs. But the test fails 6 of 52 whole-suite runs (11.5%, [5.4-23%]), and ruling that out needs 25 runs. Three clean runs would call a flake fixed that still fails about 1 run in 9. Use the lower Wilson bound of the repro tally, or the test's whole-record rate when that is lower, whichever needs more runs. 9. For ExUnit, the shuffle and seed conditions set --seed N, but every ExUnit run already picks a random seed. Shuffle is therefore not a perturbation for ExUnit, and a separation under it is not evidence of order dependence.",
+      "timestamp": "2026-12-21T09:21:11Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "flake hunt: keep what every run saw, share whole-suite runs across files",
   "type": "bug",
-  "updated_at": "2026-12-21T09:20:43Z"
+  "updated_at": "2026-12-21T09:21:11Z"
 }
