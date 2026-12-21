@@ -10,9 +10,15 @@
   "id": "byu-2ef.13",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Decisions (byu-2ef.13):\n- Copy only git-listed files (tracked + untracked, not ignored) to the temp dir; walk when not a repo. Alternative: copy everything minus SKIP_DIRS — rejected, it pulled .hooray/worktrees checkouts and blew memory.\n- Shared parse cache (LintOptions.cache) so each injection re-parses one file, not the index. Alternative: full relint per injection — OOM on hooray-games.\n- Measured rules forced to warn with their options; overrides dropped; .bbyu/config.yaml copied. A rule off in config is still measured.\n- Untouched suite = negative set, so printed precision is a lower bound; docs/EVALS.md says to review and bbyu:allow true smells.\n- One injection per rule per file, first suitable case, skipping lines the rule already reports.\n- No injectors for generated-count, layer-reason, layer-import, change-detector (need config/layers/code under test; snippets cover them). PLAN 9's copy-a-LiveView-test injection not built: duplicate-claim is a nomination scored by selftest judge.\n- no-assert injector skips cases that still check via an asserting helper, a relative-imported JS helper (rule gives benefit of doubt), or an Elixir pattern match.\n- Oracle labels: a claimed test with no weak-oracle proposal from that judge = judged strong; unclaimed = unjudged.\n- Precision floor 0.90 -\u003e advisory.\n- Bug found and fixed: isPlaywright took node:test files under e2e/ for Playwright (13 no-assert FPs on hooray-games).\n- Known gap, not fixed: Playwright fs-outside-tmp/subprocess miss inline require('node:fs').writeFileSync(...); injector uses an imported binding.\n- eval/labels/pairs.jsonl ships empty: labels need a person.\nPilots: recall 1.00 on every rule on both; hooray-harness 410 injections 16s, hooray-games 356 in 8s; git status unchanged.",
+      "timestamp": "2026-12-21T01:26:47Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Self-evals: injected smells and judge calibration",
   "type": "feature",
-  "updated_at": "2026-12-21T01:05:01Z"
+  "updated_at": "2026-12-21T01:26:47Z"
 }
