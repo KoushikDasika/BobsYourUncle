@@ -137,6 +137,23 @@ describe('bbyu lint with native sources', () => {
     expect(r.native).toEqual(['credo: 5 diagnostics mapped to bbyu rules, 1 unmapped and dropped'])
   })
 
+  it('reports one racy-assert for one networkidle wait when ESLint maps playwright/no-networkidle', async () => {
+    const dir = tempDir()
+    mkdirSync(path.join(dir, 'e2e'))
+    writeFileSync(path.join(dir, 'e2e/load.spec.js'), "const { test, expect } = require('@playwright/test');\n\ntest('loads', async ({ page }) => {\n  await page.goto('/');\n  await page.waitForLoadState('networkidle');\n  await expect(page.getByRole('heading')).toHaveText('Home');\n});\n")
+    const config = parseConfig(ESLINT_SOURCE)
+    const exec: Exec = (_command, cwd) => ({
+      stdout: JSON.stringify([{ filePath: path.join(cwd, 'e2e/load.spec.js'), messages: [{ ruleId: 'playwright/no-networkidle', line: 5, column: 34, message: 'Unexpected use of networkidle.', severity: 2 }] }]),
+      stderr: '',
+      status: 1,
+    })
+    const bare = await lintProject(dir, config, { paths: ['e2e'] })
+    expect(bare.diagnostics.filter((d) => d.rule === 'racy-assert').map((d) => `${d.start.line} ${d.source ?? 'bbyu'}`)).toEqual(['5 bbyu'])
+    const native = collectNative(dir, config, { run: true, exec, files: projectFiles(dir) })
+    const r = await lintProject(dir, config, { paths: ['e2e'], native })
+    expect(r.diagnostics.filter((d) => d.rule === 'racy-assert').map((d) => `${d.start.line} ${d.source ?? 'bbyu'} ${d.native ?? ''}`.trim())).toEqual(['5 eslint playwright/no-networkidle'])
+  })
+
   it('adds the skipped rule for ExUnit and GdUnit4 as well as Playwright', async () => {
     const dir = tempDir()
     mkdirSync(path.join(dir, 'test'), { recursive: true })

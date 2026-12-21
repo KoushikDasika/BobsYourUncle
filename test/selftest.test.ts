@@ -39,8 +39,8 @@ describe('bbyu selftest: injected smells', () => {
     expect(r.sampled).toBe(3)
     expect(r.rules.map((s) => s.rule)).toEqual(INJECTED_RULES)
     for (const s of r.rules) expect({ rule: s.rule, precision: s.precision, recall: s.recall, fp: s.fp, fn: s.fn }).toEqual({ rule: s.rule, precision: 1, recall: 1, fp: 0, fn: 0 })
-    // Every rule gets a fault in every language it can be planted in: 3 files, 11 rules, fs and subprocess in all three.
-    expect(r.injections).toBe(33)
+    // Every rule gets a fault in every language it can be planted in: 3 files, 16 rules.
+    expect(r.injections).toBe(48)
   })
 
   it('lowers precision for a planted false positive and names its file and line', async () => {
@@ -68,9 +68,10 @@ describe('bbyu selftest: injected smells', () => {
     const root = planted()
     const r = await bbyu(root, 'selftest', '--target', '.')
     expect(r.code).toBe(0)
-    expect(r.stdout).toContain('selftest on .: 4 test files, faults planted in 4, 44 injections')
+    expect(r.stdout).toContain('selftest on .: 4 test files, faults planted in 4, 64 injections')
     expect(r.stdout).toMatch(/^sleep\s+4\s+0\s+1\s+0\.80\s+1\.00 {2}advisory$/m)
     expect(r.stdout).toMatch(/^no-assert\s+4\s+0\s+0\s+1\.00\s+1\.00$/m)
+    for (const rule of ['float-equality', 'unordered-assert', 'fixed-port', 'tight-timeout', 'racy-assert']) expect(r.stdout).toMatch(new RegExp(`^${rule}\\s+4\\s+0\\s+0\\s+1\\.00\\s+1\\.00$`, 'm'))
     expect(r.stdout).toContain('false positives (diagnostics on the untouched copy):\n  sleep test/my_app/debounce_test.exs:8 ')
     expect(r.stdout).toContain('below precision 0.90, advisory: sleep\n')
     const json = JSON.parse((await bbyu(root, 'selftest', '--target', '.', '--rules', 'sleep,network', '--json')).stdout)

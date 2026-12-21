@@ -1,6 +1,6 @@
 import type { Node } from '../lang/treesitter.js'
-import { asserts, callsIn, copiedConstants, copiedMessage, fileCalls, layerViolations, literalCount, mentions, num, report, strings, taintedNames } from './common.js'
-import { descendants, hooks, stringValue, testCases, type Call } from './syntax.js'
+import { asserts, callsIn, copiedConstants, copiedMessage, fileCalls, floatMessage, fractionalFloat, halving, bindablePort, layerViolations, literalCount, localPort, mentions, num, report, strings, taintedNames, tightMessage } from './common.js'
+import { calls, descendants, hooks, stringValue, testCases, type Call } from './syntax.js'
 import type { Report, RuleContext, RuleImpl } from './types.js'
 
 /** GdUnit4 rules. Files are GDScript test suites (`extends GdUnitTestSuite`) and their helpers. */
@@ -477,7 +477,216 @@ const skipped = rule(
   ],
 )
 
-export const GDSCRIPT_RULES: RuleImpl[] = [serialOnly, globalState, sleep, wallClock, unseededRandom, fsOutsideTmp, network, subprocess, sharedSetup, noAssert, weakAssert, generatedCount, layerReason, layerImport, changeDetector, skipped]
+const firstLine = (n: Node) => n.text.split('\n')[0]!.trim()
+
+interface Chain {
+  /** `assert_float`, `assert_array`. */
+  fn: string
+  subject: Node | null
+  matchers: { name: string; args: Node[]; node: Node }[]
+  node: Node
+}
+
+/** Assertion chains under a node: `assert_float(x).is_equal(0.5)`. */
+function chains(node: Node): Chain[] {
+  const out: Chain[] = []
+  for (const a of descendants(node, (x) => x.type === 'attribute' && x.namedChildren[0]?.type === 'call')) {
+    const head = a.namedChildren[0]!
+    const fn = head.namedChildren[0]?.text ?? ''
+    if (!/^assert_/.test(fn)) continue
+    const args = (n: Node) => (n.childForFieldName('arguments')?.namedChildren ?? []).filter(Boolean) as Node[]
+    const matchers = (a.namedChildren.slice(1).filter((x) => x?.type === 'attribute_call') as Node[]).map((m) => ({ name: m.namedChildren[0]?.text ?? '', args: args(m), node: m }))
+    out.push({ fn, subject: args(head)[0] ?? null, matchers, node: a })
+  }
+  return out
+}
+
+/** A float literal with a fraction. */
+function fraction(n: Node | null | undefined): boolean {
+  if (!n) return false
+  if (n.type === 'unary_operator') return fraction(n.namedChildren[n.namedChildren.length - 1])
+  return n.type === 'float' && fractionalFloat(n.text) && !halving(n.text)
+}
+
+/**
+ * Float arithmetic: an operand with a fraction, or `/` with a float operand.
+ * A value read back as stored (`spec.delay` is `0.16`) is exact; a result
+ * computed in the test and again in the code is equal only while both compute
+ * it in the same order.
+ */
+function floatArithmetic(n: Node | null | undefined): boolean {
+  if (!n) return false
+  if (n.type === 'parenthesized_expression') return floatArithmetic(n.namedChildren[0])
+  if (n.type !== 'binary_operator') return false
+  const [left, right] = [n.namedChildren[0], n.namedChildren[1]]
+  const o = n.children.find((c) => c && !c.isNamed)?.text ?? ''
+  if (!['+', '-', '*', '/'].includes(o)) return false
+  return fraction(left) || fraction(right) || floatArithmetic(left) || floatArithmetic(right) || (o === '/' && (left?.type === 'float' || right?.type === 'float'))
+}
+
+const floatEquality = rule(
+  'float-equality',
+  ({ file }) =>
+    chains(file.root).flatMap((c) => {
+      if (c.fn !== 'assert_float' && c.fn !== 'assert_that') return []
+      const m = c.matchers.find((x) => (x.name === 'is_equal' || x.name === 'is_not_equal') && (floatArithmetic(x.args[0]) || floatArithmetic(c.subject)))
+      return m ? [report(c.node, floatMessage(firstLine(c.node)), 'Compare within a tolerance with `is_equal_approx(expected, approx)` on `assert_float`.')] : []
+    }),
+  [
+    { code: 'extends GdUnitTestSuite\n\n\nfunc test_speed() -> void:\n\tvar car := Car.new()\n\tcar.accelerate(0.1)\n\tassert_float(car.speed).is_equal_approx(car.base * 1.2, 0.001)\n\tassert_float(car.x).is_equal(car.start_x - 16.0)\n\tassert_float(car.drag).is_equal(0.45)\n\tassert_int(car.gear).is_equal(2)\n' },
+  ],
+  [
+    {
+      code: 'extends GdUnitTestSuite\n\n\nfunc test_speed() -> void:\n\tvar car := Car.new()\n\tcar.accelerate(0.1)\n\tassert_float(car.speed).is_equal(car.base * 1.2)\n',
+      errors: [{ line: 7, message: floatMessage('assert_float(car.speed).is_equal(car.base * 1.2)') }],
+    },
+  ],
+)
+
+/** Names a case fills in a `get_next()` loop: directory entries in the order the file system returns them. */
+function listedNames(body: Node): Set<string> {
+  const out = new Set<string>()
+  for (const w of descendants(body, (x) => x.type === 'while_statement' && /\bget_next\(\)/.test(x.text))) {
+    for (const c of calls(w, 'gdscript')) if ((c.name === 'append' || c.name === 'push_back') && /^\w+$/.test(c.receiver)) out.add(c.receiver)
+  }
+  return out
+}
+
+const unorderedAssert = rule(
+  'unordered-assert',
+  ({ file }) => {
+    const out: Report[] = []
+    for (const t of testCases(file)) {
+      const listed = listedNames(t.body)
+      if (!listed.size) continue
+      const sorted = new Set(calls(t.body, 'gdscript').filter((c) => c.name === 'sort' || c.name === 'sort_custom').map((c) => c.receiver))
+      for (const c of chains(t.body)) {
+        const name = c.subject?.text ?? ''
+        const m = c.matchers.find((x) => (x.name === 'is_equal' || x.name === 'contains_exactly') && x.args[0]?.type === 'array' && x.args[0].namedChildren.filter((e) => e && e.type !== 'comment').length >= 2)
+        if (m && listed.has(name) && !sorted.has(name)) out.push(report(c.node, `\`${firstLine(c.node)}\` compares \`${name}\` in the order \`get_next()\` listed it, which the file system does not promise.`, 'Compare with `contains_exactly_in_any_order`, or read the directory with `get_files()`, which returns names sorted.'))
+      }
+    }
+    return out
+  },
+  [
+    {
+      code: 'extends GdUnitTestSuite\n\n\nfunc test_saves() -> void:\n\tvar dir := DirAccess.open(create_temp_dir("saves"))\n\tSaves.write_all(dir.get_current_dir())\n\tassert_array(Array(dir.get_files())).is_equal(["a.save", "b.save"])\n\tvar names := []\n\tdir.list_dir_begin()\n\tvar f := dir.get_next()\n\twhile f != "":\n\t\tnames.append(f)\n\t\tf = dir.get_next()\n\tassert_array(names).contains_exactly_in_any_order(["a.save", "b.save"])\n\tnames.sort()\n\tassert_array(names).is_equal(["a.save", "b.save"])\n',
+    },
+  ],
+  [
+    {
+      code: 'extends GdUnitTestSuite\n\n\nfunc test_saves() -> void:\n\tvar dir := DirAccess.open(create_temp_dir("saves"))\n\tSaves.write_all(dir.get_current_dir())\n\tvar names := []\n\tdir.list_dir_begin()\n\tvar f := dir.get_next()\n\twhile f != "":\n\t\tnames.append(f)\n\t\tf = dir.get_next()\n\tassert_array(names).is_equal(["a.save", "b.save"])\n',
+      errors: [{ line: 13, message: '`assert_array(names).is_equal(["a.save", "b.save"])` compares `names` in the order `get_next()` listed it, which the file system does not promise.' }],
+    },
+  ],
+)
+
+const isSuite = (file: RuleContext['file']) => file.path.endsWith('_test.gd') || /^extends\s+GdUnitTestSuite\b/m.test(file.text)
+const bindable = (n: Node | undefined) => n?.type === 'integer' && bindablePort(n.text)
+/** Calls that bind or reach a port, with the argument that holds it. */
+const PORT_ARG: Record<string, number> = { listen: 0, create_server: 0, create_client: 1, connect_to_host: 1 }
+/** Calls that open a connection to a URL. */
+const URL_CALLS = new Set(['connect_to_url', 'request', 'request_raw'])
+
+const fixedPort = rule(
+  'fixed-port',
+  ({ file }) => {
+    if (!isSuite(file)) return []
+    const fix = 'Listen on port 0 and read the port the OS chose with `get_local_port()`, so concurrent runs never collide.'
+    const out: Report[] = []
+    for (const c of fileCalls(file)) {
+      const i = PORT_ARG[c.name]
+      if (i !== undefined && bindable(c.args[i])) out.push(report(c.node, `\`${c.callee}(${c.args.map((a) => a.text).join(', ')})\` uses a fixed port: two runs of these suites on one machine collide on it.`, fix))
+    }
+    for (const c of fileCalls(file)) {
+      const hit = URL_CALLS.has(c.name) && c.args[0]?.type === 'string' ? localPort(c.args[0].text) : null
+      if (hit) out.push(report(c.args[0]!, `\`${hit}\` expects a server on a fixed port: two runs of these suites on one machine collide on it.`, fix))
+    }
+    return out.sort((a, b) => a.node.startIndex - b.node.startIndex)
+  },
+  [
+    { code: 'extends GdUnitTestSuite\n\n\nfunc test_lobby() -> void:\n\tvar server := TCPServer.new()\n\tassert_int(server.listen(0, "127.0.0.1")).is_equal(OK)\n\tvar lobby := Lobby.new(server.get_local_port())\n\tassert_bool(lobby.is_open()).is_true()\n\tserver.stop()\n' },
+  ],
+  [
+    {
+      code: 'extends GdUnitTestSuite\n\n\nfunc test_lobby() -> void:\n\tvar server := TCPServer.new()\n\tassert_int(server.listen(8910)).is_equal(OK)\n\tvar peer := StreamPeerTCP.new()\n\tpeer.connect_to_host("127.0.0.1", 8910)\n\tvar socket := WebSocketPeer.new()\n\tsocket.connect_to_url("ws://localhost:9080")\n\tserver.stop()\n',
+      errors: [
+        { line: 6, message: '`server.listen(8910)` uses a fixed port: two runs of these suites on one machine collide on it.' },
+        { line: 8, message: '`peer.connect_to_host("127.0.0.1", 8910)` uses a fixed port: two runs of these suites on one machine collide on it.' },
+        { line: 10, message: '`localhost:9080` expects a server on a fixed port: two runs of these suites on one machine collide on it.' },
+      ],
+    },
+  ],
+)
+
+/** Waits with a deadline in milliseconds, and the argument that holds it. */
+const DEADLINE_ARG: Record<string, number> = { await_signal_on: 3, await_signal_idle_frames: 3, wait_until: 0 }
+
+const tightTimeout = rule(
+  'tight-timeout',
+  ({ file, options }) => {
+    const min = num(options, 'min_ms', 100)
+    const out: Report[] = []
+    for (const c of fileCalls(file)) {
+      // A scene runner's `await_signal(signal, args, timeout)`; the suite's own `await_signal_on(source, signal, args, timeout)`.
+      const i = c.name === 'await_signal' && c.receiver ? 2 : c.receiver === '' || c.name === 'wait_until' ? DEADLINE_ARG[c.name] : undefined
+      const v = i === undefined ? undefined : c.args[i]
+      if (v?.type === 'integer' && Number(v.text.replace(/_/g, '')) < min) out.push(report(c.node, tightMessage(`${c.name}(..., ${v.text})`, Number(v.text.replace(/_/g, ''))), 'Keep waiting on the signal with `await_signal_on` and a generous timeout, such as the default 2000 ms; never swap it for a longer timer.'))
+    }
+    return out
+  },
+  [
+    { code: 'extends GdUnitTestSuite\n\n\nfunc test_door_opens() -> void:\n\tvar door: Door = auto_free(Door.new())\n\tdoor.open()\n\tawait await_signal_on(door, "opened", [], 2000)\n\tawait assert_signal(door).wait_until(500).is_emitted("closed")\n' },
+  ],
+  [
+    {
+      code: 'extends GdUnitTestSuite\n\n\nfunc test_door_opens() -> void:\n\tvar door: Door = auto_free(Door.new())\n\tdoor.open()\n\tawait await_signal_on(door, "opened", [], 50)\n',
+      errors: [{ line: 7, message: '`await_signal_on(..., 50)` allows only 50 ms: a deadline is not a wait, and a loaded machine misses one this short.' }],
+    },
+  ],
+)
+
+const DEFERRED = new Set(['queue_free', 'call_deferred', 'set_deferred'])
+
+const racyAssert = rule(
+  'racy-assert',
+  ({ file }) => {
+    const out: Report[] = []
+    for (const t of testCases(file)) {
+      const pending = new Map<string, string>()
+      for (const st of t.body.namedChildren) {
+        if (!st) continue
+        if (descendants(st, (x) => x.type === 'await_expression').length) {
+          pending.clear()
+          continue
+        }
+        for (const c of chains(st)) {
+          if (/is_queued_for_deletion/.test(c.node.text)) continue
+          for (const [name, how] of pending) {
+            if (!mentions(c.node.text, name)) continue
+            out.push(report(c.node, `\`${firstLine(c.node)}\` checks \`${name}\` in the same frame as \`${name}.${how}()\`, which takes effect only at the end of the frame.`, 'Wait first with `await await_idle_frame()`, or for the node\'s own signal with `await_signal_on`.'))
+            pending.delete(name)
+          }
+        }
+        for (const c of calls(st, 'gdscript')) if (DEFERRED.has(c.name) && /^[\w.]+$/.test(c.receiver)) pending.set(c.receiver, c.name)
+      }
+    }
+    return out
+  },
+  [
+    {
+      code: 'extends GdUnitTestSuite\n\n\nfunc test_enemy_leaves() -> void:\n\tvar enemy: Node = Enemy.new()\n\tadd_child(enemy)\n\tenemy.queue_free()\n\tassert_bool(enemy.is_queued_for_deletion()).is_true()\n\tawait await_idle_frame()\n\tassert_bool(is_instance_valid(enemy)).is_false()\n',
+    },
+  ],
+  [
+    {
+      code: 'extends GdUnitTestSuite\n\n\nfunc test_enemy_leaves() -> void:\n\tvar enemy: Node = Enemy.new()\n\tadd_child(enemy)\n\tenemy.queue_free()\n\tassert_bool(is_instance_valid(enemy)).is_false()\n',
+      errors: [{ line: 8, message: '`assert_bool(is_instance_valid(enemy)).is_false()` checks `enemy` in the same frame as `enemy.queue_free()`, which takes effect only at the end of the frame.' }],
+    },
+  ],
+)
+
+export const GDSCRIPT_RULES: RuleImpl[] = [serialOnly, globalState, sleep, wallClock, unseededRandom, fsOutsideTmp, network, subprocess, sharedSetup, noAssert, weakAssert, generatedCount, layerReason, layerImport, changeDetector, skipped, floatEquality, unorderedAssert, fixedPort, tightTimeout, racyAssert]
 
 export const gdscriptIsAssert = isAssert
 

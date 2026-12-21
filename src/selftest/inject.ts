@@ -65,6 +65,22 @@ function statement(rule: string, line: Record<Lang, string>): Injector {
   }
 }
 
+/**
+ * Insert `lines` (a few statements, nested ones indented with one more tab)
+ * before the first statement of the first case; the fault sits on line `mark`
+ * of them.
+ */
+function block(rule: string, lines: Record<Lang, string[]>, mark: Record<Lang, number>): Injector {
+  return (f, { avoid }) => {
+    const t = firstCase(f, rule, avoid)
+    if (!t) return null
+    const at = lineStart(f.text, statements(t)[0]!.startIndex)
+    const indent = indentAt(f.text, at)
+    const text = lines[f.lang].map((l) => `${indent}${l.replace(/^\t/, f.lang === 'gdscript' ? '\t' : '  ')}\n`).join('')
+    return { edits: [{ start: at, end: at, text }], line: lineOf(f.text, at) + mark[f.lang], what: lines[f.lang][mark[f.lang]]!.trim(), testCase: t.name }
+  }
+}
+
 /** After the module's `use` line (Elixir), the `extends` line (GDScript) or the last top-level require or import (JavaScript). */
 function topAnchor(f: ParsedFile): number | null {
   const lines = f.text.split('\n')
@@ -205,6 +221,27 @@ export const INJECTORS: Record<string, Injector> = {
   ),
   'no-assert': rewriteAsserts('no-assert', { elixir: () => ':ok', gdscript: () => 'pass', javascript: () => 'void 0' }, 'every assertion in the case removed', true),
   'weak-assert': rewriteAsserts('weak-assert', { elixir: (s) => `assert ${s} != nil`, gdscript: (s) => `assert_that(${s}).is_not_null()`, javascript: (s) => `expect(${s}).toBeTruthy()` }, 'every assertion in the case loosened to a shape check'),
+  'float-equality': statement('float-equality', { elixir: 'assert 0.1 + 0.2 == 0.3', gdscript: 'assert_float(0.1 + 0.2).is_equal(0.3)', javascript: 'expect(0.1 + 0.2).toBe(0.3);' }),
+  'unordered-assert': block(
+    'unordered-assert',
+    {
+      elixir: ['assert Map.keys(%{bbyu_a: 1, bbyu_b: 2}) == [:bbyu_a, :bbyu_b]'],
+      gdscript: ['var _bbyu_names := []', 'var _bbyu_dir := DirAccess.open("res://")', '_bbyu_dir.list_dir_begin()', 'var _bbyu_f := _bbyu_dir.get_next()', 'while _bbyu_f != "":', '\t_bbyu_names.append(_bbyu_f)', '\t_bbyu_f = _bbyu_dir.get_next()', 'assert_array(_bbyu_names).is_equal(["a", "b"])'],
+      javascript: ["expect(require('node:fs').readdirSync('.')).toEqual(['a', 'b']);"],
+    },
+    { elixir: 0, gdscript: 7, javascript: 0 },
+  ),
+  'fixed-port': statement('fixed-port', { elixir: '{:ok, _bbyu_socket} = :gen_tcp.listen(4001, [])', gdscript: 'var _bbyu_listening := TCPServer.new().listen(9080)', javascript: "require('node:http').createServer().listen(3000);" }),
+  'tight-timeout': statement('tight-timeout', { elixir: 'assert_receive :bbyu_done, 10', gdscript: 'await await_signal_on(self, "bbyu_done", [], 50)', javascript: "await expect(page.locator('body')).toBeVisible({ timeout: 100 });" }),
+  'racy-assert': block(
+    'racy-assert',
+    {
+      elixir: ['Task.start(fn -> send(self(), :bbyu_done) end)', 'assert_received :bbyu_done'],
+      gdscript: ['var _bbyu_node := Node.new()', '_bbyu_node.queue_free()', 'assert_bool(is_instance_valid(_bbyu_node)).is_false()'],
+      javascript: ["expect(await page.locator('body').isVisible()).toBe(true);"],
+    },
+    { elixir: 1, gdscript: 2, javascript: 0 },
+  ),
 }
 
 export const INJECTED_RULES = Object.keys(INJECTORS)

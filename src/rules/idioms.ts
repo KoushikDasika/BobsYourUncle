@@ -32,6 +32,9 @@ export type Need =
   | 'split'
   | 'lean'
   | 'run'
+  | 'approx'
+  | 'order'
+  | 'port'
 
 const HEX = 'https://hexdocs.pm'
 const GD = 'https://godot-gdunit-labs.github.io/gdUnit4/latest'
@@ -128,6 +131,21 @@ export const IDIOMS: Record<Need, Record<Lang, Idiom>> = {
     gdscript: { construct: '--headless', form: 'Run suites that need no display under `--headless`, with no Xvfb', docs: 'https://docs.godotengine.org/en/stable/tutorials/editor/command_line_tutorial.html' },
     javascript: { construct: 'browser.newContext()', form: 'One browser per worker and a fresh `browser.newContext()` per test; `webServer` starts the app once', docs: `${PW}/browser-contexts` },
   },
+  approx: {
+    elixir: { construct: 'assert_in_delta', form: '`assert_in_delta actual, expected, delta`', docs: `${HEX}/ex_unit/ExUnit.Assertions.html#assert_in_delta/4` },
+    gdscript: { construct: 'is_equal_approx', form: '`assert_float(x).is_equal_approx(expected, approx)`', docs: `${GD}/testing/assert-float/` },
+    javascript: { construct: 'toBeCloseTo', form: '`expect(x).toBeCloseTo(expected, digits)`', docs: `${PW}/api/class-genericassertions#generic-assertions-to-be-close-to` },
+  },
+  order: {
+    elixir: { construct: 'Enum.sort', form: 'Sort both sides with `Enum.sort/1`, compare as a `MapSet`, or add `order_by` to the query', docs: `${HEX}/elixir/Enum.html#sort/1` },
+    gdscript: { construct: 'contains_exactly_in_any_order', form: '`assert_array(x).contains_exactly_in_any_order([...])`', docs: `${GD}/testing/assert-array/` },
+    javascript: { construct: '.sort()', form: 'Sort the listing with `.sort()` before comparing it with a sorted literal', docs: 'https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/sort' },
+  },
+  port: {
+    elixir: { construct: 'port: 0', form: 'Listen on `port: 0` and read the port the OS chose (`:inet.port/1`, or the server\'s own listener info)', docs: 'https://www.erlang.org/doc/apps/kernel/gen_tcp.html#listen/2' },
+    gdscript: { construct: 'get_local_port()', form: 'Listen on port 0 and read the chosen port with `get_local_port()`', docs: 'https://docs.godotengine.org/en/stable/classes/class_tcpserver.html#class-tcpserver-method-get-local-port' },
+    javascript: { construct: 'testInfo.parallelIndex', form: 'A port derived from `testInfo.parallelIndex`, or `listen(0)` and the port the server reports; pages reach the app through `baseURL`', docs: `${PW}/api/class-testinfo#test-info-parallel-index` },
+  },
 }
 
 /** Which need each rule's fix answers, per language. */
@@ -148,6 +166,11 @@ export const RULE_NEED: Record<string, Partial<Record<Lang, Need>>> = {
   'layer-import': { elixir: 'reason', gdscript: 'reason', javascript: 'fake' },
   'change-detector': { elixir: 'check', gdscript: 'check', javascript: 'check' },
   skipped: { elixir: 'run', gdscript: 'run', javascript: 'run' },
+  'float-equality': { elixir: 'approx', gdscript: 'approx', javascript: 'approx' },
+  'unordered-assert': { elixir: 'order', gdscript: 'order', javascript: 'order' },
+  'fixed-port': { elixir: 'port', gdscript: 'port', javascript: 'port' },
+  'tight-timeout': { elixir: 'wait', gdscript: 'wait', javascript: 'wait' },
+  'racy-assert': { elixir: 'wait', gdscript: 'wait', javascript: 'wait' },
 }
 
 /** The idiom a rule's fix names for a language. */

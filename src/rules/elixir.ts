@@ -1,5 +1,5 @@
 import type { Node } from '../lang/treesitter.js'
-import { asserts, callsIn, copiedConstants, copiedMessage, fileCalls, keyword, layerViolations, literalCount, matching, mentions, num, report, strings, taintedNames } from './common.js'
+import { asserts, balanced, bindablePort, callsIn, copiedConstants, copiedMessage, expandNames, fileCalls, floatMessage, fractionalFloat, halving, keyword, layerViolations, literalCount, localPort, matching, mentions, num, report, strings, taintedNames, tightMessage } from './common.js'
 import { calls, descendants, hooks, stringValue, testCases, type Call } from './syntax.js'
 import type { Report, RuleContext, RuleImpl } from './types.js'
 
@@ -427,7 +427,263 @@ const skipped = rule(
   ],
 )
 
-export const ELIXIR_RULES: RuleImpl[] = [serialOnly, globalState, sleep, wallClock, unseededRandom, fsOutsideTmp, network, subprocess, sharedSetup, noAssert, weakAssert, generatedCount, layerImport, changeDetector, skipped]
+const firstLine = (n: Node) => n.text.split('\n')[0]!.trim()
+const op = (n: Node | null | undefined) => (n?.type === 'binary_operator' ? n.childForFieldName('operator')?.text ?? '' : '')
+
+/** A float literal with a fraction. */
+function fraction(n: Node | null | undefined): boolean {
+  if (!n) return false
+  if (n.type === 'unary_operator') return fraction(n.namedChildren[n.namedChildren.length - 1])
+  return n.type === 'float' && fractionalFloat(n.text) && !halving(n.text)
+}
+
+/**
+ * Float arithmetic: `/` always yields a float, and so does an operand with a
+ * fraction. A value read back as stored (`config.ratio == 0.9`) is exact; a
+ * result computed in the test and again in the code is equal only while both
+ * compute it in the same order.
+ */
+function floatArithmetic(n: Node | null | undefined): boolean {
+  if (!n) return false
+  if (n.type === 'block') return floatArithmetic(n.namedChildren[0])
+  const o = op(n)
+  if (!['+', '-', '*', '/'].includes(o)) return false
+  const [left, right] = [n.childForFieldName('left'), n.childForFieldName('right')]
+  return o === '/' || fraction(left) || fraction(right) || floatArithmetic(left) || floatArithmetic(right)
+}
+
+/** `Float.round(x, 2)` and its kin give the float nearest a decimal, which a literal of that decimal equals exactly. */
+const rounded = (n: Node) => /^(Float\.(round|floor|ceil)\(|.*\|>\s*Float\.(round|floor|ceil)\()/s.test(n.text)
+
+const floatEquality = rule(
+  'float-equality',
+  ({ file }) => {
+    const out: Report[] = []
+    for (const c of fileCalls(file)) {
+      if ((c.callee !== 'assert' && c.callee !== 'refute') || !c.args[0]) continue
+      const arg = c.args[0]
+      const left = arg.childForFieldName('left')
+      const right = arg.childForFieldName('right')
+      if (!left || !right || !['==', '===', '!=', '!=='].includes(op(arg)) || rounded(left) || rounded(right)) continue
+      if (floatArithmetic(left) || floatArithmetic(right)) out.push(report(c.node, floatMessage(firstLine(c.node)), 'Compare within a tolerance with `assert_in_delta actual, expected, delta` from ExUnit.Assertions.'))
+    }
+    return out
+  },
+  [
+    { code: 'defmodule MyApp.PriceTest do\n  use ExUnit.Case, async: true\n\n  test "splits the bill" do\n    assert_in_delta Price.share(10, 3), 10 / 3, 0.01\n    assert Price.count(10, 3) == 4\n    assert Float.round(Price.share(1, 3), 2) == 0.33\n  end\nend\n' },
+    { code: 'defmodule MyApp.PriceTest do\n  use ExUnit.Case, async: true\n\n  test "reads the tax rate" do\n    assert Price.tax_rate() == 0.2\n    assert Price.double(1.5) == 3.0\n    assert Price.half(7) == 7 * 0.5\n  end\nend\n' },
+  ],
+  [
+    {
+      code: 'defmodule MyApp.PriceTest do\n  use ExUnit.Case, async: true\n\n  test "adds tax" do\n    assert Price.with_tax(10) == 10 * 1.2\n    assert Price.ratio(1, 3) == 1 / 3\n  end\nend\n',
+      errors: [
+        { line: 5, message: floatMessage('assert Price.with_tax(10) == 10 * 1.2') },
+        { line: 6, message: floatMessage('assert Price.ratio(1, 3) == 1 / 3') },
+      ],
+    },
+  ],
+)
+
+/** Names a case binds once to an expression (`rows = Repo.all(Item)`), to read an assertion's subject through them. */
+function caseBindings(body: Node): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const n of descendants(body, (x) => op(x) === '=' && x.parent?.type !== 'arguments')) {
+    const left = n.childForFieldName('left')
+    const right = n.childForFieldName('right')
+    if (left?.type === 'identifier' && right) out.set(left.text, right.text.replace(/\s+/g, ' '))
+  }
+  return out
+}
+
+const SORTED = /\bEnum\.sort(_by)?\b|\bMapSet\.new\b|\border_by\b|\bEnum\.frequencies\b|\bMap\.new\b/
+const UNORDERED_CALLS = /\b(Map\.keys|Map\.values|MapSet\.to_list|File\.ls!?)\(|\|>\s*(Map\.keys|Map\.values|MapSet\.to_list|File\.ls!?)\(/
+
+/** Where an unordered list comes from, in the expanded text of one side of a comparison; null when the order is defined or unknown. */
+function unorderedSource(text: string): string | null {
+  if (SORTED.test(text)) return null
+  const call = UNORDERED_CALLS.exec(text)
+  if (call) return call[1] ?? call[2]!
+  if (/\bEnum\.to_list\(\s*\(?\s*%\{/.test(text)) return 'Enum.to_list'
+  // Repo.all on a query the test shows in full: a schema, or a `from` or pipeline with no order_by. A query built elsewhere may be ordered.
+  const at = text.search(/\bRepo\.all\(/)
+  if (at >= 0) {
+    const q = balanced(text, text.indexOf('(', at))?.replace(/^\s*\(+|\)+\s*$/g, '').trim() ?? ''
+    if (/^[A-Z][\w.]*$/.test(q) || /^from\b/.test(q) || /^[A-Z][\w.]*\s*\|>/.test(q)) return 'Repo.all'
+  }
+  const pipe = /^\(*\s*([A-Z][\w.]*|from\b[^|]*)\s*(\|>.*)?\|>\s*Repo\.all\(\)/s.exec(text)
+  return pipe ? 'Repo.all' : null
+}
+
+const listOf = (n: Node | null | undefined) => n?.type === 'list' && n.namedChildren.filter((c) => c && c.type !== 'comment').length >= 2
+
+const unorderedAssert = rule(
+  'unordered-assert',
+  ({ file }) => {
+    const out: Report[] = []
+    for (const t of testCases(file)) {
+      const vars = caseBindings(t.body)
+      for (const c of callsIn(file, t.body)) {
+        if (c.callee !== 'assert' || !['==', '==='].includes(op(c.args[0]))) continue
+        const left = c.args[0]!.childForFieldName('left')
+        const right = c.args[0]!.childForFieldName('right')
+        const other = listOf(right) ? left : listOf(left) ? right : null
+        const source = other ? unorderedSource(expandNames(other.text.replace(/\s+/g, ' '), vars)) : null
+        if (source) out.push(report(c.node, `\`${firstLine(c.node)}\` compares a list in an order \`${source}\` does not promise.`, source === 'Repo.all' ? 'Add `order_by` to the query, or sort both sides with `Enum.sort/1` before comparing.' : 'Sort both sides with `Enum.sort/1`, or compare them as a `MapSet`.'))
+      }
+    }
+    return out
+  },
+  [
+    {
+      code: 'defmodule MyApp.ItemsTest do\n  use MyApp.DataCase, async: true\n\n  import Ecto.Query\n\n  test "lists items in name order" do\n    insert(:item, name: "b")\n    insert(:item, name: "a")\n    query = from(i in Item, order_by: i.name, select: i.name)\n    assert Repo.all(query) == ["a", "b"]\n    assert Enum.sort(Map.keys(%{b: 1, a: 2})) == [:a, :b]\n  end\nend\n',
+    },
+    { code: 'defmodule MyApp.TagsTest do\n  use ExUnit.Case, async: true\n\n  test "one tag" do\n    assert Map.keys(%{a: 1}) == [:a]\n    assert Tags.list() |> MapSet.new() == MapSet.new([:a, :b])\n  end\nend\n' },
+  ],
+  [
+    {
+      code: 'defmodule MyApp.ItemsTest do\n  use MyApp.DataCase, async: true\n\n  test "lists items" do\n    a = insert(:item)\n    b = insert(:item)\n    ids = Item |> Repo.all() |> Enum.map(& &1.id)\n    assert ids == [a.id, b.id]\n  end\nend\n',
+      errors: [{ line: 8, message: '`assert ids == [a.id, b.id]` compares a list in an order `Repo.all` does not promise.' }],
+    },
+    {
+      code: 'defmodule MyApp.ExportTest do\n  use ExUnit.Case, async: true\n\n  @tag :tmp_dir\n  test "writes both files", %{tmp_dir: dir} do\n    Export.run(dir)\n    assert File.ls!(dir) == ["a.csv", "b.csv"]\n  end\nend\n',
+      errors: [{ line: 7, message: '`assert File.ls!(dir) == ["a.csv", "b.csv"]` compares a list in an order `File.ls!` does not promise.' }],
+    },
+  ],
+)
+
+const LISTEN = set(':gen_tcp.listen', ':gen_udp.open', ':ssl.listen')
+/** HTTP and socket clients: a localhost URL handed to one needs a server on that port. */
+const CLIENTS = /^(Req|HTTPoison|Tesla|Finch|Mint\.HTTP|:httpc|:gun|WebSockex|Mint\.WebSocket)$/
+
+/** A `port: n` keyword with a port a test could bind, in a call or child spec rather than a struct or map literal (`%URI{port: 4000}` is data). */
+function portPairs(file: RuleContext['file']): Node[] {
+  return descendants(file.root, (n) => n.type === 'pair' && n.childForFieldName('key')?.text.replace(/:\s*$/, '').trim() === 'port').filter((p) => {
+    const v = p.childForFieldName('value')
+    if (v?.type !== 'integer' || !bindablePort(v.text)) return false
+    for (let up = p.parent; up; up = up.parent) if (up.type === 'map') return false
+    return true
+  })
+}
+
+/** A string handed straight to a call, or under a keyword in its arguments (`base_url: "..."`). */
+function argumentOf(n: Node): Node | null {
+  let up = n.parent
+  if (up?.type === 'pair') up = up.parent?.type === 'keywords' ? up.parent.parent : null
+  return up?.type === 'arguments' ? up.parent : null
+}
+
+const fixedPort = rule(
+  'fixed-port',
+  ({ file }) => {
+    if (!isTestModule(file.path)) return []
+    const fix = 'Listen on `port: 0` and read the port the OS chose with `:inet.port/1` or the server\'s listener info, then hand that port to the client, so concurrent runs never collide.'
+    const out: Report[] = portPairs(file).map((p) => report(p, `\`${p.text}\` binds a fixed port: two runs of this suite on one machine collide on it.`, fix))
+    for (const c of matching(file, LISTEN)) {
+      const v = c.args[0]
+      if (v?.type === 'integer' && bindablePort(v.text)) out.push(report(c.node, `\`${c.callee}(${v.text}, ...)\` binds a fixed port: two runs of this suite on one machine collide on it.`, fix))
+    }
+    const clients = new Set(fileCalls(file).filter((c) => CLIENTS.test(c.receiver)).map((c) => c.node.id))
+    for (const n of descendants(file.root, (x) => x.type === 'string')) {
+      const hit = localPort(n.text)
+      const call = hit ? argumentOf(n) : null
+      if (call && clients.has(call.id)) out.push(report(n, `\`${hit}\` expects a server on a fixed port: two runs of this suite on one machine collide on it.`, fix))
+    }
+    return out.sort((a, b) => a.node.startIndex - b.node.startIndex)
+  },
+  [
+    {
+      code: 'defmodule MyApp.WebhookTest do\n  use ExUnit.Case, async: true\n\n  test "posts the event" do\n    {:ok, socket} = :gen_tcp.listen(0, [:binary, active: false])\n    {:ok, port} = :inet.port(socket)\n    assert Webhook.url(port) == "http://localhost:#{port}/hook"\n    assert {:error, _} = Req.get("http://127.0.0.1:1/down", retry: false)\n    assert %URI{port: 4000} = URI.parse("http://localhost:4000")\n    assert Webhook.config()[:callback] == "http://localhost:4000/hook"\n  end\nend\n',
+    },
+  ],
+  [
+    {
+      code: 'defmodule MyApp.WebhookTest do\n  use ExUnit.Case, async: true\n\n  test "posts the event" do\n    start_supervised!({Bandit, plug: MyApp.Hook, port: 4001})\n    assert {:ok, %{status: 200}} = Req.post("http://localhost:4001/hook", json: %{})\n  end\nend\n',
+      errors: [
+        { line: 5, message: '`port: 4001` binds a fixed port: two runs of this suite on one machine collide on it.' },
+        { line: 6, message: '`localhost:4001` expects a server on a fixed port: two runs of this suite on one machine collide on it.' },
+      ],
+    },
+  ],
+)
+
+const tightTimeout = rule(
+  'tight-timeout',
+  ({ file, options }) => {
+    const min = num(options, 'min_ms', 100)
+    return fileCalls(file)
+      .filter((c) => c.callee === 'assert_receive' && c.args[1]?.type === 'integer' && Number(c.args[1].text.replace(/_/g, '')) < min)
+      .map((c) => report(c.node, tightMessage(`assert_receive ..., ${c.args[1]!.text}`, Number(c.args[1]!.text.replace(/_/g, ''))), 'Keep waiting on the message with `assert_receive` and a generous deadline, such as the default or more; never swap it for a larger sleep.'))
+  },
+  [{ code: 'defmodule MyApp.WorkerTest do\n  use ExUnit.Case, async: true\n\n  test "replies" do\n    Worker.ping(self())\n    assert_receive :pong\n    assert_receive :done, 1_000\n  end\nend\n' }],
+  [
+    {
+      code: 'defmodule MyApp.WorkerTest do\n  use ExUnit.Case, async: true\n\n  test "replies" do\n    Worker.ping(self())\n    assert_receive :pong, 10\n  end\nend\n',
+      errors: [{ line: 6, message: '`assert_receive ..., 10` allows only 10 ms: a deadline is not a wait, and a loaded machine misses one this short.' }],
+    },
+  ],
+)
+
+/** Calls that hand work to another process and return before it is done. */
+function handsOff(c: Call, selves: ReadonlySet<string>): boolean {
+  if (c.callee === 'GenServer.cast' || c.callee === 'Process.send_after' || c.callee === 'spawn' || c.callee === 'spawn_link') return true
+  if (c.receiver === 'Task' && /^(start|async|start_link)/.test(c.name)) return true
+  // `send(self(), msg)`, or to a name the case bound to `self()`, puts the message in the mailbox at once.
+  if (c.callee === 'send' || c.callee === 'Kernel.send') return !selves.has(c.args[0]?.text.replace(/\s+/g, '') ?? '')
+  return false
+}
+
+/** The call a statement makes, when it is one that hands work off or stops a process: `GenServer.cast(...)`, `{:ok, _} = Task.start(...)`. */
+function handOff(file: RuleContext['file'], st: Node, selves: ReadonlySet<string>): Call | null {
+  const top = op(st) === '=' ? st.childForFieldName('right') : st
+  const c = top ? callsIn(file, top).find((x) => x.node.id === top.id) : undefined
+  return c && stopsLater(c, selves) ? c : null
+}
+
+/** Calls that ask a process to stop and return before it has. */
+const stopsLater = (c: Call, selves: ReadonlySet<string>) => c.callee === 'Process.exit' || handsOff(c, selves)
+
+const aliveCheck = (c: Call) => (c.callee === 'refute' || c.callee === 'assert') && /Process\.alive\?\(/.test(c.args[0]?.text ?? '')
+
+const racyAssert = rule(
+  'racy-assert',
+  ({ file }) => {
+    const out: Report[] = []
+    for (const t of testCases(file)) {
+      const statements = t.body.namedChildren.filter((n): n is Node => !!n && n.type !== 'comment')
+      const selves = new Set(['self()', ...[...caseBindings(t.body)].filter(([, v]) => v === 'self()').map(([k]) => k)])
+      for (const [i, st] of statements.entries()) {
+        const c = callsIn(file, st).find((x) => x.node.id === st.id || (x.node.parent?.id === st.id && st.type === 'binary_operator'))
+        if (!c || (c.callee !== 'assert_received' && !aliveCheck(c))) continue
+        // The statement just before, past other mailbox checks: a hand-off there has had no time to land.
+        let j = i - 1
+        while (j >= 0 && /^(assert_received|refute_received)\b/.test(statements[j]!.text)) j--
+        const h = j >= 0 ? handOff(file, statements[j]!, selves) : null
+        if (!h) continue
+        if (c.callee === 'assert_received' && handsOff(h, selves)) out.push(report(c.node, `\`${firstLine(c.node)}\` checks the mailbox once, right after \`${h.callee}\` handed work to another process: the message may not be there yet.`, 'Use `assert_receive`, which waits for the message up to a deadline.'))
+        else if (c.callee !== 'assert_received' && stopsLater(h, selves)) out.push(report(c.node, `\`${firstLine(c.node)}\` reads the process state once, right after \`${h.callee}\` asked it to stop: it may still be running.`, 'Monitor it with `Process.monitor/1` and `assert_receive {:DOWN, ^ref, :process, _, _}`.'))
+      }
+    }
+    return out
+  },
+  [
+    {
+      code: 'defmodule MyApp.CounterTest do\n  use ExUnit.Case, async: true\n\n  test "reports the count" do\n    pid = start_supervised!(Counter)\n    GenServer.cast(pid, {:report, self()})\n    assert_receive {:count, 0}\n    send(self(), :tick)\n    assert_received :tick\n  end\n\n  test "stops" do\n    pid = start_supervised!(Counter)\n    ref = Process.monitor(pid)\n    Process.exit(pid, :kill)\n    assert_receive {:DOWN, ^ref, :process, ^pid, :killed}\n  end\nend\n',
+    },
+    { code: 'defmodule MyApp.CounterTest do\n  use ExUnit.Case, async: true\n\n  test "reports in the call" do\n    pid = start_supervised!(Counter)\n    Counter.report(pid, self())\n    assert_received {:count, 0}\n  end\nend\n' },
+    { code: 'defmodule MyApp.CounterTest do\n  use ExUnit.Case, async: true\n\n  test "counts ticks" do\n    parent = self()\n    pid = start_supervised!(Counter)\n    GenServer.cast(pid, :reset)\n    send(parent, {:ticks, Counter.ticks(pid)})\n    assert_received {:ticks, 0}\n  end\nend\n' },
+  ],
+  [
+    {
+      code: 'defmodule MyApp.CounterTest do\n  use ExUnit.Case, async: true\n\n  test "reports the count" do\n    pid = start_supervised!(Counter)\n    GenServer.cast(pid, {:report, self()})\n    assert_received {:count, 0}\n  end\n\n  test "stops" do\n    pid = start_supervised!(Counter)\n    Process.exit(pid, :shutdown)\n    refute Process.alive?(pid)\n  end\nend\n',
+      errors: [
+        { line: 7, message: '`assert_received {:count, 0}` checks the mailbox once, right after `GenServer.cast` handed work to another process: the message may not be there yet.' },
+        { line: 13, message: '`refute Process.alive?(pid)` reads the process state once, right after `Process.exit` asked it to stop: it may still be running.' },
+      ],
+    },
+  ],
+)
+
+export const ELIXIR_RULES: RuleImpl[] = [serialOnly, globalState, sleep, wallClock, unseededRandom, fsOutsideTmp, network, subprocess, sharedSetup, noAssert, weakAssert, generatedCount, layerImport, changeDetector, skipped, floatEquality, unorderedAssert, fixedPort, tightTimeout, racyAssert]
 
 /** For the project index: which Elixir calls assert. */
 export const elixirIsAssert = isAssert

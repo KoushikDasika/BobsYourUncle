@@ -1,5 +1,5 @@
 import type { Node } from '../lang/treesitter.js'
-import { asserts, callsIn, copiedConstants, copiedMessage, fileCalls, layerViolations, literalCount, mentions, num, report, resolveSpecifier, strings, taintedNames } from './common.js'
+import { asserts, callsIn, copiedConstants, copiedMessage, expandNames, fileCalls, floatMessage, fractionalFloat, halving, bindablePort, layerViolations, literalCount, localPort, mentions, num, report, resolveSpecifier, strings, taintedNames, tightMessage } from './common.js'
 import { calls, comments, descendants, hooks, imports, stringValue, testCases, type Call } from './syntax.js'
 import type { ParsedFile, Report, RuleContext, RuleImpl } from './types.js'
 
@@ -552,6 +552,243 @@ const skipped = rule(
   ],
 )
 
-export const PLAYWRIGHT_RULES: RuleImpl[] = [serialOnly, globalState, sleep, wallClock, unseededRandom, fsOutsideTmp, network, subprocess, sharedSetup, noAssert, weakAssert, generatedCount, layerReason, layerImport, changeDetector, skipped]
+const firstLine = (n: Node) => n.text.split('\n')[0]!.trim()
+const EXPECT_HEADS = new Set(['expect', 'expect.soft', 'expect.poll'])
+
+interface ExpectChain {
+  head: Call
+  /** The outermost call of the chain: the statement's expression. */
+  node: Node
+  /** `toBe`, without modifiers. */
+  name: string
+  mods: string[]
+  /** The matcher's arguments. */
+  args: Node[]
+}
+
+/** Each `expect(...)...matcher(...)` in a file, from its head call. */
+function expectChains(file: ParsedFile): ExpectChain[] {
+  const out: ExpectChain[] = []
+  for (const head of fileCalls(file)) {
+    if (!EXPECT_HEADS.has(head.callee)) continue
+    const parts: string[] = []
+    let n: Node = head.node
+    let last: Node | null = null
+    while (n.parent?.type === 'member_expression' && n.parent.childForFieldName('object')?.id === n.id) {
+      parts.push(n.parent.childForFieldName('property')?.text ?? '')
+      const call = n.parent.parent?.type === 'call_expression' && n.parent.parent.childForFieldName('function')?.id === n.parent.id ? n.parent.parent : null
+      n = call ?? n.parent
+      if (call) last = call
+    }
+    if (!last || !parts.length) continue
+    out.push({ head, node: last, name: parts[parts.length - 1]!, mods: parts.slice(0, -1), args: (last.childForFieldName('arguments')?.namedChildren ?? []).filter(Boolean) as Node[] })
+  }
+  return out
+}
+
+const fraction = (n: Node | null | undefined): boolean => !!n && (n.type === 'number' || n.type === 'unary_expression') && fractionalFloat(n.text) && !halving(n.text)
+
+/**
+ * Arithmetic that can yield a fraction: `/`, or an operand with one. A value
+ * read back as stored (`stats.ratio` is `0.33`) is exact; a result computed in
+ * the test and again in the app is equal only while both compute it in the same order.
+ */
+function floatArithmetic(n: Node | null | undefined): boolean {
+  if (!n) return false
+  if (n.type === 'parenthesized_expression') return floatArithmetic(n.namedChildren[0])
+  if (n.type !== 'binary_expression') return false
+  const o = n.childForFieldName('operator')?.text ?? ''
+  if (!['+', '-', '*', '/'].includes(o)) return false
+  const [left, right] = [n.childForFieldName('left'), n.childForFieldName('right')]
+  return o === '/' || fraction(left) || fraction(right) || floatArithmetic(left) || floatArithmetic(right)
+}
+
+const floatEquality = rule(
+  'float-equality',
+  ({ file }) =>
+    expectChains(file)
+      .filter((e) => ['toBe', 'toEqual', 'toStrictEqual'].includes(e.name) && (floatArithmetic(e.args[0]) || floatArithmetic(e.head.args[0])))
+      .map((e) => report(e.node, floatMessage(firstLine(e.node)), 'Compare within a tolerance with `toBeCloseTo(expected, digits)`.')),
+  [
+    { code: "const { test, expect } = require('@playwright/test');\n\ntest('shows the ratio', async ({ page }) => {\n  await page.goto('/stats');\n  const stats = await page.evaluate(() => window.stats);\n  expect(stats.ratio).toBeCloseTo(stats.hits / stats.shots, 2);\n  expect(stats.rate).toBe(0.33);\n  expect(stats.count).toBe(3);\n});\n" },
+  ],
+  [
+    {
+      code: "const { test, expect } = require('@playwright/test');\n\ntest('shows the ratio', async ({ page }) => {\n  await page.goto('/stats');\n  const stats = await page.evaluate(() => window.stats);\n  expect(stats.ratio).toBe(stats.hits / stats.shots);\n});\n",
+      errors: [{ line: 6, message: floatMessage('expect(stats.ratio).toBe(stats.hits / stats.shots)') }],
+    },
+  ],
+)
+
+/** Names a case binds once (`const files = fs.readdirSync(dir)`), with what they hold. */
+function caseBindings(body: Node): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const d of descendants(body, (x) => x.type === 'variable_declarator')) {
+    const name = d.childForFieldName('name')
+    const value = d.childForFieldName('value')
+    if (name?.type === 'identifier' && value) out.set(name.text, value.text.replace(/\s+/g, ' '))
+  }
+  return out
+}
+
+const unorderedAssert = rule(
+  'unordered-assert',
+  ({ file }) => {
+    const out: Report[] = []
+    for (const t of testCases(file)) {
+      const vars = caseBindings(t.body)
+      const sorted = new Set(callsIn(file, t.body).filter((c) => c.name === 'sort').map((c) => c.receiver))
+      for (const e of expectChains(file)) {
+        if (e.node.startIndex < t.body.startIndex || e.node.endIndex > t.body.endIndex) continue
+        const subject = e.head.args[0]
+        const list = e.args[0]
+        if (!subject || !['toEqual', 'toStrictEqual'].includes(e.name) || e.mods.includes('not') || list?.type !== 'array' || list.namedChildren.filter((x) => x && x.type !== 'comment').length < 2) continue
+        const text = expandNames(subject.text, vars)
+        if (/\breaddir(Sync)?\(/.test(text) && !/\.(sort|toSorted)\(/.test(text) && !sorted.has(subject.text)) {
+          out.push(report(e.node, `\`${firstLine(e.node)}\` compares a directory listing in an order \`readdir\` does not promise.`, 'Sort the listing with `.sort()` before comparing it with a sorted literal.'))
+        }
+      }
+    }
+    return out
+  },
+  [
+    { code: "const fs = require('node:fs');\nconst { test, expect } = require('@playwright/test');\n\ntest('exports both files', async ({ page }, testInfo) => {\n  const dir = testInfo.outputPath('export');\n  await page.goto('/export');\n  await page.getByRole('button', { name: 'Export' }).click();\n  await expect(page.getByRole('status')).toHaveText('Done');\n  const files = fs.readdirSync(dir);\n  files.sort();\n  expect(files).toEqual(['a.csv', 'b.csv']);\n  expect(fs.readdirSync(dir).toSorted()).toEqual(['a.csv', 'b.csv']);\n});\n" },
+  ],
+  [
+    {
+      code: "const fs = require('node:fs');\nconst { test, expect } = require('@playwright/test');\n\ntest('exports both files', async ({ page }, testInfo) => {\n  const dir = testInfo.outputPath('export');\n  await page.goto('/export');\n  await page.getByRole('button', { name: 'Export' }).click();\n  await expect(page.getByRole('status')).toHaveText('Done');\n  expect(fs.readdirSync(dir)).toEqual(['a.csv', 'b.csv']);\n});\n",
+      errors: [{ line: 9, message: "`expect(fs.readdirSync(dir)).toEqual(['a.csv', 'b.csv'])` compares a directory listing in an order `readdir` does not promise." }],
+    },
+  ],
+)
+
+const isSpec = (file: ParsedFile) => /\.(spec|test)\.[cm]?[jt]sx?$/.test(file.path) || testCases(file).length > 0
+const bindable = (n: Node | null | undefined) => n?.type === 'number' && bindablePort(n.text)
+
+const fixedPort = rule(
+  'fixed-port',
+  ({ file }) => {
+    if (isConfig(file) || !isSpec(file)) return []
+    const fix = 'Reach the app through the `baseURL` in the config with a relative path; give a server the test starts a port derived from `testInfo.parallelIndex`, or `listen(0)` and the port it reports.'
+    const out: Report[] = []
+    for (const c of fileCalls(file)) if (c.name === 'listen' && bindable(c.args[0])) out.push(report(c.node, `\`${c.callee}(${c.args[0]!.text})\` binds a fixed port: two workers or two runs on one machine collide on it.`, fix))
+    for (const p of pairs(file.root, 'port')) {
+      const inCall = (() => {
+        for (let up = p.node.parent; up; up = up.parent) if (up.type === 'arguments') return true
+        return false
+      })()
+      if (inCall && bindable(p.value)) out.push(report(p.node, `\`${p.node.text}\` binds a fixed port: two workers or two runs on one machine collide on it.`, fix))
+    }
+    for (const c of fileCalls(file)) {
+      const url = c.args[0]
+      const hit = (REQUEST_CALLS.has(c.name) || c.name === 'WebSocket') && (url?.type === 'string' || url?.type === 'template_string') ? localPort(url.text) : null
+      if (hit) out.push(report(url!, `\`${hit}\` expects a server on a fixed port: two workers or two runs on one machine collide on it.`, fix))
+    }
+    return out.sort((a, b) => a.node.startIndex - b.node.startIndex)
+  },
+  [
+    { code: "const { test, expect } = require('@playwright/test');\n\ntest('saves a note', async ({ page }) => {\n  await page.goto('/notes');\n  await expect(page.getByRole('heading')).toHaveText('Notes');\n});\n" },
+  ],
+  [
+    {
+      code: "const { test, expect } = require('@playwright/test');\n\ntest('saves a note', async ({ page }) => {\n  await page.goto('http://localhost:3000/notes');\n  await expect(page.getByRole('heading')).toHaveText('Notes');\n});\n",
+      errors: [{ line: 4, message: '`localhost:3000` expects a server on a fixed port: two workers or two runs on one machine collide on it.' }],
+    },
+  ],
+)
+
+const SET_TIMEOUT = new Set(['test.setTimeout', 'setDefaultTimeout', 'setDefaultNavigationTimeout'])
+
+const tightTimeout = rule(
+  'tight-timeout',
+  ({ file, options }) => {
+    const min = num(options, 'min_ms', 1000)
+    // 0 turns a Playwright timeout off: it waits as long as the test may.
+    const tight = (n: Node | null | undefined) => n?.type === 'number' && Number(n.text) > 0 && Number(n.text) < min
+    const fix = 'Keep waiting on the condition with a web-first assertion and a generous timeout, such as the configured default; never swap it for a fixed wait.'
+    const out: Report[] = pairs(file.root, 'timeout')
+      .filter((p) => tight(p.value))
+      .map((p) => report(p.node, tightMessage(p.node.text, Number(p.value.text)), fix))
+    for (const c of fileCalls(file)) if ((SET_TIMEOUT.has(c.callee) || SET_TIMEOUT.has(c.name)) && tight(c.args[0])) out.push(report(c.node, tightMessage(`${c.callee}(${c.args[0]!.text})`, Number(c.args[0]!.text)), fix))
+    return out.sort((a, b) => a.node.startIndex - b.node.startIndex)
+  },
+  [
+    { code: "const { test, expect } = require('@playwright/test');\n\ntest('saves a note', async ({ page }) => {\n  await page.goto('/notes');\n  await expect(page.getByText('Saved')).toBeVisible({ timeout: 10_000 });\n  await page.getByRole('link').click({ timeout: 0 });\n});\n" },
+  ],
+  [
+    {
+      code: "const { test, expect } = require('@playwright/test');\n\ntest('saves a note', async ({ page }) => {\n  await page.goto('/notes');\n  await expect(page.getByText('Saved')).toBeVisible({ timeout: 200 });\n});\n",
+      errors: [{ line: 5, message: '`timeout: 200` allows only 200 ms: a deadline is not a wait, and a loaded machine misses one this short.' }],
+    },
+  ],
+)
+
+/** Reads that return the page's state once, without waiting for it. */
+const ONE_SHOT = new Set(['isVisible', 'isHidden', 'isEnabled', 'isDisabled', 'isChecked', 'isEditable', 'textContent', 'innerText', 'innerHTML', 'inputValue', 'getAttribute', 'count', 'allTextContents', 'allInnerTexts'])
+/** Matchers that retry until the page matches, and must be awaited. */
+const WEB_FIRST = new Set(['toBeAttached', 'toBeChecked', 'toBeDisabled', 'toBeEditable', 'toBeEmpty', 'toBeEnabled', 'toBeFocused', 'toBeHidden', 'toBeInViewport', 'toBeOK', 'toBeVisible', 'toContainText', 'toContainClass', 'toHaveAccessibleDescription', 'toHaveAccessibleErrorMessage', 'toHaveAccessibleName', 'toHaveAttribute', 'toHaveClass', 'toHaveCount', 'toHaveCSS', 'toHaveId', 'toHaveJSProperty', 'toHaveRole', 'toHaveScreenshot', 'toHaveText', 'toHaveTitle', 'toHaveURL', 'toHaveValue', 'toHaveValues', 'toMatchAriaSnapshot'])
+/** Page and locator actions: each returns a promise. */
+const ACTIONS = new Set(['click', 'dblclick', 'fill', 'press', 'pressSequentially', 'type', 'check', 'uncheck', 'setChecked', 'hover', 'tap', 'focus', 'selectOption', 'setInputFiles', 'dragTo', 'goto', 'reload', 'goBack', 'goForward', 'waitForURL', 'waitForSelector', 'waitForLoadState', 'waitForResponse', 'waitForRequest', 'dispatchEvent', 'clear'])
+const PAGE_LIKE = /(^|\.)(page|frame|popup)$|(^|\.)(page|frame)\.|getBy\w+\(|locator\(|frameLocator\(|(^|\.)(first|last)\(\)$|\.nth\(/
+const WEB_FIRST_FIX = 'Use a web-first assertion, which retries until the page matches: `await expect(locator).toBeVisible()`, `toHaveText`, `toHaveCount`.'
+
+/** The one-shot read an expectation asserts on: `expect(await loc.isVisible())`, or a name bound to one in the case. */
+function oneShotRead(subject: Node | undefined, vars: ReadonlyMap<string, string>): string | null {
+  if (!subject) return null
+  const text = subject.type === 'identifier' ? vars.get(subject.text) ?? '' : subject.text
+  const m = /^await\s+[\s\S]*\.(\w+)\([^()]*\)$/.exec(text.trim())
+  return m && ONE_SHOT.has(m[1]!) ? m[1]! : null
+}
+
+const unawaited = (n: Node) => n.parent?.type === 'expression_statement'
+
+const racyAssert = rule(
+  'racy-assert',
+  ({ file }) => {
+    const out: Report[] = []
+    const cases = testCases(file)
+    const varsAt = (n: Node) => caseBindings(cases.find((t) => n.startIndex >= t.body.startIndex && n.endIndex <= t.body.endIndex)?.body ?? file.root)
+    for (const e of expectChains(file)) {
+      const read = e.head.callee === 'expect.poll' ? null : oneShotRead(e.head.args[0], varsAt(e.node))
+      if (read) out.push(report(e.node, `\`${firstLine(e.node)}\` asserts on one \`${read}()\` read of the page, which may be taken before the page settles.`, WEB_FIRST_FIX))
+      const retries = WEB_FIRST.has(e.name) || e.head.callee === 'expect.poll' || e.mods.includes('resolves') || e.mods.includes('rejects')
+      if (retries && !read && unawaited(e.node)) out.push(report(e.node, `\`${firstLine(e.node)}\` is not awaited: it never waits, and its failure lands after the test has moved on.`, `Await it: ${WEB_FIRST_FIX.charAt(0).toLowerCase()}${WEB_FIRST_FIX.slice(1)}`))
+    }
+    for (const c of fileCalls(file)) {
+      if (c.name === 'waitForLoadState' && stringValue(c.args[0]) === 'networkidle') out.push(report(c.node, "`waitForLoadState('networkidle')` waits for the network to go quiet, which depends on timing rather than on what the test needs.", WEB_FIRST_FIX))
+      if (!ACTIONS.has(c.name) || !PAGE_LIKE.test(c.receiver)) continue
+      if (unawaited(c.node)) out.push(report(c.node, `\`${firstLine(c.node)}\` is not awaited: the next line runs before the action is done.`, `Await the action, then check the result with a web-first assertion: \`await expect(locator).toBeVisible()\`.`))
+      for (const a of c.args.filter((x) => x.type === 'object')) {
+        for (const p of a.namedChildren.filter((x): x is Node => x?.type === 'pair')) {
+          const key = p.childForFieldName('key')?.text.replace(/['"]/g, '')
+          const value = p.childForFieldName('value')
+          if (key === 'force' && value?.text === 'true') out.push(report(p, `\`force: true\` on \`${c.name}\` skips the actionability checks, so the action can land before the element is ready.`, `Drop \`force\` and wait for the element with a web-first assertion first: \`await expect(locator).toBeVisible()\`.`))
+          if (key === 'waitUntil' && stringValue(value) === 'networkidle') out.push(report(p, "`waitUntil: 'networkidle'` waits for the network to go quiet, which depends on timing rather than on what the test needs.", WEB_FIRST_FIX))
+        }
+      }
+    }
+    return out.sort((a, b) => a.node.startIndex - b.node.startIndex)
+  },
+  [
+    {
+      code: "const { test, expect } = require('@playwright/test');\n\ntest('opens the menu', async ({ page }) => {\n  await page.goto('/');\n  await page.getByRole('button', { name: 'Menu' }).click();\n  await expect(page.getByRole('menu')).toBeVisible();\n  await expect.poll(() => page.evaluate(() => window.menuOpens)).toBe(1);\n  const items = await page.getByRole('menuitem').allTextContents();\n  expect(items.length).toBeGreaterThan(0);\n});\n",
+    },
+  ],
+  [
+    {
+      code: "const { test, expect } = require('@playwright/test');\n\ntest('opens the menu', async ({ page }) => {\n  await page.goto('/', { waitUntil: 'networkidle' });\n  page.getByRole('button', { name: 'Menu' }).click({ force: true });\n  expect(await page.getByRole('menu').isVisible()).toBe(true);\n  expect(page.getByRole('menuitem')).toHaveCount(3);\n  await page.waitForLoadState('networkidle');\n});\n",
+      errors: [
+        { line: 4, message: "`waitUntil: 'networkidle'` waits for the network to go quiet, which depends on timing rather than on what the test needs." },
+        { line: 5, message: "`page.getByRole('button', { name: 'Menu' }).click({ force: true })` is not awaited: the next line runs before the action is done." },
+        { line: 5, message: '`force: true` on `click` skips the actionability checks, so the action can land before the element is ready.' },
+        { line: 6, message: '`expect(await page.getByRole(\'menu\').isVisible()).toBe(true)` asserts on one `isVisible()` read of the page, which may be taken before the page settles.' },
+        { line: 7, message: "`expect(page.getByRole('menuitem')).toHaveCount(3)` is not awaited: it never waits, and its failure lands after the test has moved on." },
+        { line: 8, message: "`waitForLoadState('networkidle')` waits for the network to go quiet, which depends on timing rather than on what the test needs." },
+      ],
+    },
+  ],
+)
+
+export const PLAYWRIGHT_RULES: RuleImpl[] = [serialOnly, globalState, sleep, wallClock, unseededRandom, fsOutsideTmp, network, subprocess, sharedSetup, noAssert, weakAssert, generatedCount, layerReason, layerImport, changeDetector, skipped, floatEquality, unorderedAssert, fixedPort, tightTimeout, racyAssert]
 
 export const playwrightIsAssert = isAssert

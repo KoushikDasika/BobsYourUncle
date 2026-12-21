@@ -55,6 +55,10 @@ export const DEFAULT_MAPS: Record<LintTool, Record<string, string>> = {
     'playwright/expect-expect': 'no-assert',
     'playwright/no-skipped-test': 'skipped',
     'playwright/no-focused-test': 'skipped',
+    'playwright/prefer-web-first-assertions': 'racy-assert',
+    'playwright/missing-playwright-await': 'racy-assert',
+    'playwright/no-networkidle': 'racy-assert',
+    'playwright/no-force-option': 'racy-assert',
   },
   biome: {
     'lint/suspicious/noFocusedTests': 'skipped',

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseSource } from '../../src/lang/source.js'
 import { calls, functions, imports, stringValue } from '../../src/rules/syntax.js'
-import { distinctive, literalKey, nameWords } from '../../src/rules/common.js'
+import { balanced, bindablePort, distinctive, expandNames, fractionalFloat, halving, literalKey, localPort, nameWords } from '../../src/rules/common.js'
 import { underscore } from '../../src/engine/lint.js'
 
 const parse = async (file: string, code: string) => (await parseSource(file, code))!
@@ -48,5 +48,29 @@ describe('literal keys for change-detector', () => {
 
   it('underscores Elixir module names the way the lib/ layout does', () => {
     expect(['MyApp.HTTPClient', 'MyApp.Car', 'Ride.GameState.V2', 'ABC'].map(underscore)).toEqual(['my_app/http_client', 'my_app/car', 'ride/game_state/v2', 'abc'])
+  })
+})
+
+describe('helpers for the flake-prone rules', () => {
+  it('tells a fractional float from a whole one, and a halving from other fractions', () => {
+    expect(['0.1', '-2.5', '1.5e-3', '1_000.25'].map(fractionalFloat)).toEqual([true, true, true, true])
+    expect(['1.0', '3', '2e3', 'x', '1.5.2'].map(fractionalFloat)).toEqual([false, false, false, false, false])
+    expect(['0.5', '0.125', '-0.25'].map(halving)).toEqual([true, true, true])
+    expect(['0.1', '1.5', '2.0', '0'].map(halving)).toEqual([false, false, false, false])
+  })
+
+  it('names only ports a test could bind', () => {
+    expect(localPort('http://localhost:4001/hook')).toBe('localhost:4001')
+    expect(localPort('ws://[::1]:9080')).toBe('[::1]:9080')
+    expect([localPort('http://127.0.0.1:1'), localPort('http://localhost:0'), localPort('http://localhost/'), localPort('http://example.com:8080')]).toEqual([null, null, null, null])
+    expect(['4001', '65_535', '443', '0'].map(bindablePort)).toEqual([true, true, false, false])
+  })
+
+  it('reads a subject through the names a case bound, and finds the text inside parentheses', () => {
+    const vars = new Map([['q', 'from(i in Item)'], ['ids', 'Repo.all(q)']])
+    expect(expandNames('ids |> Enum.map(& &1.id)', vars)).toBe('(Repo.all((from(i in Item)))) |> Enum.map(& &1.id)')
+    expect(expandNames('%{ids: x.ids, q: 1}', vars)).toBe('%{ids: x.ids, q: 1}')
+    expect(balanced('Repo.all(from(i in Item)) == []', 8)).toBe('from(i in Item)')
+    expect(balanced('Repo.all(from(i', 8)).toBeNull()
   })
 })

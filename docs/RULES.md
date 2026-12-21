@@ -22,6 +22,11 @@ Every rule is `static`: a pure function of the parsed file and its options. Leve
 | [`layer-import`](#layer-import) | layer | medium | warn | ExUnit, GdUnit4, Playwright |
 | [`change-detector`](#change-detector) | oracle | low | warn | ExUnit, GdUnit4, Playwright |
 | [`skipped`](#skipped) | oracle | medium | warn | ExUnit, GdUnit4, Playwright |
+| [`float-equality`](#float-equality) | determinism | medium | warn | ExUnit, GdUnit4, Playwright |
+| [`unordered-assert`](#unordered-assert) | determinism | medium | warn | ExUnit, GdUnit4, Playwright |
+| [`fixed-port`](#fixed-port) | isolation | medium | warn | ExUnit, GdUnit4, Playwright |
+| [`tight-timeout`](#tight-timeout) | determinism | medium | warn | ExUnit, GdUnit4, Playwright |
+| [`racy-assert`](#racy-assert) | determinism | high | error | ExUnit, GdUnit4, Playwright |
 | [`allow-reason`](#allow-reason) | suppression | medium | warn | all (suppression comments) |
 | [`unused-allow`](#unused-allow) | suppression | low | warn | all (suppression comments) |
 
@@ -1567,6 +1572,533 @@ test('saves a note', async ({ page, isMobile }) => {
   test.skip(isMobile, 'the editor is desktop only');
   await page.goto('/notes');
   await expect(page.getByRole('status')).toHaveText('Saved');
+});
+```
+
+
+## float-equality
+
+An exact comparison of floats fails on a difference in the last bit that no user would see.
+
+### ExUnit
+
+Idiom: `assert_in_delta actual, expected, delta`. [Docs](https://hexdocs.pm/ex_unit/ExUnit.Assertions.html#assert_in_delta/4)
+
+Reported: line 5, "`assert Price.with_tax(10) == 10 * 1.2` compares the result of float arithmetic exactly: computing it in another order changes the last bit and fails the test."; line 6, "`assert Price.ratio(1, 3) == 1 / 3` compares the result of float arithmetic exactly: computing it in another order changes the last bit and fails the test."
+
+```elixir
+defmodule MyApp.PriceTest do
+  use ExUnit.Case, async: true
+
+  test "adds tax" do
+    assert Price.with_tax(10) == 10 * 1.2
+    assert Price.ratio(1, 3) == 1 / 3
+  end
+end
+```
+
+Not reported:
+
+```elixir
+defmodule MyApp.PriceTest do
+  use ExUnit.Case, async: true
+
+  test "splits the bill" do
+    assert_in_delta Price.share(10, 3), 10 / 3, 0.01
+    assert Price.count(10, 3) == 4
+    assert Float.round(Price.share(1, 3), 2) == 0.33
+  end
+end
+```
+
+### GdUnit4
+
+Idiom: `assert_float(x).is_equal_approx(expected, approx)`. [Docs](https://godot-gdunit-labs.github.io/gdUnit4/latest/testing/assert-float/)
+
+Reported: line 7, "`assert_float(car.speed).is_equal(car.base * 1.2)` compares the result of float arithmetic exactly: computing it in another order changes the last bit and fails the test."
+
+```gdscript
+extends GdUnitTestSuite
+
+
+func test_speed() -> void:
+	var car := Car.new()
+	car.accelerate(0.1)
+	assert_float(car.speed).is_equal(car.base * 1.2)
+```
+
+Not reported:
+
+```gdscript
+extends GdUnitTestSuite
+
+
+func test_speed() -> void:
+	var car := Car.new()
+	car.accelerate(0.1)
+	assert_float(car.speed).is_equal_approx(car.base * 1.2, 0.001)
+	assert_float(car.x).is_equal(car.start_x - 16.0)
+	assert_float(car.drag).is_equal(0.45)
+	assert_int(car.gear).is_equal(2)
+```
+
+### Playwright
+
+Idiom: `expect(x).toBeCloseTo(expected, digits)`. [Docs](https://playwright.dev/docs/api/class-genericassertions#generic-assertions-to-be-close-to)
+
+Reported: line 6, "`expect(stats.ratio).toBe(stats.hits / stats.shots)` compares the result of float arithmetic exactly: computing it in another order changes the last bit and fails the test."
+
+```js
+const { test, expect } = require('@playwright/test');
+
+test('shows the ratio', async ({ page }) => {
+  await page.goto('/stats');
+  const stats = await page.evaluate(() => window.stats);
+  expect(stats.ratio).toBe(stats.hits / stats.shots);
+});
+```
+
+Not reported:
+
+```js
+const { test, expect } = require('@playwright/test');
+
+test('shows the ratio', async ({ page }) => {
+  await page.goto('/stats');
+  const stats = await page.evaluate(() => window.stats);
+  expect(stats.ratio).toBeCloseTo(stats.hits / stats.shots, 2);
+  expect(stats.rate).toBe(0.33);
+  expect(stats.count).toBe(3);
+});
+```
+
+
+## unordered-assert
+
+A list compared in an order its source does not promise passes or fails by chance.
+
+### ExUnit
+
+Idiom: Sort both sides with `Enum.sort/1`, compare as a `MapSet`, or add `order_by` to the query. [Docs](https://hexdocs.pm/elixir/Enum.html#sort/1)
+
+Reported: line 8, "`assert ids == [a.id, b.id]` compares a list in an order `Repo.all` does not promise."
+
+```elixir
+defmodule MyApp.ItemsTest do
+  use MyApp.DataCase, async: true
+
+  test "lists items" do
+    a = insert(:item)
+    b = insert(:item)
+    ids = Item |> Repo.all() |> Enum.map(& &1.id)
+    assert ids == [a.id, b.id]
+  end
+end
+```
+
+Not reported:
+
+```elixir
+defmodule MyApp.ItemsTest do
+  use MyApp.DataCase, async: true
+
+  import Ecto.Query
+
+  test "lists items in name order" do
+    insert(:item, name: "b")
+    insert(:item, name: "a")
+    query = from(i in Item, order_by: i.name, select: i.name)
+    assert Repo.all(query) == ["a", "b"]
+    assert Enum.sort(Map.keys(%{b: 1, a: 2})) == [:a, :b]
+  end
+end
+```
+
+### GdUnit4
+
+Idiom: `assert_array(x).contains_exactly_in_any_order([...])`. [Docs](https://godot-gdunit-labs.github.io/gdUnit4/latest/testing/assert-array/)
+
+Reported: line 13, "`assert_array(names).is_equal(["a.save", "b.save"])` compares `names` in the order `get_next()` listed it, which the file system does not promise."
+
+```gdscript
+extends GdUnitTestSuite
+
+
+func test_saves() -> void:
+	var dir := DirAccess.open(create_temp_dir("saves"))
+	Saves.write_all(dir.get_current_dir())
+	var names := []
+	dir.list_dir_begin()
+	var f := dir.get_next()
+	while f != "":
+		names.append(f)
+		f = dir.get_next()
+	assert_array(names).is_equal(["a.save", "b.save"])
+```
+
+Not reported:
+
+```gdscript
+extends GdUnitTestSuite
+
+
+func test_saves() -> void:
+	var dir := DirAccess.open(create_temp_dir("saves"))
+	Saves.write_all(dir.get_current_dir())
+	assert_array(Array(dir.get_files())).is_equal(["a.save", "b.save"])
+	var names := []
+	dir.list_dir_begin()
+	var f := dir.get_next()
+	while f != "":
+		names.append(f)
+		f = dir.get_next()
+	assert_array(names).contains_exactly_in_any_order(["a.save", "b.save"])
+	names.sort()
+	assert_array(names).is_equal(["a.save", "b.save"])
+```
+
+### Playwright
+
+Idiom: Sort the listing with `.sort()` before comparing it with a sorted literal. [Docs](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/sort)
+
+Reported: line 9, "`expect(fs.readdirSync(dir)).toEqual(['a.csv', 'b.csv'])` compares a directory listing in an order `readdir` does not promise."
+
+```js
+const fs = require('node:fs');
+const { test, expect } = require('@playwright/test');
+
+test('exports both files', async ({ page }, testInfo) => {
+  const dir = testInfo.outputPath('export');
+  await page.goto('/export');
+  await page.getByRole('button', { name: 'Export' }).click();
+  await expect(page.getByRole('status')).toHaveText('Done');
+  expect(fs.readdirSync(dir)).toEqual(['a.csv', 'b.csv']);
+});
+```
+
+Not reported:
+
+```js
+const fs = require('node:fs');
+const { test, expect } = require('@playwright/test');
+
+test('exports both files', async ({ page }, testInfo) => {
+  const dir = testInfo.outputPath('export');
+  await page.goto('/export');
+  await page.getByRole('button', { name: 'Export' }).click();
+  await expect(page.getByRole('status')).toHaveText('Done');
+  const files = fs.readdirSync(dir);
+  files.sort();
+  expect(files).toEqual(['a.csv', 'b.csv']);
+  expect(fs.readdirSync(dir).toSorted()).toEqual(['a.csv', 'b.csv']);
+});
+```
+
+
+## fixed-port
+
+A fixed port collides with any other run of the suite on the same machine.
+
+### ExUnit
+
+Idiom: Listen on `port: 0` and read the port the OS chose (`:inet.port/1`, or the server's own listener info). [Docs](https://www.erlang.org/doc/apps/kernel/gen_tcp.html#listen/2)
+
+Reported: line 5, "`port: 4001` binds a fixed port: two runs of this suite on one machine collide on it."; line 6, "`localhost:4001` expects a server on a fixed port: two runs of this suite on one machine collide on it."
+
+```elixir
+defmodule MyApp.WebhookTest do
+  use ExUnit.Case, async: true
+
+  test "posts the event" do
+    start_supervised!({Bandit, plug: MyApp.Hook, port: 4001})
+    assert {:ok, %{status: 200}} = Req.post("http://localhost:4001/hook", json: %{})
+  end
+end
+```
+
+Not reported:
+
+```elixir
+defmodule MyApp.WebhookTest do
+  use ExUnit.Case, async: true
+
+  test "posts the event" do
+    {:ok, socket} = :gen_tcp.listen(0, [:binary, active: false])
+    {:ok, port} = :inet.port(socket)
+    assert Webhook.url(port) == "http://localhost:#{port}/hook"
+    assert {:error, _} = Req.get("http://127.0.0.1:1/down", retry: false)
+    assert %URI{port: 4000} = URI.parse("http://localhost:4000")
+    assert Webhook.config()[:callback] == "http://localhost:4000/hook"
+  end
+end
+```
+
+### GdUnit4
+
+Idiom: Listen on port 0 and read the chosen port with `get_local_port()`. [Docs](https://docs.godotengine.org/en/stable/classes/class_tcpserver.html#class-tcpserver-method-get-local-port)
+
+Reported: line 6, "`server.listen(8910)` uses a fixed port: two runs of these suites on one machine collide on it."; line 8, "`peer.connect_to_host("127.0.0.1", 8910)` uses a fixed port: two runs of these suites on one machine collide on it."; line 10, "`localhost:9080` expects a server on a fixed port: two runs of these suites on one machine collide on it."
+
+```gdscript
+extends GdUnitTestSuite
+
+
+func test_lobby() -> void:
+	var server := TCPServer.new()
+	assert_int(server.listen(8910)).is_equal(OK)
+	var peer := StreamPeerTCP.new()
+	peer.connect_to_host("127.0.0.1", 8910)
+	var socket := WebSocketPeer.new()
+	socket.connect_to_url("ws://localhost:9080")
+	server.stop()
+```
+
+Not reported:
+
+```gdscript
+extends GdUnitTestSuite
+
+
+func test_lobby() -> void:
+	var server := TCPServer.new()
+	assert_int(server.listen(0, "127.0.0.1")).is_equal(OK)
+	var lobby := Lobby.new(server.get_local_port())
+	assert_bool(lobby.is_open()).is_true()
+	server.stop()
+```
+
+### Playwright
+
+Idiom: A port derived from `testInfo.parallelIndex`, or `listen(0)` and the port the server reports; pages reach the app through `baseURL`. [Docs](https://playwright.dev/docs/api/class-testinfo#test-info-parallel-index)
+
+Reported: line 4, "`localhost:3000` expects a server on a fixed port: two workers or two runs on one machine collide on it."
+
+```js
+const { test, expect } = require('@playwright/test');
+
+test('saves a note', async ({ page }) => {
+  await page.goto('http://localhost:3000/notes');
+  await expect(page.getByRole('heading')).toHaveText('Notes');
+});
+```
+
+Not reported:
+
+```js
+const { test, expect } = require('@playwright/test');
+
+test('saves a note', async ({ page }) => {
+  await page.goto('/notes');
+  await expect(page.getByRole('heading')).toHaveText('Notes');
+});
+```
+
+
+## tight-timeout
+
+A deadline shorter than a loaded machine needs fails the test while the code is fine.
+
+### ExUnit
+
+Idiom: `assert_receive`, `start_supervised!`. [Docs](https://hexdocs.pm/ex_unit/ExUnit.Assertions.html#assert_receive/3)
+
+Reported: line 6, "`assert_receive ..., 10` allows only 10 ms: a deadline is not a wait, and a loaded machine misses one this short."
+
+```elixir
+defmodule MyApp.WorkerTest do
+  use ExUnit.Case, async: true
+
+  test "replies" do
+    Worker.ping(self())
+    assert_receive :pong, 10
+  end
+end
+```
+
+Not reported:
+
+```elixir
+defmodule MyApp.WorkerTest do
+  use ExUnit.Case, async: true
+
+  test "replies" do
+    Worker.ping(self())
+    assert_receive :pong
+    assert_receive :done, 1_000
+  end
+end
+```
+
+### GdUnit4
+
+Idiom: `await_signal_on`, `simulate_frames`, the scene runner. [Docs](https://godot-gdunit-labs.github.io/gdUnit4/latest/advanced_testing/scene_runner/signals/)
+
+Reported: line 7, "`await_signal_on(..., 50)` allows only 50 ms: a deadline is not a wait, and a loaded machine misses one this short."
+
+```gdscript
+extends GdUnitTestSuite
+
+
+func test_door_opens() -> void:
+	var door: Door = auto_free(Door.new())
+	door.open()
+	await await_signal_on(door, "opened", [], 50)
+```
+
+Not reported:
+
+```gdscript
+extends GdUnitTestSuite
+
+
+func test_door_opens() -> void:
+	var door: Door = auto_free(Door.new())
+	door.open()
+	await await_signal_on(door, "opened", [], 2000)
+	await assert_signal(door).wait_until(500).is_emitted("closed")
+```
+
+### Playwright
+
+Idiom: Web-first assertions (`await expect(locator)...`), `expect.poll`. [Docs](https://playwright.dev/docs/test-assertions)
+
+Reported: line 5, "`timeout: 200` allows only 200 ms: a deadline is not a wait, and a loaded machine misses one this short."
+
+```js
+const { test, expect } = require('@playwright/test');
+
+test('saves a note', async ({ page }) => {
+  await page.goto('/notes');
+  await expect(page.getByText('Saved')).toBeVisible({ timeout: 200 });
+});
+```
+
+Not reported:
+
+```js
+const { test, expect } = require('@playwright/test');
+
+test('saves a note', async ({ page }) => {
+  await page.goto('/notes');
+  await expect(page.getByText('Saved')).toBeVisible({ timeout: 10_000 });
+  await page.getByRole('link').click({ timeout: 0 });
+});
+```
+
+
+## racy-assert
+
+An assertion that reads the state once, before the work it checks has finished, passes or fails by timing.
+
+### ExUnit
+
+Idiom: `assert_receive`, `start_supervised!`. [Docs](https://hexdocs.pm/ex_unit/ExUnit.Assertions.html#assert_receive/3)
+
+Reported: line 7, "`assert_received {:count, 0}` checks the mailbox once, right after `GenServer.cast` handed work to another process: the message may not be there yet."; line 13, "`refute Process.alive?(pid)` reads the process state once, right after `Process.exit` asked it to stop: it may still be running."
+
+```elixir
+defmodule MyApp.CounterTest do
+  use ExUnit.Case, async: true
+
+  test "reports the count" do
+    pid = start_supervised!(Counter)
+    GenServer.cast(pid, {:report, self()})
+    assert_received {:count, 0}
+  end
+
+  test "stops" do
+    pid = start_supervised!(Counter)
+    Process.exit(pid, :shutdown)
+    refute Process.alive?(pid)
+  end
+end
+```
+
+Not reported:
+
+```elixir
+defmodule MyApp.CounterTest do
+  use ExUnit.Case, async: true
+
+  test "reports the count" do
+    pid = start_supervised!(Counter)
+    GenServer.cast(pid, {:report, self()})
+    assert_receive {:count, 0}
+    send(self(), :tick)
+    assert_received :tick
+  end
+
+  test "stops" do
+    pid = start_supervised!(Counter)
+    ref = Process.monitor(pid)
+    Process.exit(pid, :kill)
+    assert_receive {:DOWN, ^ref, :process, ^pid, :killed}
+  end
+end
+```
+
+### GdUnit4
+
+Idiom: `await_signal_on`, `simulate_frames`, the scene runner. [Docs](https://godot-gdunit-labs.github.io/gdUnit4/latest/advanced_testing/scene_runner/signals/)
+
+Reported: line 8, "`assert_bool(is_instance_valid(enemy)).is_false()` checks `enemy` in the same frame as `enemy.queue_free()`, which takes effect only at the end of the frame."
+
+```gdscript
+extends GdUnitTestSuite
+
+
+func test_enemy_leaves() -> void:
+	var enemy: Node = Enemy.new()
+	add_child(enemy)
+	enemy.queue_free()
+	assert_bool(is_instance_valid(enemy)).is_false()
+```
+
+Not reported:
+
+```gdscript
+extends GdUnitTestSuite
+
+
+func test_enemy_leaves() -> void:
+	var enemy: Node = Enemy.new()
+	add_child(enemy)
+	enemy.queue_free()
+	assert_bool(enemy.is_queued_for_deletion()).is_true()
+	await await_idle_frame()
+	assert_bool(is_instance_valid(enemy)).is_false()
+```
+
+### Playwright
+
+Idiom: Web-first assertions (`await expect(locator)...`), `expect.poll`. [Docs](https://playwright.dev/docs/test-assertions)
+
+Reported: line 4, "`waitUntil: 'networkidle'` waits for the network to go quiet, which depends on timing rather than on what the test needs."; line 5, "`page.getByRole('button', { name: 'Menu' }).click({ force: true })` is not awaited: the next line runs before the action is done."; line 5, "`force: true` on `click` skips the actionability checks, so the action can land before the element is ready."; line 6, "`expect(await page.getByRole('menu').isVisible()).toBe(true)` asserts on one `isVisible()` read of the page, which may be taken before the page settles."; line 7, "`expect(page.getByRole('menuitem')).toHaveCount(3)` is not awaited: it never waits, and its failure lands after the test has moved on."; line 8, "`waitForLoadState('networkidle')` waits for the network to go quiet, which depends on timing rather than on what the test needs."
+
+```js
+const { test, expect } = require('@playwright/test');
+
+test('opens the menu', async ({ page }) => {
+  await page.goto('/', { waitUntil: 'networkidle' });
+  page.getByRole('button', { name: 'Menu' }).click({ force: true });
+  expect(await page.getByRole('menu').isVisible()).toBe(true);
+  expect(page.getByRole('menuitem')).toHaveCount(3);
+  await page.waitForLoadState('networkidle');
+});
+```
+
+Not reported:
+
+```js
+const { test, expect } = require('@playwright/test');
+
+test('opens the menu', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await expect(page.getByRole('menu')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.menuOpens)).toBe(1);
+  const items = await page.getByRole('menuitem').allTextContents();
+  expect(items.length).toBeGreaterThan(0);
 });
 ```
 

@@ -290,3 +290,73 @@ function constantWithKey(index: ProjectIndex, reached: Map<string, string>, key:
 
 /** The message every stack's `change-detector` uses. */
 export const copiedMessage = (c: CopiedConstant): string => `\`${c.constant.text}\` copies \`${c.constant.name}\` from \`${c.file}\`: tuning that constant breaks this test though nothing is wrong.`
+
+/** A float literal whose value is not a whole number: `0.1`, `-2.5`, `1.5e-3`. Whole floats (`1.0`) compare exactly as integers do. */
+export function fractionalFloat(text: string): boolean {
+  const t = text.replace(/[\s_]/g, '')
+  if (!/^-?(\d+\.\d*|\.\d+|\d+(\.\d*)?e[-+]?\d+)$/i.test(t)) return false
+  const v = Number(t)
+  return Number.isFinite(v) && !Number.isInteger(v)
+}
+
+/** A fraction a float holds exactly and scales by exactly: 0.5, 0.25, 0.125 and so on. Arithmetic with one rounds no differently in any order. */
+export function halving(text: string): boolean {
+  const v = Math.abs(Number(text.replace(/[\s_]/g, '')))
+  return v > 0 && v < 1 && Number.isInteger(Math.log2(v))
+}
+
+/** A host and literal port in a URL or address: `localhost:4001`, `127.0.0.1:8080`. */
+const LOCAL_PORT = /(?<![\w.-])(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):(\d{1,5})\b/
+
+/**
+ * The `host:port` a string names with a port a test could bind, or null.
+ * Port 0 asks the OS for a free one, and a port below 1024 needs root to bind:
+ * tests name one (`127.0.0.1:1`) as an address where nothing listens.
+ */
+export function localPort(text: string): string | null {
+  const m = LOCAL_PORT.exec(text)
+  return m && Number(m[1]) >= 1024 ? m[0] : null
+}
+
+/** A literal port a test could bind: an integer from 1024 up (see `localPort`). */
+export const bindablePort = (text: string): boolean => /^\d[\d_]*$/.test(text) && Number(text.replace(/_/g, '')) >= 1024
+
+const IDENT_EDGE = '[\\w$@.:]'
+
+/**
+ * Text with the names a case bound replaced by what it bound them to, a few
+ * levels deep: `Repo.all(q)` with `q = from(i in Item)` reads `Repo.all(from(i in Item))`.
+ * A name is replaced only where it stands alone, not as a field, key or call.
+ */
+export function expandNames(text: string, vars: ReadonlyMap<string, string>, depth = 3): string {
+  let out = text
+  for (let i = 0; i < depth; i++) {
+    let changed = false
+    for (const [name, value] of vars) {
+      const re = new RegExp(`(^|[^\\w$@.:])${name.replace(/[$]/g, '\\$')}(?!${IDENT_EDGE}|\\s*\\(|\\s*:)`, 'g')
+      const next = out.replace(re, (_, pre: string) => `${pre}(${value})`)
+      if (next !== out) {
+        out = next
+        changed = true
+      }
+    }
+    if (!changed) break
+  }
+  return out
+}
+
+/** The text inside the parentheses that open at `open`, or null when they do not close. */
+export function balanced(text: string, open: number): string | null {
+  let depth = 0
+  for (let i = open; i < text.length; i++) {
+    if (text[i] === '(') depth++
+    else if (text[i] === ')' && --depth === 0) return text.slice(open + 1, i)
+  }
+  return null
+}
+
+/** The message every stack's `tight-timeout` uses. */
+export const tightMessage = (what: string, ms: number): string => `\`${what}\` allows only ${ms} ms: a deadline is not a wait, and a loaded machine misses one this short.`
+
+/** The message every stack's `float-equality` uses. */
+export const floatMessage = (source: string): string => `\`${source}\` compares the result of float arithmetic exactly: computing it in another order changes the last bit and fails the test.`

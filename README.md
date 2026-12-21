@@ -206,7 +206,9 @@ lint_sources:
 - Default maps cover the harness's Credo checks (`serial-only`, `global-state`,
   `sleep`, `fs-outside-tmp`, `weak-assert`), `eslint-plugin-playwright`
   (`no-wait-for-timeout` → `sleep`, `expect-expect` → `no-assert`,
-  `no-skipped-test` and `no-focused-test` → `skipped`) and Biome's
+  `no-skipped-test` and `no-focused-test` → `skipped`,
+  `prefer-web-first-assertions`, `missing-playwright-await`, `no-networkidle`
+  and `no-force-option` → `racy-assert`) and Biome's
   `noSkippedTests` and `noFocusedTests` (→ `skipped`). A source's own `map`
   adds to them or overrides them.
 - A mapped native rule switches bbyu's rule for that id off in the files the

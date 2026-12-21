@@ -31,6 +31,11 @@ export const RULES: readonly RuleMeta[] = [
   meta('layer-import', 'layer', 'medium', 'warn', 'A test that reaches a module its layer may not use is in the wrong layer.', true),
   meta('change-detector', 'oracle', 'low', 'warn', 'An expected value copied from a constant in the code under test fails whenever the constant is tuned, and checks nothing the constant does.', true),
   meta('skipped', 'oracle', 'medium', 'warn', 'A skipped or focused test checks nothing while it looks like coverage, and the run that skips it stays green.'),
+  meta('float-equality', 'determinism', 'medium', 'warn', 'An exact comparison of floats fails on a difference in the last bit that no user would see.'),
+  meta('unordered-assert', 'determinism', 'medium', 'warn', 'A list compared in an order its source does not promise passes or fails by chance.'),
+  meta('fixed-port', 'isolation', 'medium', 'warn', 'A fixed port collides with any other run of the suite on the same machine.'),
+  meta('tight-timeout', 'determinism', 'medium', 'warn', 'A deadline shorter than a loaded machine needs fails the test while the code is fine.'),
+  meta('racy-assert', 'determinism', 'high', 'error', 'An assertion that reads the state once, before the work it checks has finished, passes or fails by timing.'),
   meta('allow-reason', 'suppression', 'medium', 'warn', 'A suppression records why the rule does not apply.'),
   meta('unused-allow', 'suppression', 'low', 'warn', 'A suppression that silences nothing hides the next real diagnostic.'),
 ]

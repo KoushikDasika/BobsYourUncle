@@ -333,6 +333,11 @@ All of these are `static`.
 | `generated-count` | parameterised cases per module | loops over stage × gun inside one case | loops that emit tests |
 | `layer-reason` | not applicable | file in `tests/unit` loads a scene | spec lacks a `// Browser: <reason>` line |
 | `skipped` | `@tag :skip`, `@moduletag :skip`, `@describetag :skip` | a `skip_`-prefixed case, `do_skip = true` | `test.skip`, `test.fixme` and `test.only` with no condition |
+| `float-equality` | `==` in an assertion where a side is float arithmetic: `/`, or an operand with a fraction other than a power of two; `Float.round` sides are exact | `assert_float(...).is_equal(...)` with float arithmetic on either side | `toBe`, `toEqual` with float arithmetic on either side |
+| `unordered-assert` | a list literal compared with `Map.keys`, `Map.values`, `MapSet.to_list`, `File.ls`, `Enum.to_list` of a map, or `Repo.all` on a query the test shows in full with no `order_by`; silent when either side is sorted | an array literal compared with names a `get_next()` loop collected (`get_files()` and `get_directories()` are sorted) | an array literal compared with a `readdir` listing that is not sorted |
+| `fixed-port` | `port: n` in a call or child spec, `:gen_tcp.listen(n)`, a localhost URL handed to an HTTP or socket client; ports below 1024 and port 0 are left alone | `listen(n)`, `create_server(n)`, `connect_to_host(host, n)`, a localhost URL handed to `connect_to_url` | `listen(n)`, `port: n` in a call, a localhost URL handed to `goto`, a request or `fetch` |
+| `tight-timeout` | `assert_receive` deadline below `min_ms` (100) | `await_signal_on`, a scene runner's `await_signal`, `wait_until` deadline below `min_ms` (100) | `timeout:` or `setTimeout` below `min_ms` (1000); `0` turns a timeout off and is left alone |
+| `racy-assert` | `assert_received` in the statement after a cast, a send to another process or a task start; `Process.alive?` in the statement after an asynchronous stop | an assertion on a node in the same frame as its `queue_free`, `call_deferred` or `set_deferred` | `expect(await locator.isVisible())` and other one-shot reads, a missing `await` on a web-first assertion or action, `networkidle`, `force: true` |
 | `weakened` (diff) | assertion removed or loosened, skip or exclude tag added, timeout or retries raised, test deleted while its code stays, expected value changed in the same commit as the code |||
 
 Prior art to reuse or port before writing rules: the harness's own checks in
@@ -366,6 +371,15 @@ rule also takes an `allow` option, a list of globs where it is off.
 - Exit codes: 1 on any error-level diagnostic. Lint writes nothing; `.bbyu/` is touched only by `scan` and the commands that scan first (`findings`, `check`, `baseline`).
 - Findings: a finding is one rule in one file. Its value is the number of diagnostics. An ack hides a finding until the value rises above the acked value.
 - Grammars: JavaScript and TypeScript specs parse with the vendored tree-sitter grammars.
+
+The flake-prone rules, as built in byu-2ef.21 (docs/FLAKINESS.md section 8). The first cut followed the ticket literally and was run on both pilots before it shipped; three detections were narrowed for precision:
+
+- `float-equality` reports float arithmetic compared exactly, not a bare fractional literal. A stored or constant value read back (`spec.delay` is `0.16`, `Settings.get(...) == 0.9`) equals its literal exactly; a result the test computes again (`hull * 1.25`, `2 / 3`) is equal only while test and code compute it in the same order. The literal-only form gave 82 hits on Overdrive and 8 on hooray-harness, almost all data read back; the arithmetic form gives 10 and 5. Scaling by a power of two (`* 0.5`) is exact and is left alone.
+- `unordered-assert` in GDScript reports names collected by a `get_next()` loop. The ticket named `DirAccess.get_files()` and `get_directories()`, but Godot documents both as sorted alphabetically; `get_next()` is the documented unordered listing. Elixir also covers `File.ls`, which its docs say is not sorted.
+- `fixed-port` reports a port the test binds, and a localhost URL only where the test hands it to an HTTP or socket client or to navigation. Every one of the 84 first-cut hits on hooray-harness was a URL in data (expected redirect URIs, proxy settings, config values), and 22 were `127.0.0.1:1`, an address where nothing listens. Ports below 1024 need root to bind and are left alone.
+- ExUnit `racy-assert` reports `assert_received` only in the statement after the hand-off, past other mailbox checks, and treats a send to a name bound to `self()` as a send to self. A function call in between may have produced the message synchronously. The first cut gave 47 on hooray-harness; every one read, in six files, was a message the call under test sent synchronously, through a callback or a name bound to `self()`.
+- With these, the pilots show 14 diagnostics on hooray-harness (8 unordered, 5 float, 1 one-shot `count()` read) and 10 on Overdrive (all float formulas), and no fixed-port or tight-timeout.
+- ESLint's `playwright/prefer-web-first-assertions`, `missing-playwright-await`, `no-networkidle` and `no-force-option` map to `racy-assert`; where ESLint covered a spec, bbyu's own `racy-assert` steps aside for it, so one `networkidle` wait is one diagnostic.
 
 The `weakened` guard, as built in byu-2ef.9 (`src/rules/weakened.ts`, pure like the rules):
 
