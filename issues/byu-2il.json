@@ -2,13 +2,14 @@
   "assignee": "Koushik Dasika",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-21T20:39:31Z",
   "created": "2026-12-21T20:33:32Z",
   "description": "### Why\nbbyu should run whatever command a project tests with: a just or make recipe, docker compose, pytest. Checked on 2026-12-21: runner command already runs just recipes and docker run, but bbyu repo init writes none of it, a container outlives a timed-out run, and an ExUnit suite refuses a recipe without saying what to do instead.\n\n### What\n- init lists the test commands it found (CI, just, make, npm scripts) in the config, and writes a command suite for pytest, Vitest and node --test, which write JUnit XML themselves.\n- A suite's stop command runs after a timeout, for what the run left behind (docker compose down).\n- A report the run did not write is not read as its result.\n- The ExUnit error names runner: command.\n- docs/COMMANDS.md: your own test command, with just and Docker examples.\n\n### Acceptance\nEach point has a test. A just recipe, a docker run and a Vitest suite are run for real.",
   "id": "byu-2il",
   "labels": [],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Any command runs a suite: init proposes the project's own, containers stop on timeout",
   "type": "feature",
-  "updated_at": "2026-12-21T20:33:32Z"
+  "updated_at": "2026-12-21T20:39:31Z"
 }
