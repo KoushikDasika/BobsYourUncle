@@ -11,11 +11,15 @@
     {
       "text": "Design decisions (byu-2ef.37):\n- One table, src/cli/commands.ts. Handlers that lived inline in main.ts moved to src/cli/handlers.ts; LINT_COMMANDS became named exports; gap add/dismiss, flake hunt/repro/verify/nominate and each probe kind are table entries. Handlers never import commands.ts: doctor and install get the spelling functions passed in by their table entry, and mcp gets an in-process invoke via Ctx. No import cycles.\n- Shortcuts (triage, check, ab, lint) are a field on the entry. hook and mcp are marked quiet: no note.\n- Note: 'bbyu: `bbyu flakes` is now `bbyu flake list` (the old spelling works until 1.0)' on stderr; suppressed by --json only before '--' (sample's child command is not bbyu's).\n- Options before a subcommand keep working (bbyu gap --rule R add ...; bbyu probe --suite S order). bbyu \u003cgroup\u003e with no subcommand runs list (flake, finding, gap) or prints group help; with only options and no list, exit 2.\n- Unknown command: exit 2, 'did you mean' over current spellings with OSA distance; a correct group restricts the hint to its subcommands.\n- Errors print '\u003ccurrent spelling\u003e: message' plus that command's usage (not the whole help), the same for old and new spellings.\n- Install writes 'harness hook'/'harness mcp' (plugin hooks.json and .mcp.json too). VERIFY_LINE stays 'bbyu check --new' (a shortcut is current). doctor gets a warn state printed 'old ' that never fails; it reads files from .bbyu/install.json plus hooray.json verify.commands and names 'bbyu harness install \u003ch\u003e' (--shared when git tracks the file) or 'bbyu harness install hooray --write', which now rewrites old gate lines.\n- README command table is generated (bbyu help --markdown) between bbyu:commands markers; test asserts it is fresh.\n- MCP tool names/schemas pinned by test/fixtures/mcp-tools.json from before the change; argv now use current spellings and a test resolves each through the table. Descriptions updated to current spellings.\n- Fixed in passing: the triage ladder said 'bbyu run --suite X', which run never accepted; it is now 'bbyu suite run X'.\n- crash gap detail now says 'command repo-doctor' (the current spelling); fingerprints unchanged.",
       "timestamp": "2026-12-21T15:17:36Z"
+    },
+    {
+      "text": "PR: https://github.com/KoushikDasika/BobsYourUncle/pull/1 (branch byu-2ef.37/cli-groups). Left in progress; not merged.",
+      "timestamp": "2026-12-21T15:18:09Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "Group the CLI under nine nouns with four shortcuts; old spellings keep working",
   "type": "task",
-  "updated_at": "2026-12-21T15:17:36Z"
+  "updated_at": "2026-12-21T15:18:09Z"
 }
