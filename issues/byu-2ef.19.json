@@ -13,9 +13,15 @@
   "id": "byu-2ef.19",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Decisions (byu-2ef.19):\n- Baseline = the target's file alone (whole suite when the suite cannot run files). 'alone' therefore runs the whole suite in normal order and separates in either direction (victim fails only in suite; brittle fails only alone). Alternative: whole-suite baseline - far too dear on the pilots (od-unit ~30 min/run).\n- Stop rule: a condition stops when every open target has failed twice; first separating perturbation classes the target and the hunt moves on (later perturbations listed as 'not tried: every target already classed'). Alternative: try the full matrix and report every separating class - costs budget for little gain.\n- Separation: (baseline clean and \u003e=2 fails) or Wilson low \u003e baseline Wilson high; 'cures' compares pass counts (workers-1), with the baseline as the repro.\n- Wrappers are templates ({cmd} = /bin/sh -c '...', {quota}, {time}) overridable by flake.wrappers; tool = first word after VAR=value. Tests inject no-op/env wrappers so no taskset/systemd-run/stress-ng/faketime/bwrap runs.\n- Suite templates run_repeat ({n}), run_copies ({n}), run_seed ({seed}) for runners without native flags; RunOptions.template replaces run/run_files. ExUnit: --repeat-until-failure 2 (since 1.17, checked in mix help test), --max-cases 1, --seed. Playwright: --repeat-each 2 --workers 1, --repeat-each N --workers N, --workers 1; no seed.\n- Clock conditions use fixed dates (2026-12-31 23:59:58, 2027-02-28 23:59:58, 2027-03-14 01:59:58 America/New_York) - deterministic, no clock read.\n- Load gate: at hunt start above ab.max_load only stress and parallel-copies run; others skipped with the load. Mean load per result recorded.\n- Pollution snapshot for order = git-status snapshot around the dependency file alone minus a control run of the target file (filters runner noise such as counters). In-memory state is reported as 'leaves no file behind'.\n- New need 'teardown' in idioms.ts (on_exit / after_test() / fixture after await use) for self-pollution and victim fixes; 'restore' (Mox) did not fit.\n- Provoked findings (no flip in history) are severity low and kept open by bbyu flakes (recordFlakes now carries hunt class + repro id onto flaky findings).\n- parseReport numbers repeated tests in one report as successive attempts (repeat-each, run_repeat) instead of INSERT OR REPLACE dropping executions.\n- Real ExUnit check: test/elixir/flake-hunt.test.ts classes a persistent_term self-polluter via --repeat-until-failure.\nVerified: 620 tests + 3 elixir, typecheck, bmu clean (shifted lines acked).",
+      "timestamp": "2026-12-21T03:42:34Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Flake hunt: perturbation matrix, cause class and a repro command",
   "type": "feature",
-  "updated_at": "2026-12-21T03:19:28Z"
+  "updated_at": "2026-12-21T03:42:34Z"
 }
