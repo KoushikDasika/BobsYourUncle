@@ -17,6 +17,10 @@
 - 🧪 **Your suite on worse hardware.** Reruns it on fewer cores, less memory, a
   busy CPU or GPU, or a CI-sized container, to find the tests that only pass on
   your fast machine.
+- 🎯 **Judges the change, not the whole repo.** On a PR it looks only at what
+  the diff touched: seconds added, new problems, weakened tests, new flakes. It
+  maps each test to the code it exercises, so a planted bug runs only the tests
+  that can see it.
 - 🛡️ **No cheating.** Spots the agent that weakens a test to get to green.
 - 🤖 **Built for agents.** Hooks and MCP tools for Claude Code, Codex and
   OpenCode, and a gate for CI.
