@@ -1,0 +1,71 @@
+name: Gap report
+description: Something bbyu could not handle, in the sections `bbyu report` fills in. Run `bbyu report` to draft one from the gap record.
+title: "[<fingerprint>] "
+labels: [gap]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        `bbyu report` drafts this issue from your gap record and fills each field. Read it before you submit:
+        it should hold no source, paths, test names, repository, branch, user or host names.
+        See [docs/FEEDBACK.md](https://github.com/KoushikDasika/BobsYourUncle/blob/main/docs/FEEDBACK.md).
+  - type: input
+    id: fingerprint
+    attributes:
+      label: Fingerprint
+      description: "`<kind>:<key>`, as `bbyu gaps` prints it. One issue for each fingerprint: search for it first."
+      placeholder: "unsupported-runner:pytest"
+    validations:
+      required: true
+  - type: input
+    id: kind
+    attributes:
+      label: Kind
+      description: "unsupported-runner, unsupported-language, parse-error, ingest-loss, axis-not-measured, rule-false-positive, rule-miss, fix-not-idiomatic, crash, slow or other"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: bbyu version and commit
+      placeholder: "bbyu 0.1.0 (commit 36d805e1a2b3)"
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS and architecture, Node, the test framework and its version, the grammar version.
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: counts
+    attributes:
+      label: Counts
+      description: Occurrences, first and last seen, files or runs affected.
+  - type: textarea
+    id: expected
+    attributes:
+      label: What was expected
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: bbyu's own detail for the gap. A code snippet only if you chose to include one.
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Reproduce
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes from the reporter
+      description: Your own words. bbyu never fills this from its local note.

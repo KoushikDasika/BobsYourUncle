@@ -1,0 +1,43 @@
+name: Rule miss
+description: A smell a bbyu rule should have flagged and did not.
+title: "[rule-miss:<rule>:<language>] "
+labels: [gap, "kind:rule-miss"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A miss with a snippet becomes an invalid case in the rule's test, then the rule learns it.
+        Cut the snippet down to the smell, and take out anything private.
+  - type: input
+    id: rule
+    attributes:
+      label: Rule
+      description: The rule that should have fired, or "new" for a smell no rule covers.
+      placeholder: sleep
+    validations:
+      required: true
+  - type: dropdown
+    id: stack
+    attributes:
+      label: Stack
+      options:
+        - ExUnit (Elixir)
+        - GdUnit4 (GDScript)
+        - Playwright (JavaScript or TypeScript)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: snippet
+    attributes:
+      label: Snippet
+      description: The test code with the smell, at most 30 lines, in a fenced code block.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What was expected
+      description: What the rule should have said, and where.
+    validations:
+      required: true

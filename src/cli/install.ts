@@ -57,6 +57,7 @@ This repo's tests are measured and guarded by \`bbyu\`. It reports, never blocks
 - Before you finish: \`bbyu check --new\` must pass. \`bbyu diff\` gives the verdict on your change.
 - When a bbyu note is wrong, record it with \`bbyu ack <id> --false-positive "<why>"\` (or the \`bbyu_ack\` tool with \`false_positive\`).
 - When bbyu misses something or cannot handle this repository, record it with \`bbyu gap add <kind> [--rule R] [--lang L] "<what>"\` (or the \`bbyu_gap_add\` tool); \`bbyu gaps\` lists them.
+- Record gaps; never send them. Sending one to bbyu's maintainers is for a person, with \`bbyu report\` (the \`bbyu_report_draft\` tool only drafts).
 ${MD_END}
 `
 

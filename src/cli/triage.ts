@@ -4,6 +4,7 @@ import path from 'node:path'
 import { excludeLocally } from '../engine/init.js'
 import { CAPABILITIES, triage, type Label, type TimeFacts, type TriageOptions, type TriageReport } from '../engine/triage.js'
 import { UsageError, type Args } from './args.js'
+import { reportHint } from './report.js'
 
 export const TRIAGE_USAGE = `  triage [--run] [--selftest] [--json] [--out <file>]
                              first contact: what bbyu finds here, what it can do, where the time
@@ -98,6 +99,12 @@ function next(r: TriageReport): string[] {
   return ['4. What to run next', ...r.ladder.map((x) => fact(x.label, `${x.step}. ${x.command}: ${x.does} (${x.cost})`))]
 }
 
+/** The closing line when gaps are open: how to report them. */
+function hint(r: TriageReport): string[] {
+  const h = reportHint(r.gaps.filter((g) => g.state === 'open').length)
+  return h ? ['', h] : []
+}
+
 function gaps(r: TriageReport): string[] {
   if (!r.gaps.length) return ['5. What bbyu could not do here', '  nothing recorded']
   return ['5. What bbyu could not do here (bbyu gaps)', ...r.gaps.slice(0, 8).map((g) => `  ${g.fingerprint}${g.detail ? `: ${g.detail}` : ''}`), ...(r.gaps.length > 8 ? [`  and ${r.gaps.length - 8} more (bbyu gaps)`] : [])]
@@ -105,7 +112,7 @@ function gaps(r: TriageReport): string[] {
 
 /** The report as text: five parts in order; every line about the suite says whether it is static, measured or not measured. */
 export function formatTriage(r: TriageReport, now = Date.now()): string {
-  return [`bbyu triage: ${path.basename(r.root)} (static pass ${r.static.seconds.toFixed(1)} s)`, '', ...found(r, now), '', ...matrix(r), '', ...risk(r), '', ...next(r), '', ...gaps(r)].join('\n') + '\n'
+  return [`bbyu triage: ${path.basename(r.root)} (static pass ${r.static.seconds.toFixed(1)} s)`, '', ...found(r, now), '', ...matrix(r), '', ...risk(r), '', ...next(r), '', ...gaps(r), ...hint(r)].join('\n') + '\n'
 }
 
 export async function triageCommand({ args, root, io, deps }: { args: Args; root: string; io: Io; deps?: TriageOptions }): Promise<number> {

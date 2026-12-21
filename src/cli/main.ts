@@ -10,6 +10,7 @@ import { Store } from '../store/db.js'
 import { Args, UsageError } from './args.js'
 import { gapCommand, GapError, gapsCommand, GAPS_USAGE } from './gaps.js'
 import { triageCommand, TRIAGE_USAGE } from './triage.js'
+import { reportCommand, ReportError, reportHint, REPORT_USAGE } from './report.js'
 import { noteCrash, takeGaps } from '../core/gaps.js'
 import { countOpenGaps, recordGaps } from '../store/gaps.js'
 import { readFileSync as readText } from 'node:fs'
@@ -105,7 +106,7 @@ ${ADVISE_USAGE}  diff [ref] [--json]        verdict on a change against ref (def
   uninstall <harness>        take out what install wrote
   mcp                        MCP server over stdio (bbyu_prime, bbyu_status, bbyu_findings, bbyu_explain,
                              bbyu_ack, bbyu_ledger, bbyu_flakes, bbyu_diff, bbyu_ab_last, bbyu_advise)
-${TRIAGE_USAGE}${GAPS_USAGE}${SAMPLE_USAGE}${REPLAY_USAGE}${CLAIMS_USAGE}${PROBE_USAGE}${FLAKE_USAGE}${LINT_USAGE}${SELFTEST_USAGE}  help, --help               this text
+${TRIAGE_USAGE}${GAPS_USAGE}${REPORT_USAGE}${SAMPLE_USAGE}${REPLAY_USAGE}${CLAIMS_USAGE}${PROBE_USAGE}${FLAKE_USAGE}${LINT_USAGE}${SELFTEST_USAGE}  help, --help               this text
   version, --version         print the version
 
 Global options: --root <dir>
@@ -140,6 +141,7 @@ const COMMANDS: Record<string, Command> = {
   gaps: (ctx) => gapsCommand(ctx),
   triage: (ctx) => triageCommand(ctx),
   gap: (ctx) => gapCommand({ ...ctx, version: version() }),
+  report: (ctx) => reportCommand({ ...ctx, version: version() }),
   ingest({ args, root, io }) {
     const suite = args.opt('--suite')
     const format = args.opt('--format')
@@ -446,6 +448,8 @@ const COMMANDS: Record<string, Command> = {
     if (probe || suite !== undefined) throw new UsageError('--probe and --suite go with --profile')
     const checks = doctor(root)
     for (const c of checks) line(io, `${c.ok ? 'ok  ' : 'FAIL'} ${c.name}: ${c.detail}`)
+    const hint = reportHint(openGapCount(root))
+    if (hint) line(io, hint)
     return checks.every((c) => c.ok) ? 0 : 1
   },
 
@@ -465,6 +469,17 @@ const COMMANDS: Record<string, Command> = {
     }
     return 0
   },
+}
+
+/** Open gaps in a store that exists; 0 where bbyu was never set up. */
+function openGapCount(root: string): number {
+  if (!existsSync(path.join(root, '.bbyu', 'bbyu.db'))) return 0
+  const store = new Store(root)
+  try {
+    return countOpenGaps(store)
+  } finally {
+    store.close()
+  }
 }
 
 async function readStdin(): Promise<string> {
@@ -506,7 +521,7 @@ function cliProfile(name: string, config: ReturnType<typeof loadConfig>['config'
   return resolveProfile(name, config, hostMachine((t) => whichOnPath(t)), path.resolve(root, sc?.cwd ?? '.'), root)
 }
 
-const REPORTED = [GapError, ParseError, RunError, ProfileError, ContainerError, AbError, WorktreeError, MutateError, LintError, LintSourceError, FindingError, DiffError, ProbeError, ReplayError, ClaimsError, SelftestError, SamplesError]
+const REPORTED = [GapError, ReportError, ParseError, RunError, ProfileError, ContainerError, AbError, WorktreeError, MutateError, LintError, LintSourceError, FindingError, DiffError, ProbeError, ReplayError, ClaimsError, SelftestError, SamplesError]
 
 /** Run the CLI. Returns the exit code; never calls process.exit. */
 export async function main(argv: readonly string[], opts: { cwd?: string; io?: Io; stdin?: () => Promise<string>; streams?: Ctx['streams'] } = {}): Promise<number> {

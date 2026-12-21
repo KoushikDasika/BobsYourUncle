@@ -1,0 +1,41 @@
+name: Rule false positive
+description: A bbyu rule flagged code that is fine.
+title: "[rule-false-positive:<rule>:<language>] "
+labels: [gap, "kind:rule-false-positive"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A false positive with a snippet becomes a valid case in the rule's test before the rule changes.
+        Cut the snippet down to what the rule flags, and take out anything private.
+  - type: input
+    id: rule
+    attributes:
+      label: Rule
+      description: The rule id, as `bbyu findings` prints it.
+      placeholder: sleep
+    validations:
+      required: true
+  - type: dropdown
+    id: stack
+    attributes:
+      label: Stack
+      options:
+        - ExUnit (Elixir)
+        - GdUnit4 (GDScript)
+        - Playwright (JavaScript or TypeScript)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: snippet
+    attributes:
+      label: Snippet
+      description: The lines the rule flagged, at most 30, in a fenced code block.
+  - type: textarea
+    id: expected
+    attributes:
+      label: What was expected
+      description: Why the code is fine, and what the rule should do with it.
+    validations:
+      required: true

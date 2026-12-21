@@ -43,3 +43,13 @@ export function dismissGap(store: Store, fingerprint: string, reason: string): b
 export function countOpenGaps(store: Store): number {
   return Number((store.db.prepare("SELECT COUNT(*) AS n FROM gaps WHERE state = 'open'").get() as { n: number }).n)
 }
+
+/** One gap by fingerprint, or null. */
+export function getGap(store: Store, fingerprint: string): GapRow | null {
+  return listGaps(store, true).find((g) => g.fingerprint === fingerprint) ?? null
+}
+
+/** The gap went to an issue: it is `reported`, with the issue's address, and not offered again. */
+export function markReported(store: Store, fingerprint: string, url: string): void {
+  store.db.prepare("UPDATE gaps SET state = 'reported', issue_url = ? WHERE fingerprint = ?").run(url, fingerprint)
+}

@@ -328,5 +328,5 @@ const SCHEMA: Schema = obj({
   advice: { type: 'array', items: obj({ suite: str, strategy: str, secondsAtStake: { type: ['number', 'null'] }, command: str }) },
   selftest: { type: ['array', 'null'], items: obj({ rule: str, precision: { type: ['number', 'null'] }, recall: { type: ['number', 'null'] } }) },
   ladder: { type: 'array', items: obj({ step: num, command: str, does: str, cost: str, label }) },
-  gaps: { type: 'array', items: obj({ fingerprint: str, kind: str, detail: str, count: num }) },
+  gaps: { type: 'array', items: obj({ fingerprint: str, kind: str, detail: str, count: num, state: { type: 'string', enum: ['open', 'reported', 'dismissed'] } }) },
 })

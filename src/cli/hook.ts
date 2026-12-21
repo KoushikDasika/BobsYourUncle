@@ -15,6 +15,8 @@ import { suiteHolder } from '../runners/hold.js'
 import { canRunFiles } from '../runners/run.js'
 import { Store } from '../store/db.js'
 import { prime } from './prime.js'
+import { reportHint } from './report.js'
+import { countOpenGaps } from '../store/gaps.js'
 
 /**
  * `bbyu hook <event> --harness <name>`: one contract, thin adapters. Reads the
@@ -43,6 +45,8 @@ export interface HookDeps {
   hunt?: (root: string, harness: Harness) => void
   /** The host's 1-minute load average. */
   load?: () => number
+  /** The clock, for the session-start line about open gaps. */
+  now?: () => number
 }
 
 /** Test files a turn changed in one suite, relative to the suite's cwd: the next background hunt's targets. */
@@ -57,9 +61,11 @@ interface HookState {
   reported: string[]
   pending: string[]
   hunts: HuntJob[]
+  /** When the session start last said gaps are open. */
+  nudged: number | null
 }
 
-const EMPTY: HookState = { baseline: null, turn: null, reported: [], pending: [], hunts: [] }
+const EMPTY: HookState = { baseline: null, turn: null, reported: [], pending: [], hunts: [], nudged: null }
 
 // ---------------------------------------------------------------- payloads
 
@@ -172,16 +178,38 @@ function relative(root: string, files: string[]): string[] {
   return files.map((f) => normalizePath(path.relative(root, path.resolve(root, f)))).filter((f) => f && !f.startsWith('../'))
 }
 
-async function sessionStart(root: string, payload: Record<string, unknown>): Promise<string> {
+async function sessionStart(root: string, payload: Record<string, unknown>, now: number): Promise<string> {
   excludeLocally(root)
   const state = readState(root)
   const source = String(payload.source ?? 'startup')
   // A resumed or compacted session keeps its baseline; a new or cleared one starts fresh.
   if (!state.baseline || !['resume', 'compact'].includes(source)) {
-    writeState(root, { ...EMPTY, baseline: snapshot(root) })
+    writeState(root, { ...EMPTY, baseline: snapshot(root), nudged: state.nudged })
   }
   const { config } = loadConfig(root)
-  return await prime(root, config, { top: 3 })
+  const brief = await prime(root, config, { top: 3 })
+  const nudge = gapNudge(root, config, now)
+  return nudge ? `${brief.replace(/\n*$/, '')}\n${nudge}\n` : brief
+}
+
+/**
+ * The line about open gaps, at most once in feedback.nudge_days and never with
+ * feedback.nudge: off. It only says that `bbyu report` exists: the hook sends nothing.
+ */
+function gapNudge(root: string, config: BbyuConfig, now: number): string | null {
+  if (config.feedback.nudge === 'off' || !existsSync(path.join(root, '.bbyu', 'bbyu.db'))) return null
+  const state = readState(root)
+  if (state.nudged !== null && now - state.nudged < config.feedback.nudge_days * 86_400_000) return null
+  const store = new Store(root)
+  let open: number
+  try {
+    open = countOpenGaps(store)
+  } finally {
+    store.close()
+  }
+  const hint = reportHint(open)
+  if (hint) writeState(root, { ...state, nudged: now })
+  return hint
 }
 
 async function postTool(root: string, harness: Harness, payload: Record<string, unknown>, deps: HookDeps): Promise<string> {
@@ -353,7 +381,7 @@ export async function runHook(root: string, event: string, harness: Harness, raw
     } catch {
       payload = {}
     }
-    if (event === 'session-start') return envelope(harness, event, await sessionStart(root, payload))
+    if (event === 'session-start') return envelope(harness, event, await sessionStart(root, payload, (deps.now ?? Date.now)()))
     if (event === 'post-tool') return envelope(harness, event, await postTool(root, harness, payload, deps))
     if (event === 'prompt-submit') return envelope(harness, event, promptSubmit(root))
     if (event === 'turn-end') return envelope(harness, event, turnEnd(root, harness, deps))

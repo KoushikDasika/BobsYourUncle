@@ -100,7 +100,7 @@ export interface TriageReport {
   advice: Advice[]
   selftest: { rule: string; precision: number | null; recall: number | null }[] | null
   ladder: Rung[]
-  gaps: { fingerprint: string; kind: string; detail: string; count: number }[]
+  gaps: { fingerprint: string; kind: string; detail: string; count: number; state: string }[]
 }
 
 export interface TriageOptions {
@@ -349,10 +349,10 @@ function ladder(suites: readonly TriageSuite[], time: readonly TimeFacts[], hasC
 
 function gapList(store: Store | null): TriageReport['gaps'] {
   const out = new Map<string, TriageReport['gaps'][number]>()
-  for (const g of store ? listGaps(store) : []) out.set(g.fingerprint, { fingerprint: g.fingerprint, kind: g.kind, detail: g.detail, count: g.count })
+  for (const g of store ? listGaps(store) : []) out.set(g.fingerprint, { fingerprint: g.fingerprint, kind: g.kind, detail: g.detail, count: g.count, state: g.state })
   for (const g of peekGaps()) {
     const fp = gapFingerprint(g.kind, g.key)
-    out.set(fp, { fingerprint: fp, kind: g.kind, detail: g.detail, count: (out.get(fp)?.count ?? 0) + 1 })
+    out.set(fp, { fingerprint: fp, kind: g.kind, detail: g.detail, count: (out.get(fp)?.count ?? 0) + 1, state: out.get(fp)?.state ?? 'open' })
   }
   return [...out.values()].sort((a, b) => a.kind.localeCompare(b.kind) || a.fingerprint.localeCompare(b.fingerprint))
 }

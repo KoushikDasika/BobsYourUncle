@@ -32,6 +32,7 @@ export function formatGaps(rows: GapRow[]): string {
     L.push('', kind)
     for (const r of of) {
       L.push(`  ${r.fingerprint}  ×${r.count}  ${day(r.first_seen)}…${day(r.last_seen)}${r.state === 'open' ? '' : `  ${r.state}`}`)
+      if (r.issue_url) L.push(`    issue: ${r.issue_url}`)
       if (r.detail) L.push(`    ${r.detail}`)
       if (r.note) L.push(`    note: ${r.note}`)
     }

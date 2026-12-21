@@ -4,6 +4,13 @@
   "description": "Test-suite evaluator: prove a suite got faster at the same quality, and guard new tests",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KoushikDasika/BobsYourUncle.git"
+  },
+  "bugs": {
+    "url": "https://github.com/KoushikDasika/BobsYourUncle/issues"
+  },
   "bin": {
     "bbyu": "./bin/bbyu.js"
   },

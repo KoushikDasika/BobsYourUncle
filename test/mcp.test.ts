@@ -58,7 +58,7 @@ describe('bbyu mcp', () => {
     expect(init).toMatchObject({ jsonrpc: '2.0', id: 1, result: { protocolVersion: '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'bbyu' } } })
     s.notify({ jsonrpc: '2.0', method: 'notifications/initialized' })
     const list = (await s.call({ jsonrpc: '2.0', id: 2, method: 'tools/list' })) as { result: { tools: { name: string; inputSchema: object }[] } }
-    expect(list.result.tools.map((t) => t.name)).toEqual(['bbyu_prime', 'bbyu_triage', 'bbyu_status', 'bbyu_findings', 'bbyu_explain', 'bbyu_ack', 'bbyu_gaps', 'bbyu_gap_add', 'bbyu_ledger', 'bbyu_flakes', 'bbyu_flake_hunt', 'bbyu_flake_repro', 'bbyu_flake_verify', 'bbyu_flake_nominate', 'bbyu_diff', 'bbyu_ab_last', 'bbyu_advise', 'bbyu_claims_pending', 'bbyu_claims_set', 'bbyu_claims_pairs', 'bbyu_claims_judge', 'bbyu_weak_oracle'])
+    expect(list.result.tools.map((t) => t.name)).toEqual(['bbyu_prime', 'bbyu_triage', 'bbyu_status', 'bbyu_findings', 'bbyu_explain', 'bbyu_ack', 'bbyu_gaps', 'bbyu_report_draft', 'bbyu_gap_add', 'bbyu_ledger', 'bbyu_flakes', 'bbyu_flake_hunt', 'bbyu_flake_repro', 'bbyu_flake_verify', 'bbyu_flake_nominate', 'bbyu_diff', 'bbyu_ab_last', 'bbyu_advise', 'bbyu_claims_pending', 'bbyu_claims_set', 'bbyu_claims_pairs', 'bbyu_claims_judge', 'bbyu_weak_oracle'])
     expect(list.result.tools.every((t) => (t.inputSchema as { type: string }).type === 'object')).toBe(true)
     const status = await s.call({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'bbyu_status', arguments: {} } })
     expect(status).toEqual({ jsonrpc: '2.0', id: 3, result: { content: [{ type: 'text', text: 'bbyu: 1 suite · 0 tests · 0 runs · 0 open findings · 0 open gaps' }], isError: false } })
@@ -94,6 +94,8 @@ describe('bbyu mcp', () => {
     await call('bbyu_ack', { id: 'bbyu-12345', reason: 'not a sleep', false_positive: true })
     await call('bbyu_gaps', {})
     await call('bbyu_gaps', { all: true })
+    await call('bbyu_report_draft', {})
+    await call('bbyu_report_draft', { fingerprint: 'rule-false-positive:sleep:elixir', snippet: 'bbyu-12345' })
     await call('bbyu_gap_add', { kind: 'rule-miss', rule: 'sleep', lang: 'elixir', text: 'missed Process.sleep in a helper' })
     await call('bbyu_ledger', { suite: 'unit', top: 3 })
     await call('bbyu_flakes', { suite: 'unit' })
@@ -122,6 +124,8 @@ describe('bbyu mcp', () => {
       ['ack', '--false-positive', 'bbyu-12345', 'not a sleep'],
       ['gaps', '--json'],
       ['gaps', '--json', '--all'],
+      ['report', '--print', '--json', '--all'],
+      ['report', '--print', '--json', '--include-snippet', 'bbyu-12345', 'rule-false-positive:sleep:elixir'],
       ['gap', 'add', 'rule-miss', '--rule', 'sleep', '--lang', 'elixir', 'missed Process.sleep in a helper'],
       ['ledger', '--suite', 'unit', '--top', '3'],
       ['flakes', '--load', '--suite', 'unit'],
@@ -139,7 +143,14 @@ describe('bbyu mcp', () => {
       ['claims', 'judge', '--suite', 'unit', '--data', '[{"input_hash":"h","same":"no"}]'],
       ['claims', 'weak-oracle', '--data', '{"test":"t"}'],
     ])
-    expect(TOOLS).toHaveLength(22)
+    expect(TOOLS).toHaveLength(23)
+    // No tool can send: every one that reaches report only drafts, and none passes --open or --send.
+    for (const t of TOOLS) {
+      const argv = t.argv({ fingerprint: 'x', snippet: 'y', id: 'x', reason: 'r', kind: 'other', text: 't', ref: 'main', suite: 's' })
+      expect(argv).not.toContain('--send')
+      expect(argv).not.toContain('--open')
+      if (argv[0] === 'report') expect(argv).toContain('--print')
+    }
     const init = (await handle({ jsonrpc: '2.0', id: 9, method: 'initialize', params: { protocolVersion: '1999-01-01' } }, run, '0.0.0')) as { result: { protocolVersion: string } }
     expect(init.result.protocolVersion).toBe(PROTOCOL_VERSIONS[0])
     expect(await handle({ jsonrpc: '2.0', method: 'notifications/initialized' }, run, '0.0.0')).toBeNull()

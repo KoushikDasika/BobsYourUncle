@@ -1061,3 +1061,31 @@ the same.
 Alternatives not taken: automatic telemetry (private code, no consent); a
 hosted collector (a service to run); free-form issues only (not countable,
 no fingerprint to de-duplicate on).
+
+**As built (byu-2ef.36).** `bbyu report` (`src/cli/report.ts`) builds the
+issue in `src/report/issue.ts` and redacts it in `src/report/redact.ts`;
+docs/FEEDBACK.md is the reader's guide. The body's ten sections are the
+fields of `.github/ISSUE_TEMPLATE/gap-report.yml`, rendered as a submitted
+form is (`### <label>`). GitHub documents `title`, `labels` and `template` on
+`issues/new`, and prefill of a form field by its `id`, but not `body` with a
+form, so the link fills each field by id; `--print` also prints the whole
+body. A link past 8000 characters is cut from the first section that does not
+fit, and each later field says where the rest is. Redaction first replaces
+anything shaped like a path (a numbered token that keeps the extension; bbyu's
+own `src/` frames stay), a URL or an e-mail address, then removes as words the
+strings it read without starting a process: the root and its name, the home
+directory, the host and user names, git remotes with their owner and name,
+branch and ref names, the git user name and e-mail (repository and global),
+the store's test names and files, finding subjects and run commands, config
+values that are not bbyu's enumerations, and environment values of 8
+characters or more or shaped like a path. Words the issue's own sentences use
+are never removed. The framework's version comes from the project's files
+(`.tool-versions` or `mix.exs`, GdUnit4's `plugin.cfg` and `project.godot`,
+Playwright's installed package); the grammar is its WASM digest; bbyu's commit
+is read from its own `.git`. `--send` searches with `gh issue list --state
+all` for `[<fingerprint>]` at the start of a title, comments on a hit, and
+otherwise creates the issue from a body file; a repository that lacks a label
+gets the issue without labels, and the command says so. `--open` and `--send`
+refuse without a terminal unless `--yes`, before reading anything. The
+session-start line remembers when it last spoke in the hook state, across
+sessions. `bbyu_report_draft` runs `report --print --json` only.

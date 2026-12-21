@@ -143,6 +143,14 @@ export interface IoLimits {
 export interface FeedbackConfig {
   /** `selftest --target` records a `rule-miss` gap for a rule whose recall there is under this. */
   min_recall: number
+  /** Where `bbyu report` files issues (`owner/name`); null for package.json's repository. */
+  repo: string | null
+  /** The session-start hook's line about open gaps. */
+  nudge: 'on' | 'off'
+  /** That line at most once in this many days. */
+  nudge_days: number
+  /** `bbyu report --all` takes at most this many gaps. */
+  max_per_run: number
 }
 
 /** A reduced-hardware profile (docs/FLAKINESS.md 14.3). Every field is optional; an empty profile is full hardware. */
@@ -308,7 +316,7 @@ export function defaultConfig(): BbyuConfig {
     load: { sample_ms: 1000, keep_runs: 200, min_effect: 0.15, min_obs: 3, arm_gap: 0.2 },
     profiles: {},
     ci_profile: null,
-    feedback: { min_recall: 0.8 },
+    feedback: { min_recall: 0.8, repo: null, nudge: 'on', nudge_days: 7, max_per_run: 5 },
     hardware: { backend: 'host', container: { engine: 'docker', image: null, build: null, workdir: '/work', mounts: [], user: null, env: [], network: 'host', gpu: 'none', args: [] } },
   }
 }
@@ -550,6 +558,22 @@ function containerFields(c: Ctx, key: string, o: Obj, p: ProfileConfig) {
   if (o.network !== undefined) p.network = str(c, `${key}.network`, o.network)
 }
 
+/** `feedback` (PLAN 14): gaps and `bbyu report`. */
+function feedbackSection(c: Ctx, raw: unknown, into: FeedbackConfig) {
+  section(c, 'feedback', raw, into, {
+    min_recall: (k, v) => num(c, k, v, 0, 1),
+    repo: (k, v) => {
+      if (v === null) return null
+      const r = str(c, k, v)
+      if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(r)) c.fail(k, 'expected owner/name of a GitHub repository')
+      return r
+    },
+    nudge: (k, v) => oneOf(c, k, v, ['on', 'off'] as const),
+    nudge_days: (k, v) => int(c, k, v, 1),
+    max_per_run: (k, v) => int(c, k, v, 1),
+  })
+}
+
 /** `hardware` (docs/FLAKINESS.md 14.5). */
 function hardwareSection(c: Ctx, raw: unknown, into: HardwareConfig) {
   section(c, 'hardware', raw, into, {
@@ -651,7 +675,7 @@ function validate(raw: unknown, c: Ctx): BbyuConfig {
   flakeSection(c, top.flake, cfg.flake)
   hardwareSection(c, top.hardware, cfg.hardware)
   profilesSection(c, top, cfg)
-  section(c, 'feedback', top.feedback, cfg.feedback, { min_recall: (k, v) => num(c, k, v, 0, 1) })
+  feedbackSection(c, top.feedback, cfg.feedback)
   if (top.embeddings !== undefined && top.embeddings !== null) {
     const e = obj(c, 'embeddings', top.embeddings, ['url', 'model'])
     cfg.embeddings = { url: str(c, 'embeddings.url', e.url), model: str(c, 'embeddings.model', e.model) }

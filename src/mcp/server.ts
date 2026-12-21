@@ -65,6 +65,16 @@ export const TOOLS: Tool[] = [
     argv: (a) => ['gaps', '--json', ...(a.all === true ? ['--all'] : [])],
   },
   {
+    name: 'bbyu_report_draft',
+    description:
+      'Draft the redacted GitHub issue for a gap (or for the open gaps seen most): title, labels, body, a pre-filled link and a search link. JSON. It only drafts: sending an issue is for a person, with bbyu report --send.',
+    inputSchema: schema({
+      fingerprint: str('A gap fingerprint from bbyu_gaps; leave out for the open gaps seen most.'),
+      snippet: str('A finding id whose flagged lines (at most 30) go in the Evidence section; only when the person asked for it.'),
+    }),
+    argv: (a) => ['report', '--print', '--json', ...opt('--include-snippet', a.snippet), ...(typeof a.fingerprint === 'string' && a.fingerprint ? [a.fingerprint] : ['--all'])],
+  },
+  {
     name: 'bbyu_gap_add',
     description: 'Record something bbyu got wrong or could not do. rule kinds (rule-false-positive, rule-miss, fix-not-idiomatic) take the rule; unsupported-language takes the language. Your text stays local.',
     inputSchema: schema(
