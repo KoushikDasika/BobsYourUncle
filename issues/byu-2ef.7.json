@@ -10,6 +10,12 @@
   "id": "byu-2ef.7",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Landed. Decisions (alternatives in parens): (1) caught = a test that PASSED on the unpatched baseline fails with the patch, or the run times out (ticket's 'suite fails': a test already failing, or a non-zero exit with no failing test, would fake a catch). (2) outcome 'error' when the patch applies but the suite gives no report (reverted code no longer builds): listed, not counted (counting it as caught would credit the build, not the tests). (3) patches stored with git diff --no-renames so restore sees both paths of a rename (git apply --numstat reports only the new path). (4) replay run exits 1 when a case is missed; stale does not fail. (5) R in ab: A runs all cases, B only the ones A caught, B's misses re-run on A (same as K). R is unmeasured if an A-caught case does not apply to B, or no case applies to A (a legacy row with no patch counts as stale). (6) APFD/TTFF use the unpatched run's report order, over cases both arms catch. (7) new migration 5: replay_cases.patch plus replay_results(case, context, outcome, catchers). (8) suggest opens the store only if it exists, to mark recorded commits. (9) codeChanges moved to src/engine/code.ts to avoid an ab↔replay import cycle.",
+      "timestamp": "2026-12-21T00:09:18Z"
+    }
+  ],
   "priority": 2,
   "status": "closed",
   "title": "Replay cases: reverted bug fixes as the second quality axis",
