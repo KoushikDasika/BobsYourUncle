@@ -10,9 +10,15 @@
   "id": "byu-2ef.22",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Decisions: (1) turn-end hunts the files changed this turn (since the last turn-end, else the session baseline), passed as --tests, not --changed vs the default branch: earlier turns were already hunted and 60 s goes further on this turn's files. Without a session-start baseline nothing is hunted. (2) 'Holds the suite' did not exist: runSuite and huntFlakes now write .bbyu/holds/\u003csuite\u003e.\u003cpid\u003e.\u003cn\u003e while running; dead pids are cleared. A turn ending while a queued hunt has not started merges its files instead of spawning a second. (3) Clean hunts add no note (each note must carry class, repro id, fix); diff shows them with the floor. Hunt errors go to hook-error.log. (4) prime became async (quarantines need the parser). Classes counted from the latest hunt per test, fixed ones included ('seen here'). Config-form quarantines print without a line number. (5) diff matches a hunt only for the file's current content: HuntResult.hash (sha1/16 of the file at hunt time). (6) advise: new strategy fix-flake (class 1) per flake group (cluster or fingerprint group); stake = the group's seconds lost computed like the suite's; tests verified fixed are left out; axes [F]; command = bbyu flake verify \u003clead\u003e; Advice.repro is optional so other items' JSON is unchanged. (7) nominate: rule flake-class, prompt flake-class/1, input hash per (suite, test, class); runs a hunt restricted to that class's perturbations (HuntOptions.only). Reproduced -\u003e nomination confirmed, its own finding closes, the flaky finding carries the class; else unmeasured conviction, stays hidden, exit 1. Classes without a perturbation cannot be nominated. (8) Live e2e found a bwrap run with no report aborting the whole hunt; a ProbeError in a perturbation now skips it with the reason.",
+      "timestamp": "2026-12-21T04:52:49Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Flake hunt in the lifecycle: changed tests at turn end, prime, diff and advise",
   "type": "feature",
-  "updated_at": "2026-12-21T04:27:00Z"
+  "updated_at": "2026-12-21T04:52:49Z"
 }
