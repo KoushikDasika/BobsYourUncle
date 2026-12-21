@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, openSync, closeSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, openSync, closeSync, readFileSync, statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -124,7 +124,7 @@ export function resolveCommand(name: string, suite: SuiteConfig, variant: string
   switch (suite.runner) {
     case 'exunit': {
       const run = merged.run ?? 'mix test'
-      if (!/(^|\s)mix test(\s|$)/.test(run)) throw new RunError(`suite ${name}: an exunit run command must contain "mix test" (got ${JSON.stringify(run)})`)
+      if (!/(^|\s)mix test(\s|$)/.test(run)) throw new RunError(`suite ${name}: an exunit run command must contain "mix test" (got ${JSON.stringify(run)}); to run any other command, set runner: command and the report it writes (docs/COMMANDS.md, Your own test command)`)
       const report = merged.report ? sub(merged.report, reportDir) : path.join(reportDir, 'exunit.xml')
       const shim = `elixir -r ${shellQuote(EXUNIT_SHIM)} -S mix test --formatter Bbyu.Formatter --formatter ExUnit.CLIFormatter${seed === undefined ? '' : ` --seed ${seed}`}`
       return { command: sub(run, reportDir).replace(/(^|\s)mix test(?=\s|$)/, `$1${shim}`), report, format: 'junit', env: { ...env, BBYU_JUNIT_OUT: report } }
@@ -363,8 +363,31 @@ export function gpuNotReached(config: BbyuConfig, samples: readonly Sample[]): s
   return mean < config.flake.gpu_busy_min ? `foreign GPU utilisation averaged ${Math.round(mean)}%, below flake.gpu_busy_min ${config.flake.gpu_busy_min}%` : null
 }
 
-function readReport(report: string, format: ReportFormat, suite: string, cwd: string): { results: ReturnType<typeof parseReport>; reportError?: string } {
+/** A file's identity on disk, null when it is not there: rewriting it, even with the same text, changes this. */
+function stampOf(file: string): string | null {
+  const s = statSync(file, { throwIfNoEntry: false })
+  return s ? `${s.ino}:${s.size}:${s.mtimeMs}` : null
+}
+
+/** How long a suite's `stop` command may take. */
+const STOP_SECONDS = 60
+
+/**
+ * Run the suite's `stop` command after a timeout. bbyu can only signal the
+ * processes under the run: a container belongs to its engine's daemon, and
+ * outlives the client that started it.
+ */
+async function stopLeftovers(command: string | null, o: { cwd: string; env: Record<string, string>; reportDir: string }): Promise<string | null> {
+  if (!command) return null
+  const r = await execCommand(command, { cwd: o.cwd, env: o.env, timeoutSeconds: STOP_SECONDS, logFile: path.join(o.reportDir, 'stop.log') })
+  if (!r.timedOut && r.exitCode === 0) return null
+  return `the suite's stop command ${r.timedOut ? `did not finish in ${STOP_SECONDS} s` : `failed (exit ${r.exitCode})`}: what the timed-out run started may still be running; see ${path.join(o.reportDir, 'stop.log')}`
+}
+
+/** The run's results. `before` is the report's stamp from before the run: a report the run did not write holds another run's results. */
+function readReport(report: string, format: ReportFormat, suite: string, cwd: string, before: string | null): { results: ReturnType<typeof parseReport>; reportError?: string } {
   if (!existsSync(report)) return { results: [], reportError: `no report at ${report}` }
+  if (before !== null && stampOf(report) === before) return { results: [], reportError: `the run did not write ${report}: the report there is from an earlier run` }
   try {
     return { results: parseReport(readFileSync(report, 'utf8'), format, suite, cwd) }
   } catch (e) {
@@ -373,14 +396,14 @@ function readReport(report: string, format: ReportFormat, suite: string, cwd: st
 }
 
 /** Run the command with the sampler attached and any stressor beside it; the suite is held meanwhile. */
-async function execSampled(root: string, config: BbyuConfig, name: string, command: string, o: { cwd: string; env: Record<string, string>; timeoutSeconds: number; reportDir: string; startedAt: number; opts: RunOptions }) {
+async function execSampled(root: string, config: BbyuConfig, name: string, command: string, o: { cwd: string; stop: string | null; env: Record<string, string>; timeoutSeconds: number; reportDir: string; startedAt: number; opts: RunOptions }) {
   const release = holdSuite(root, name)
   const sampling = startSampling(config.load.sample_ms, o.opts.sampling)
   const stopBeside = startBeside(o.opts.profile?.beside ?? null, o.cwd, path.join(o.reportDir, 'beside.log'))
   try {
     const exec = await execCommand(command, { cwd: o.cwd, env: o.env, timeoutSeconds: o.timeoutSeconds, logFile: path.join(o.reportDir, 'output.log'), onSpawn: (pid) => sampling.attach(pid) })
     const samples = sampling.stop(o.startedAt)
-    return { exec, samples, cgroup: sampling.cgroup(), container: null }
+    return { exec, samples, cgroup: sampling.cgroup(), container: null, stopNote: exec.timedOut ? await stopLeftovers(o.stop, o) : null }
   } catch (e) {
     sampling.stop()
     throw e
@@ -405,7 +428,7 @@ async function execInContainer(root: string, config: BbyuConfig, name: string, c
     )
     const samples = sampling.stop(o.startedAt)
     const cgroup = sampling.cgroup()
-    return { exec: { exitCode: c.exitCode, signal: c.signal, timedOut: c.timedOut, wallSeconds: c.wallSeconds, cpuSeconds: cgroup?.cpuSeconds ?? null }, samples, cgroup, container: c }
+    return { exec: { exitCode: c.exitCode, signal: c.signal, timedOut: c.timedOut, wallSeconds: c.wallSeconds, cpuSeconds: cgroup?.cpuSeconds ?? null }, samples, cgroup, container: c, stopNote: null }
   } catch (e) {
     sampling.stop()
     throw e
@@ -567,8 +590,9 @@ const purposeOf = (opts: RunOptions): RunPurpose => opts.purpose ?? (opts.experi
 function execute(root: string, config: BbyuConfig, name: string, p: Prepared, opts: RunOptions, startedAt: number) {
   const { tree, cwd, reportDir, profile, command, env, timeoutSeconds } = p
   const o2 = profile === opts.profile ? opts : { ...opts, profile }
+  const stop = config.suites[name]!.stop
   if (profile?.container) return execInContainer(root, config, name, command, { tree, cwd, env, timeoutSeconds, reportDir, startedAt, label: p.stamp, opts: o2 })
-  return execSampled(root, config, name, command, { cwd, env, timeoutSeconds, reportDir, startedAt, opts: o2 })
+  return execSampled(root, config, name, command, { cwd, stop: stop ? sub(stop, reportDir) : null, env, timeoutSeconds, reportDir, startedAt, opts: o2 })
 }
 
 /** The command a run records: for a container, the `run --rm` form in the image it ran. */
@@ -584,11 +608,12 @@ export async function runSuite(root: string, config: BbyuConfig, name: string, s
   const { tree, cwd, reportDir, cmd, profile } = p
   const loadBefore = os.loadavg()[0]
   const startedAt = Date.now()
-  const { exec, samples, cgroup, container } = await execute(root, config, name, p, opts, startedAt)
+  const before = stampOf(p.report)
+  const { exec, samples, cgroup, container, stopNote } = await execute(root, config, name, p, opts, startedAt)
   const loadAfter = os.loadavg()[0]
 
   const finishedAt = Date.now()
-  const { results, reportError, unreached } = runResults(config, profile, samples, readReport(p.report, cmd.format, name, cwd), startedAt, finishedAt)
+  const { results, reportError, unreached } = runResults(config, profile, samples, readReport(p.report, cmd.format, name, cwd, before), startedAt, finishedAt)
   const killed = memoryKill(container, cgroup)
   const oom = !exec.timedOut && outOfMemory(exec.exitCode, killed)
   const status = statusOf(exec, oom, reportError)
@@ -632,7 +657,7 @@ export async function runSuite(root: string, config: BbyuConfig, name: string, s
     reportDir,
     loadBefore,
     environment,
-    notes: runNotes(profile, cgroup, killed && !oom),
+    notes: [...runNotes(profile, cgroup, killed && !oom), ...(stopNote ? [stopNote] : [])],
     ...(notRun ? { notRun } : {}),
     ...(reportError && !oom ? { reportError } : {}),
     ...(unreached ? { unreached } : {}),

@@ -19,7 +19,8 @@ export function parseReport(text: string, format: ReportFormat, suite: string, c
  * result list, in the order given. A test in two reports keeps both results
  * as attempts, so a duplicate shows instead of one overwriting the other.
  * `cwd` is the suite's directory: file paths are made relative to it where the
- * report says where its own paths start (Playwright JSON's rootDir).
+ * report gives them in full (JUnit) or says where they start (Playwright
+ * JSON's rootDir).
  */
 export function parseReports(texts: readonly string[], format: ReportFormat, suite: string, names?: readonly string[], cwd?: string): TestResult[] {
   return numberRepeats(
@@ -44,7 +45,7 @@ function parseRaw(text: string, format: ReportFormat, suite: string, cwd?: strin
 function parseFormat(text: string, format: ReportFormat, suite: string, cwd?: string): TestResult[] {
   switch (format) {
     case 'junit':
-      return junitResults(text, suite)
+      return junitResults(text, suite, cwd)
     case 'playwright-json':
       return parsePlaywrightJson(text, suite, cwd)
     case 'playwright-list':
@@ -55,8 +56,8 @@ function parseFormat(text: string, format: ReportFormat, suite: string, cwd?: st
 }
 
 /** JUnit results; elements bbyu does not read and cases without a time are ingest gaps. */
-function junitResults(text: string, suite: string): TestResult[] {
-  const r = parseJunit(text, { suite })
+function junitResults(text: string, suite: string, cwd?: string): TestResult[] {
+  const r = parseJunit(text, { suite, ...(cwd ? { cwd } : {}) })
   // The element's name is the report's, not bbyu's: the key holds its hash, the local note its name.
   for (const name of r.unknown) noteGap('ingest-loss', ['junit', 'unknown-element', createHash('sha1').update(name).digest('hex').slice(0, 8)], null, 'an element bbyu does not read', `<${name}>`)
   if (r.untimed) noteGap('ingest-loss', ['junit', 'missing-time'], null, `${r.untimed} case${r.untimed === 1 ? '' : 's'} without a time, recorded as 0 s`)

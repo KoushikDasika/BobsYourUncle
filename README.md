@@ -37,6 +37,9 @@ bbyu ab --suite unit --a HEAD --b WORKTREE    # is my change faster at the same 
 bbyu check --new                              # the gate: exit 1 on new high or medium findings
 ```
 
+Any test command works: a `just` or `make` recipe, `docker compose`, pytest. See
+[Your own test command](docs/COMMANDS.md#your-own-test-command).
+
 `bbyu triage` needs no config and starts no test. State lives in `.bbyu/`
 (git-ignored; `bbyu repo init` and `bbyu triage` add it to `.git/info/exclude`).
 

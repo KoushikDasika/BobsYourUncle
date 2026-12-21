@@ -73,7 +73,8 @@ describe('bbyu triage on a repository it has never seen', () => {
       expect((await bbyu(b, 'init')).code).toBe(0)
       const config = readFileSync(path.join(b, 'bbyu.config.yaml'), 'utf8')
       const inited = [...config.matchAll(/^ {2}([\w-]+):\n {4}runner: (\w+)\n {4}cwd: (\S+)$/gm)].map((m) => ({ name: m[1], runner: m[2], cwd: m[3] }))
-      expect(triaged).toEqual(inited)
+      // Init also writes command suites, for frameworks triage lists as run only that way.
+      expect(triaged).toEqual(inited.filter((x) => x.runner !== 'command'))
       expect(triaged.length).toBeGreaterThan(0)
     }
   })
@@ -185,7 +186,7 @@ describe('bbyu triage on a repository it has never seen', () => {
     expect(parts[4]).toContain('unsupported-runner:pytest: found by bbyu triage; no runner backend')
     expect(text.split('\n').length).toBeLessThan(60)
     expect(text).toContain('[static] suite unit: exunit in ., 1 test file, 2 cases')
-    expect(text).toContain('[static] frameworks bbyu cannot run: pytest (py/pytest.ini: pytest.ini)')
+    expect(text).toContain('[static] frameworks run only as a command suite (bbyu repo init): pytest (py/pytest.ini: pytest.ini)')
     expect(text).toMatch(/\[static\] unit +yes +yes +yes +yes +partial +yes +partial/)
     expect(text).toContain('[static] mutation: K needs a muex report or a mutants list (unit)')
     expect(text).toContain('[static] started by: mix test (.github/workflows/ci.yml:9)')

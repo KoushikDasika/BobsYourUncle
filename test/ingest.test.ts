@@ -258,3 +258,18 @@ describe('bbyu ingest', () => {
     s.close()
   })
 })
+
+describe('JUnit from other runners', () => {
+  const files = (xml: string, cwd?: string) => parseReport(xml, 'junit', 's', cwd).map((r) => r.file)
+
+  it('keeps a class name that is a path (Vitest)', () => {
+    expect(files('<testsuite name="test/a.test.ts"><testcase classname="test/a.test.ts" name="ok" time="0.1"/></testsuite>')).toEqual(['test/a.test.ts'])
+  })
+
+  it('names an absolute file from the suite directory, so two worktrees agree (node --test)', () => {
+    const xml = (root: string) => `<testsuites><testcase name="ok" time="0.1" classname="test" file="${root}/test/a.test.js"/></testsuites>`
+    expect(files(xml('/w/a/app'), '/w/a/app')).toEqual(['test/a.test.js'])
+    expect(files(xml('/w/b/app'), '/w/b/app/')).toEqual(['test/a.test.js'])
+    expect(files(xml('/w/a/app2'), '/w/a/app')).toEqual(['/w/a/app2/test/a.test.js'])
+  })
+})

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { bbyu } from './helpers/cli.js'
 import { tempDir } from './helpers/tmp.js'
@@ -208,5 +208,54 @@ describe('execCommand', () => {
     expect(store.samples(r.runId).length).toBe(r.load!.samples)
     expect(store.samples(r.runId).every((s) => s.psi_cpu === 0.4 && s.gpu_util === null)).toBe(true)
     store.close()
+  })
+})
+
+describe('a suite with its own command', () => {
+  const project = (suite: string) => {
+    const root = tempDir()
+    writeFileSync(path.join(root, 'bbyu.config.yaml'), `load: { sample_ms: 0 }\nsuites:\n  s: { runner: command, format: junit, ${suite} }\n`)
+    return root
+  }
+  const run = async (root: string) => {
+    const store = new Store(root)
+    try {
+      return await runSuite(root, loadConfig(root).config, 's', store)
+    } finally {
+      store.close()
+    }
+  }
+  const XML = '<testsuite name="s"><testcase file="a_test" name="ok" time="0.1"/></testsuite>'
+
+  it('runs the stop command after a timeout, and only then', async () => {
+    const slow = project('run: "sleep 30", report: r.xml, timeout: 1, stop: "touch stopped"')
+    expect((await run(slow)).status).toBe('timeout')
+    expect(existsSync(path.join(slow, 'stopped'))).toBe(true)
+    const quick = project(`run: "cp in.xml r.xml", report: r.xml, stop: "touch stopped"`)
+    writeFileSync(path.join(quick, 'in.xml'), XML)
+    expect((await run(quick)).status).toBe('passed')
+    expect(existsSync(path.join(quick, 'stopped'))).toBe(false)
+  })
+
+  it('says when the stop command failed', async () => {
+    const r = await run(project('run: "sleep 30", report: r.xml, timeout: 1, stop: "exit 3"'))
+    expect(r.notes.join()).toContain("the suite's stop command failed (exit 3)")
+  })
+
+  it('does not read a report left by an earlier run', async () => {
+    const root = project('run: "test ! -e in.xml || cp in.xml r.xml", report: r.xml')
+    writeFileSync(path.join(root, 'in.xml'), XML)
+    expect(await run(root)).toMatchObject({ status: 'passed', results: 1 })
+    // The same text written again is a new report.
+    expect(await run(root)).toMatchObject({ status: 'passed', results: 1 })
+    rmSync(path.join(root, 'in.xml'))
+    const r = await run(root)
+    expect(r).toMatchObject({ status: 'error', results: 0 })
+    expect(r.reportError).toContain('from an earlier run')
+  })
+
+  it('points an ExUnit suite with another command to runner: command', () => {
+    const c = parseConfig('suites:\n  s: { runner: exunit, run: "just test" }\n')
+    expect(() => resolveCommand('s', c.suites.s!, undefined, '/r')).toThrow(/set runner: command and the report it writes/)
   })
 })

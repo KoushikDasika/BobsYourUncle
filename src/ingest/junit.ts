@@ -10,6 +10,8 @@ export interface JunitOptions {
    * among bbyu's runners.
    */
   stemExt?: string
+  /** The directory the suite ran in: an absolute file under it is recorded relative to it, so two worktrees name a test the same. */
+  cwd?: string
 }
 
 export interface JunitSummary {
@@ -30,8 +32,9 @@ interface Frame {
 
 /**
  * Parse JUnit XML. File resolution, first match wins: `testcase@file`,
- * `testsuite@file`, GdUnit4's `package` + `classname` (+ `.gd`), a dotted
- * `classname` turned into a path, then the suite name.
+ * `testsuite@file`, GdUnit4's `package` + `classname` (+ `.gd`), a `classname`
+ * that is a path already (Vitest), a dotted `classname` turned into a path,
+ * then the suite name.
  */
 export function parseJunit(xml: string, opts: JunitOptions): JunitSummary {
   const r = new JunitReader(opts)
@@ -95,7 +98,7 @@ class JunitReader {
     const startMs = this.startOf(c.attrs, Number.isFinite(seconds) ? seconds : 0)
     this.results.push({
       suite: this.opts.suite,
-      file: resolveFile(c.attrs, this.suiteStack.at(-1)?.attrs ?? {}, this.opts.stemExt ?? '.gd'),
+      file: resolveFile(c.attrs, this.suiteStack.at(-1)?.attrs ?? {}, this.opts.stemExt ?? '.gd', this.opts.cwd),
       case: c.attrs.name ?? '(unnamed)',
       project: '',
       status: c.status,
@@ -136,8 +139,15 @@ export function parseStamp(text: string | undefined): number | null {
   return new Date(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(sec), ms).getTime()
 }
 
-function resolveFile(tc: Record<string, string>, ts: Record<string, string>, stemExt: string): string {
-  const clean = (p: string) => normalizePath(p.replace(/^res:\/\//, ''))
+/** A report's path, without GdUnit4's `res://` and relative to `cwd` when it lies under it. */
+function cleanPath(raw: string, cwd?: string): string {
+  const p = normalizePath(raw.replace(/^res:\/\//, ''))
+  const root = cwd ? `${normalizePath(cwd).replace(/\/$/, '')}/` : null
+  return root && p.startsWith(root) ? p.slice(root.length) : p
+}
+
+function resolveFile(tc: Record<string, string>, ts: Record<string, string>, stemExt: string, cwd?: string): string {
+  const clean = (p: string) => cleanPath(p, cwd)
   if (tc.file) return clean(tc.file)
   if (ts.file) return clean(ts.file)
   const cls = tc.classname ?? ts.name ?? ''
@@ -145,6 +155,7 @@ function resolveFile(tc: Record<string, string>, ts: Record<string, string>, ste
   if (pkg && cls && !cls.includes('.') && (pkg.includes('/') || pkg.startsWith('res://') || /^tests?$/.test(pkg))) {
     return clean(`${pkg}/${cls}${stemExt}`)
   }
+  if (cls.includes('/')) return clean(cls)
   if (cls.includes('.')) return cls.replace(/\./g, '/')
   return cls || ts.name || '(unknown)'
 }

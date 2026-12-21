@@ -41,7 +41,7 @@ function found(r: TriageReport, now: number): string[] {
     fact('static', `config: ${r.config ?? 'none'}`),
     fact('static', `stacks: ${some(ruled, 6, (s) => `${s.lang} ${s.files} files`) || 'none bbyu has rules for'}${other.length ? `; no rules for ${some(other, 4, (s) => `${s.lang} ${s.files}`)}` : ''}`),
     fact('static', `frameworks bbyu runs: ${some(supported, 6, (x) => `${x.name} (${x.evidence.file})`) || 'none'}`),
-    ...(unsupported.length ? [fact('static', `frameworks bbyu cannot run: ${some(byName(unsupported), 6, ([name, all]) => `${name} (${all[0]!.evidence.file}: ${all[0]!.evidence.what}${all.length > 1 ? `; ${all.length} places` : ''})`)}`)] : []),
+    ...(unsupported.length ? [fact('static', `frameworks run only as a command suite (bbyu repo init): ${some(byName(unsupported), 6, ([name, all]) => `${name} (${all[0]!.evidence.file}: ${all[0]!.evidence.what}${all.length > 1 ? `; ${all.length} places` : ''})`)}`)] : []),
     ...f.suites.map((s) => fact('static', `suite ${s.name}: ${s.runner} in ${s.cwd}, ${plural(s.testFiles, 'test file')}, ${plural(s.cases, 'case')}`)),
     fact('static', `started by: ${some(f.starters, 4, (s) => `${s.command} (${s.file}${s.line ? `:${s.line}` : ''})`) || 'nothing found in CI, just, make, npm scripts or gate scripts'}`),
     fact('static', `reports on disk: ${some(f.reports, 3, (x) => `${x.file} (${x.format}, ${ago(x.mtimeMs, now)})`) || 'none'}`),

@@ -37,6 +37,8 @@ export interface SuiteConfig {
   run_copies?: string
   /** Flake hunt: runs with random seed `{seed}`; `{files}` as in run_files. ExUnit needs none. */
   run_seed?: string
+  /** Runs in the suite's cwd after a timeout, for what the run left behind (`docker compose down`). */
+  stop?: string
   report?: string
   format?: ReportFormat
   /** Explicit mutant list (JSON), relative to cwd. */
@@ -409,7 +411,7 @@ function strMap(c: Ctx, key: string, v: unknown): Record<string, string> {
 }
 
 const TOP_KEYS = ['suites', 'budgets', 'ab', 'mutate', 'embeddings', 'inference', 'preset', 'rules', 'overrides', 'probe', 'claims', 'advise', 'flake', 'lint_sources', 'load', 'profiles', 'ci_profile', 'feedback', 'hardware'] as const
-const SUITE_KEYS = ['runner', 'cwd', 'run', 'run_files', 'run_except', 'run_repeat', 'run_copies', 'run_seed', 'mutants', 'report', 'format', 'tests', 'code', 'layers', 'variants', 'env', 'timeout', 'workers', 'quarantine'] as const
+const SUITE_KEYS = ['runner', 'cwd', 'run', 'run_files', 'run_except', 'run_repeat', 'run_copies', 'run_seed', 'stop', 'mutants', 'report', 'format', 'tests', 'code', 'layers', 'variants', 'env', 'timeout', 'workers', 'quarantine'] as const
 const VARIANT_KEYS = ['run', 'run_files', 'run_except', 'report', 'format', 'env'] as const
 const RULE_LEVELS: readonly RuleLevel[] = ['off', 'warn', 'error']
 
@@ -723,7 +725,7 @@ function suite(c: Ctx, key: string, raw: unknown): SuiteConfig {
     quarantine: quarantine(c, `${key}.quarantine`, s.quarantine),
   }
   if (path.isAbsolute(out.cwd)) c.fail(`${key}.cwd`, 'must be relative to the project root')
-  for (const k of ['run', 'run_files', 'run_except', 'run_repeat', 'run_copies', 'run_seed', 'mutants', 'report'] as const) if (s[k] !== undefined) out[k] = str(c, `${key}.${k}`, s[k])
+  for (const k of ['run', 'run_files', 'run_except', 'run_repeat', 'run_copies', 'run_seed', 'stop', 'mutants', 'report'] as const) if (s[k] !== undefined) out[k] = str(c, `${key}.${k}`, s[k])
   for (const [k, want] of [['run_repeat', '{n}'], ['run_copies', '{n}'], ['run_seed', '{seed}']] as const) if (out[k] !== undefined && !out[k]!.includes(want)) c.fail(`${key}.${k}`, `must contain ${want}`)
   if (s.format !== undefined) out.format = oneOf(c, `${key}.format`, s.format, REPORT_FORMATS)
   if (s.variants !== undefined && s.variants !== null) {

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { chmodSync, cpSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { detectFrameworks, detectReports, detectStacks, detectStarters, detectSuites, detectTools, suitesOf } from '../src/core/detect.js'
 import { takeGaps } from '../src/core/gaps.js'
+import { loadConfig } from '../src/core/config.js'
 import { initProject } from '../src/engine/init.js'
 import { tempDir } from './helpers/tmp.js'
 
@@ -157,5 +158,35 @@ describe('detectTools and detectStacks', () => {
       { lang: 'tsx', files: 1, grammar: false },
       { lang: 'typescript', files: 1, grammar: true },
     ])
+  })
+})
+
+describe('init with commands', () => {
+  it('writes a command suite for pytest, Vitest and node --test, and lists the project\'s own test commands', () => {
+    const root = tempDir()
+    for (const d of ['py', 'web', 'node']) mkdirSync(path.join(root, d))
+    writeFileSync(path.join(root, 'justfile'), 'test:\n    pytest\n')
+    writeFileSync(path.join(root, 'py/pytest.ini'), '[pytest]\n')
+    writeFileSync(path.join(root, 'web/package.json'), '{"devDependencies":{"vitest":"5"}}')
+    writeFileSync(path.join(root, 'node/package.json'), '{"scripts":{"test":"node --test"}}')
+    const r = initProject(root)
+    expect(r.commands.map((s) => `${s.name}:${s.cwd}`).sort()).toEqual(['node-node-test:node', 'py-pytest:py', 'web-vitest:web'])
+    const text = readFileSync(r.file, 'utf8')
+    expect(text).toContain('#   just test   (justfile:1)')
+    const { suites } = loadConfig(root).config
+    for (const s of Object.values(suites)) {
+      expect(s.runner).toBe('command')
+      expect(s.run).toContain(s.report)
+      expect(s.run_files).toBe(`${s.run} {files}`)
+    }
+    takeGaps()
+  })
+
+  it('writes no suite for a framework that needs an extra package to write a report', () => {
+    const root = tempDir()
+    writeFileSync(path.join(root, 'go.mod'), 'module x\n')
+    expect(initProject(root)).toMatchObject({ suites: [], commands: [] })
+    expect(loadConfig(root).config.suites).toEqual({})
+    takeGaps()
   })
 })
