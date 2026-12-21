@@ -216,7 +216,7 @@ describe('advise detectors', () => {
     const [item] = advise(input(withExt('.exs'), { runner: 'exunit', measurable: { K: false, R: false } })).items
     expect(item!.axes).toEqual(['K', 'R', 'O', 'F', 'P'])
     expect(item!.notMeasurable.map((n) => n.axis)).toEqual(['K', 'R', 'P'])
-    expect(item!.notMeasurable[0]!.reason).toContain('bbyu mutate --suite unit')
+    expect(item!.notMeasurable[0]!.reason).toContain('bbyu quality mutate --suite unit')
     const text = formatAdvise([advise(input(withExt('.exs'), { runner: 'exunit', measurable: { K: false, R: false } }))])
     expect(text).toContain('not measurable yet:\n  K: no frozen mutant set for suite unit yet')
   })
@@ -285,7 +285,7 @@ describe('bbyu advise from the store', () => {
 
   it('says when there is nothing to advise on', async () => {
     const root = tempDir()
-    expect((await bbyu(root, 'advise')).stdout).toBe('no runs yet; use bbyu ingest or bbyu run\n')
+    expect((await bbyu(root, 'advise')).stdout).toBe('no runs yet; use bbyu suite ingest or bbyu suite run\n')
     const r = await bbyu(root, 'advise', '--suite', 'nope')
     expect([r.code, r.stderr]).toEqual([2, expect.stringContaining('no runs for suite nope')])
     expect((await bbyu(root, 'advise', '--frob')).code).toBe(2)

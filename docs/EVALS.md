@@ -1,13 +1,13 @@
 # Evals for bbyu itself
 
-`bbyu selftest` measures bbyu's own judgements (PLAN 9). There are two parts.
+`bbyu gap selftest` measures bbyu's own judgements (PLAN 9). There are two parts.
 Planted smells score the static rules, and hand labels score the model that
 nominates claims.
 
-## Planted smells: `bbyu selftest --target <repo>`
+## Planted smells: `bbyu gap selftest --target <repo>`
 
 ```
-bbyu selftest --target ../hooray-harness [--rules sleep,no-assert] [--max-files 40] [--json]
+bbyu gap selftest --target ../hooray-harness [--rules sleep,no-assert] [--max-files 40] [--json]
 ```
 
 1. **Copy the target.** It copies the target's source files, its config and
@@ -130,13 +130,13 @@ Reviewing the lists:
     imported binding, the common form; the inline gap is logged on
     byu-2ef.13.
 
-## Judge calibration: `bbyu selftest judge`
+## Judge calibration: `bbyu gap selftest judge`
 
 ```
-bbyu selftest judge [--labels eval/labels/pairs.jsonl] [--json]
+bbyu gap selftest judge [--labels eval/labels/pairs.jsonl] [--json]
 ```
 
-This scores the stored nominations (`bbyu claims`) against labels a person
+This scores the stored nominations (`bbyu quality claims`) against labels a person
 wrote. Rates are grouped by rule, model and prompt version, so a prompt
 change shows up as a new row:
 

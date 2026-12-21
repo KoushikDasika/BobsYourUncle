@@ -22,7 +22,7 @@ import { measureLintAxis } from './laxis.js'
 import { lintProject, testFiles } from './lint.js'
 
 /**
- * `bbyu diff [ref]`: the verdict on a change. The tree as it is now (working
+ * `bbyu change diff [ref]`: the verdict on a change. The tree as it is now (working
  * tree, uncommitted edits included) against `ref`, by default the merge base
  * with the default branch.
  */
@@ -256,7 +256,7 @@ class CodeIndex {
 // ---------------------------------------------------------------- the report
 
 function resolveCommit(root: string, ref?: string): string {
-  if (git(root, ['rev-parse', '--is-inside-work-tree']) !== 'true') throw new DiffError('bbyu diff needs a git repository')
+  if (git(root, ['rev-parse', '--is-inside-work-tree']) !== 'true') throw new DiffError('bbyu change diff needs a git repository')
   const commit = ref ? git(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]) : defaultBase(root)
   if (!commit) throw new DiffError(ref ? `no such commit: ${ref}` : 'no base commit: name a ref')
   return commit
@@ -621,17 +621,17 @@ function diffFlakes(root: string, store: Store | null, config: BbyuConfig, views
 const signed = (x: number) => `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(1)} s`
 
 export function formatDiff(r: DiffReport): string {
-  const out: string[] = [`bbyu diff against ${r.base === 'merge-base' ? 'the merge base' : r.base} (${r.commit.slice(0, 7)}): ${r.tests.length} test file${r.tests.length === 1 ? '' : 's'}, ${r.code.length} code file${r.code.length === 1 ? '' : 's'} changed`]
+  const out: string[] = [`bbyu change diff against ${r.base === 'merge-base' ? 'the merge base' : r.base} (${r.commit.slice(0, 7)}): ${r.tests.length} test file${r.tests.length === 1 ? '' : 's'}, ${r.code.length} code file${r.code.length === 1 ? '' : 's'} changed`]
   for (const s of r.seconds) {
     const parts = [`${s.new.tests} new (${s.new.measured} measured)`, `${s.changed.tests} changed (${s.changed.measured} measured at both ends)`, `${s.deleted.tests} deleted`]
     out.push(`seconds: ${s.suite} ${signed(s.seconds)} per run; ${parts.join(', ')}`)
   }
-  if (!r.seconds.length) out.push('seconds: no ledger for the changed tests (run `bbyu run`)')
+  if (!r.seconds.length) out.push('seconds: no ledger for the changed tests (run `bbyu suite run`)')
   out.push(`new findings: ${r.findings.length}`)
   for (const f of r.findings) out.push(`  ${f.file}:${f.line}  ${f.severity}  ${f.rule}  ${f.message}`, `    fix: ${f.fix}`)
   out.push(`weakened: ${r.weakened.length}`)
   for (const w of r.weakened) out.push(`  ${w.file}:${w.line}  ${w.severity}  ${w.kind}  ${w.message}`, `    fix: ${w.fix}`)
-  if (r.kills === null) out.push('new tests against mutants: no mutant set covers the changed code (run `bbyu mutate`)')
+  if (r.kills === null) out.push('new tests against mutants: no mutant set covers the changed code (run `bbyu quality mutate`)')
   else {
     out.push(`new tests against mutants: ${r.kills.length}`)
     for (const k of r.kills) out.push(`  ${k.file} ${k.test}: ${k.unique ? `kills ${k.unique} mutant${k.unique === 1 ? '' : 's'} on the changed lines that no other test kills` : k.kills ? `kills ${k.kills} mutant${k.kills === 1 ? '' : 's'} on the changed lines, all killed by other tests too` : 'kills no mutant on the changed lines'}`)

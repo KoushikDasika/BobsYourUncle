@@ -435,7 +435,7 @@ function loadSubjects(all: TestFacts[], groups: FlakeGroup[]): LoadSubject[] {
   return [...all.map((f) => ({ key: f.test.test, kind: 'test' as const, tests: [f.test.test], failRuns: f.test.failRuns, passRuns: f.test.passRuns })), ...clusters]
 }
 
-/** A test's load associations as conditions, in the words of `bbyu flakes --load`. */
+/** A test's load associations as conditions, in the words of `bbyu flake list --load`. */
 function loadConditions(load: LoadReport, test: string): Condition[] {
   const s = load.subjects.find((x) => x.kind === 'test' && x.subject === test)
   if (!s?.verdict || s.verdict === 'not associated' || s.verdict === 'not measured') return []
@@ -488,7 +488,7 @@ export function floorLine(r: FlakeReport): string {
 /** The one line the ledger prints. */
 export function flakeSummary(r: FlakeReport): string {
   if (!r.flaky.length) return `flakes: none seen; ${floorLine(r)}`
-  return `flakes: ${r.flaky.length} flaky test${r.flaky.length === 1 ? '' : 's'} in ${r.flakyRuns} of ${r.runs} runs (${pct(r.flakyRunRate)}), ${r.secondsLost.toFixed(1)} s lost; bbyu flakes for the record`
+  return `flakes: ${r.flaky.length} flaky test${r.flaky.length === 1 ? '' : 's'} in ${r.flakyRuns} of ${r.runs} runs (${pct(r.flakyRunRate)}), ${r.secondsLost.toFixed(1)} s lost; bbyu flake list for the record`
 }
 
 const headroomLine = (h: Headroom) => `  hardware headroom: ${h.level ?? 'none (red on full hardware)'}${h.change ? `, ${h.change}` : ''} (bbyu probe hardware)`

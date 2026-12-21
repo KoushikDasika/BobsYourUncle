@@ -1,5 +1,5 @@
 /**
- * `bbyu advise` (PLAN 13): map the ledger's hot spots and the open findings to
+ * `bbyu suite advise` (PLAN 13): map the ledger's hot spots and the open findings to
  * the strategy that fits, and print the A/B experiment that would prove it.
  * Detectors read only stored measurements and findings; no model is asked.
  * Advice is a hypothesis: it names the seconds at stake (the time in the
@@ -315,8 +315,8 @@ function proof(cls: RiskClass, measurable: AdviseInput['measurable'], suite: str
   if (cls !== 3 && measurable.R) want.add('R')
   const axes = (['K', 'R', 'O', 'F', 'P', 'miss'] as ProofAxis[]).filter((a) => want.has(a))
   const notMeasurable: Advice['notMeasurable'] = []
-  if (want.has('K') && !measurable.K) notMeasurable.push({ axis: 'K', reason: `no frozen mutant set for suite ${suite} yet (bbyu mutate --suite ${quote(suite)}); bbyu ab gives no same-quality verdict without K` })
-  if (want.has('R') && !measurable.R) notMeasurable.push({ axis: 'R', reason: `no replay case recorded for suite ${suite} (bbyu replay suggest, then bbyu replay add <fix-commit>)` })
+  if (want.has('K') && !measurable.K) notMeasurable.push({ axis: 'K', reason: `no frozen mutant set for suite ${suite} yet (bbyu quality mutate --suite ${quote(suite)}); bbyu ab gives no same-quality verdict without K` })
+  if (want.has('R') && !measurable.R) notMeasurable.push({ axis: 'R', reason: `no replay case recorded for suite ${suite} (bbyu quality replay suggest, then bbyu quality replay add <fix-commit>)` })
   if (want.has('P')) notMeasurable.push({ axis: 'P', reason: 'bbyu ab has no pollution axis yet: run bbyu probe pollution on each arm' })
   if (want.has('miss')) notMeasurable.push({ axis: 'miss', reason: 'bbyu ab does not measure a selection miss rate: keep the full run at merge and count its misses' })
   return { axes, notMeasurable }

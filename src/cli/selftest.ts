@@ -1,4 +1,4 @@
-/** `bbyu selftest --target <repo>` and `bbyu selftest judge` (PLAN 9). */
+/** `bbyu gap selftest --target <repo>` and `bbyu gap selftest judge` (PLAN 9). */
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { nominations } from '../claims/nominations.js'
@@ -7,14 +7,6 @@ import { formatJudge, formatSelftest, noteRuleMisses, parseLabels, scoreJudge, s
 import { Store } from '../store/db.js'
 import { loadConfig } from '../core/config.js'
 import { UsageError, type Args } from './args.js'
-
-export const SELFTEST_USAGE = `  selftest --target <repo> [--rules a,b] [--max-files N] [--json]
-                             plant one smell at a time in a temp copy of the repo's tests: precision
-                             and recall per static rule; the target is only read
-  selftest judge [--labels <file>] [--json]
-                             stored nominations against hand labels (eval/labels/pairs.jsonl):
-                             true-positive and true-negative rates per rule, model and prompt
-`
 
 type Io = { out: (s: string) => void }
 

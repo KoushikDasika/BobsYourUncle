@@ -393,7 +393,7 @@ export function sweepCondition(level: SweepLevel): Condition {
 
 /**
  * Keep the sweep (kind `hardware`, with its headroom) and, for each finding,
- * a hunt-shaped result (kind `flake`), so `bbyu flake repro` and `bbyu flakes`
+ * a hunt-shaped result (kind `flake`), so `bbyu flake repro` and `bbyu flake list`
  * see it like a hunt's.
  */
 function storeSweep(store: Store, config: BbyuConfig, r: SweepReport, levels: SweepLevel[]) {

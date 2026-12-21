@@ -1,0 +1,5 @@
+# bbyu:begin
+[mcp_servers.bbyu]
+command = "bbyu"
+args = ["mcp"]
+# bbyu:end

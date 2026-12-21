@@ -1,13 +1,14 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import type { Check } from '../report/doctor.js'
 import { fileURLToPath } from 'node:url'
 import { git } from '../core/git.js'
 import { excludeLocally } from '../engine/init.js'
-import type { Harness } from './hook.js'
+import { HOOK_WORDS, type Harness } from './hook.js'
 
 /**
- * `bbyu install <harness> [--shared]` and `bbyu uninstall <harness>`.
+ * `bbyu harness install <harness> [--shared]` and `bbyu harness uninstall <harness>`.
  *
  * Local by default: files go into `.git/info/exclude`, and a file git tracks is
  * never edited (that needs `--shared`). Every file is written so a second
@@ -28,6 +29,8 @@ export interface InstallOptions {
   write?: boolean
   /** The argv that runs bbyu; defaults to `bbyu` when it is on PATH, else this install's node and bin. */
   argv?: string[]
+  /** Rewrites a command line to the current spellings; with --write, the hooray install applies it to verify.commands. */
+  current?: (command: string) => string
 }
 
 export interface InstallResult {
@@ -51,13 +54,13 @@ export const AGENTS_SECTION = `${MD_BEGIN}
 
 This repo's tests are measured and guarded by \`bbyu\`. It reports, never blocks.
 
-- At the start of a task run \`bbyu prime --files <the files you will change>\` (or the \`bbyu_prime\` tool) to see what the suite costs, the rules new tests meet and the tests that already reach those files.
-- After you edit a test, bbyu may add up to three lines: a new tier-0 finding or a weakened test (assertion removed or loosened, skip added, timeout raised, test deleted while its code stays). Fix it, or record why with \`bbyu ack <id> "<reason>"\` for a finding.
+- At the start of a task run \`bbyu harness prime --files <the files you will change>\` (or the \`bbyu_prime\` tool) to see what the suite costs, the rules new tests meet and the tests that already reach those files.
+- After you edit a test, bbyu may add up to three lines: a new tier-0 finding or a weakened test (assertion removed or loosened, skip added, timeout raised, test deleted while its code stays). Fix it, or record why with \`bbyu finding ack <id> "<reason>"\` for a finding.
 - Never weaken or delete a test to get green. A deletion needs a kill matrix behind it.
-- Before you finish: \`bbyu check --new\` must pass. \`bbyu diff\` gives the verdict on your change.
-- When a bbyu note is wrong, record it with \`bbyu ack <id> --false-positive "<why>"\` (or the \`bbyu_ack\` tool with \`false_positive\`).
-- When bbyu misses something or cannot handle this repository, record it with \`bbyu gap add <kind> [--rule R] [--lang L] "<what>"\` (or the \`bbyu_gap_add\` tool); \`bbyu gaps\` lists them.
-- Record gaps; never send them. Sending one to bbyu's maintainers is for a person, with \`bbyu report\` (the \`bbyu_report_draft\` tool only drafts).
+- Before you finish: \`bbyu check --new\` must pass. \`bbyu change diff\` gives the verdict on your change.
+- When a bbyu note is wrong, record it with \`bbyu finding ack <id> --false-positive "<why>"\` (or the \`bbyu_ack\` tool with \`false_positive\`).
+- When bbyu misses something or cannot handle this repository, record it with \`bbyu gap add <kind> [--rule R] [--lang L] "<what>"\` (or the \`bbyu_gap_add\` tool); \`bbyu gap list\` lists them.
+- Record gaps; never send them. Sending one to bbyu's maintainers is for a person, with \`bbyu gap report\` (the \`bbyu_report_draft\` tool only drafts).
 ${MD_END}
 `
 
@@ -92,8 +95,11 @@ export function setBlock(text: string, begin: string, end: string, block: string
   return rest ? `${rest.replace(/\n*$/, '\n\n')}${block}` : block
 }
 
+/** The words after bbyu's own argv that run its MCP server (PLAN 15). */
+export const MCP_WORDS = ['harness', 'mcp'] as const
+
 function hookArgv(argv: string[], event: string, harness: Harness): string[] {
-  return [...argv, 'hook', event, '--harness', harness]
+  return [...argv, ...HOOK_WORDS, event, '--harness', harness]
 }
 
 const shellQuote = (a: string) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`)
@@ -147,7 +153,7 @@ const CLAUDE_EVENTS: [string, string | undefined, Event, number][] = [
 export function claudeHooks(argv: string[], harness: Harness = 'claude'): HookGroups {
   const [command, ...rest] = argv
   return Object.fromEntries(
-    CLAUDE_EVENTS.map(([name, matcher, event, timeout]) => [name, [{ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command, args: [...rest, 'hook', event, '--harness', harness], timeout }] }]]),
+    CLAUDE_EVENTS.map(([name, matcher, event, timeout]) => [name, [{ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command, args: [...rest, ...HOOK_WORDS, event, '--harness', harness], timeout }] }]]),
   )
 }
 
@@ -175,12 +181,12 @@ export function grokHooks(argv: string[]): HookGroups {
 
 function tomlMcpBlock(argv: string[]): string {
   const [command, ...rest] = argv
-  return `${HASH_BEGIN}\n[mcp_servers.bbyu]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify([...rest, 'mcp'])}\n${HASH_END}\n`
+  return `${HASH_BEGIN}\n[mcp_servers.bbyu]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify([...rest, ...MCP_WORDS])}\n${HASH_END}\n`
 }
 
-/** The OpenCode plugin: runs `bbyu hook` on its events and hands the notes to the model. */
+/** The OpenCode plugin: runs `bbyu harness hook` on its events and hands the notes to the model. */
 export function opencodePlugin(argv: string[]): string {
-  return `// bbyu (BobsYourUncle) OpenCode plugin, written by \`bbyu install opencode\`. Report only; never blocks.
+  return `// bbyu (BobsYourUncle) OpenCode plugin, written by \`bbyu harness install opencode\`. Report only; never blocks.
 import { execFile } from "node:child_process"
 
 const ARGV = ${JSON.stringify(argv)}
@@ -188,7 +194,7 @@ const EDIT_TOOL = /(^|_)(edit|write|patch|apply_patch|multiedit|bash|shell)$/i
 
 function bbyu(cwd, event, payload) {
   return new Promise((resolve) => {
-    const child = execFile(ARGV[0], [...ARGV.slice(1), "hook", event, "--harness", "opencode"], { cwd, timeout: 60000 }, (err, stdout) => resolve(err ? "" : String(stdout || "").trim()))
+    const child = execFile(ARGV[0], [...ARGV.slice(1), ${HOOK_WORDS.map((w) => JSON.stringify(w)).join(', ')}, event, "--harness", "opencode"], { cwd, timeout: 60000 }, (err, stdout) => resolve(err ? "" : String(stdout || "").trim()))
     child.stdin?.end(JSON.stringify(payload ?? {}))
   })
 }
@@ -313,7 +319,7 @@ function installClaude(w: Writer, argv: string[]): void {
   if (w.allowed('.mcp.json', 'MCP server')) {
     const mcp = readJson(path.join(w.root, '.mcp.json'))
     const [command, ...rest] = argv
-    mcp.mcpServers = { ...((mcp.mcpServers as object | undefined) ?? {}), bbyu: { command, args: [...rest, 'mcp'] } }
+    mcp.mcpServers = { ...((mcp.mcpServers as object | undefined) ?? {}), bbyu: { command, args: [...rest, ...MCP_WORDS] } }
     w.write('.mcp.json', json(mcp))
     w.lines.push('added the bbyu MCP server to .mcp.json')
   }
@@ -366,22 +372,35 @@ function installHooray(w: Writer, opts: InstallOptions, manifest: Manifest): voi
   const rel = 'hooray.json'
   const cfg = readJson(path.join(w.root, rel))
   const verify = (cfg.verify && typeof cfg.verify === 'object' ? cfg.verify : {}) as { commands?: unknown }
-  const commands = Array.isArray(verify.commands) ? (verify.commands as unknown[]) : []
-  if (commands.includes(VERIFY_LINE)) {
-    w.lines.push(`hooray.json verify.commands already runs \`${VERIFY_LINE}\``)
-    return
-  }
+  const { rewritten, stale } = respelled(verify.commands, opts.current)
+  const has = rewritten.includes(VERIFY_LINE)
+  if (has) w.lines.push(`hooray.json verify.commands already runs \`${VERIFY_LINE}\``)
   if (!opts.write) {
-    w.lines.push(`add \`${VERIFY_LINE}\` to hooray.json verify.commands (or re-run with --write)`)
+    w.lines.push(...unwritten(has, stale))
     return
   }
-  cfg.verify = { ...verify, commands: [...commands, VERIFY_LINE] }
+  if (has && !stale) return
+  cfg.verify = { ...verify, commands: has ? rewritten : [...rewritten, VERIFY_LINE] }
   const existed = existsSync(path.join(w.root, rel))
   writeFileSync(path.join(w.root, rel), json(cfg))
   if (!existed) w.created.push(rel)
   w.touched.push(rel)
-  manifest.hooray = { created: [], touched: [], verify: true }
+  if (stale) w.lines.push(`rewrote ${stale} hooray.json verify line(s) to the current spellings`)
+  if (has) return
+  manifest.hooray = { ...(manifest.hooray ?? { created: [], touched: [] }), verify: true }
   w.lines.push(`added \`${VERIFY_LINE}\` to hooray.json verify.commands`)
+}
+
+/** Gate lines with their old spellings rewritten: a line from before the groups keeps working; --write brings it to the current spelling. */
+function respelled(commands: unknown, current: InstallOptions['current']): { rewritten: unknown[]; stale: number } {
+  const was = Array.isArray(commands) ? (commands as unknown[]) : []
+  const rewritten = was.map((c) => (typeof c === 'string' && current ? current(c) : c))
+  return { rewritten, stale: rewritten.filter((c, i) => c !== was[i]).length }
+}
+
+/** What the hooray install says when it may not write hooray.json. */
+function unwritten(has: boolean, stale: number): string[] {
+  return [...(has ? [] : [`add \`${VERIFY_LINE}\` to hooray.json verify.commands (or re-run with --write)`]), ...(stale ? [`hooray.json verify.commands has ${stale} line(s) with an old spelling; they still run, and --write rewrites them`] : [])]
 }
 
 export function install(root: string, harness: Harness, opts: InstallOptions = {}): InstallResult {
@@ -456,7 +475,7 @@ export function uninstall(root: string, harness: Harness): InstallResult {
     if (others.has(rel)) {
       // The last install to use a file bbyu created removes it.
       if (created.has(rel)) for (const m of Object.values(manifest)) if (m !== mine && m.touched.includes(rel)) m.created = [...new Set([...m.created, rel])].sort()
-      lines.push(`kept ${rel}: another harness's bbyu install uses it`)
+      lines.push(`kept ${rel}: another harness's install of bbyu uses it`)
       continue
     }
     const before = readFileSync(file, 'utf8')
@@ -475,4 +494,73 @@ export function uninstall(root: string, harness: Harness): InstallResult {
   else rmSync(manifestFile(root), { force: true })
   excludeBlock(root, harness, [])
   return { lines }
+}
+
+// ---------------------------------------------------------------- old spellings in what install wrote
+
+/** The bbyu command lines in a file install wrote: the text of a Markdown file, the command and args of a JSON, TOML or OpenCode entry. */
+export function commandLines(rel: string, text: string): string[] {
+  if (rel.endsWith('.md')) return [text]
+  if (rel.endsWith('.toml')) {
+    const m = /command = (".*")\nargs = (\[.*\])/.exec(text)
+    return m ? [[JSON.parse(m[1]!) as string, ...(JSON.parse(m[2]!) as string[])].join(' ')] : []
+  }
+  if (rel.endsWith('.js')) {
+    const argv = /const ARGV = (\[.*\])/.exec(text)
+    const words = /\.\.\.ARGV\.slice\(1\), ((?:"[^"]*", )*)event/.exec(text)
+    return argv && words ? [[...(JSON.parse(argv[1]!) as string[]), ...(JSON.parse(`[${words[1]!.replace(/, $/, '')}]`) as string[]), '<event>'].join(' ')] : []
+  }
+  return rel.endsWith('.json') ? jsonCommandLines(text) : []
+}
+
+/** Every `command` (with its `args`) in a JSON file. */
+function jsonCommandLines(text: string): string[] {
+  const out: string[] = []
+  const walk = (v: unknown): void => {
+    if (Array.isArray(v)) v.forEach(walk)
+    else if (v && typeof v === 'object') {
+      const o = v as { command?: unknown; args?: unknown }
+      if (typeof o.command === 'string') out.push([o.command, ...(Array.isArray(o.args) ? o.args.filter((a): a is string => typeof a === 'string') : [])].join(' '))
+      Object.values(o).forEach(walk)
+    }
+  }
+  try {
+    walk(JSON.parse(text))
+  } catch {
+    /* not JSON any more: nothing of ours to read */
+  }
+  return out
+}
+
+type Stale = (text: string) => { old: string; now: string }[]
+
+/** A gate's command lines: hooray.json verify.commands. */
+function gateLines(root: string): string[] {
+  const verify = readJson(path.join(root, 'hooray.json')).verify as { commands?: unknown } | undefined
+  return Array.isArray(verify?.commands) ? verify.commands.filter((c): c is string => typeof c === 'string') : []
+}
+
+/**
+ * `bbyu repo doctor`: each file install wrote, and each gate line, that still
+ * holds an old spelling (PLAN 15). It still runs, so it never fails doctor;
+ * the check names the command that rewrites it.
+ */
+export function installedChecks(root: string, stale: Stale, current: (command: string) => string): Check[] {
+  const out: Check[] = []
+  let files = 0
+  for (const [harness, m] of Object.entries(readManifest(root))) {
+    for (const rel of m.touched) {
+      const file = path.join(root, rel)
+      if (rel === 'hooray.json' || !existsSync(file)) continue
+      files++
+      const found = stale(commandLines(rel, readFileSync(file, 'utf8')).join('\n'))
+      if (found.length) out.push({ name: `installed ${rel}`, ok: true, warn: true, detail: `old spelling ${found.map((f) => `\`${f.old}\` (now \`${f.now}\`)`).join(', ')}; it still runs until 1.0, and \`bbyu harness install ${harness}${isTracked(root, rel) ? ' --shared' : ''}\` rewrites it` })
+    }
+  }
+  for (const cmd of gateLines(root)) {
+    const now = current(cmd)
+    if (now !== cmd) out.push({ name: 'gate hooray.json', ok: true, warn: true, detail: `old spelling \`${cmd}\` (now \`${now}\`); it still runs until 1.0, and \`bbyu harness install hooray --write\` rewrites it` })
+  }
+  if (!out.length && files) out.push({ name: 'installed', ok: true, detail: `${files} file(s), current spellings` })
+  return out
 }

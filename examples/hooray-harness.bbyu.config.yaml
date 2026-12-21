@@ -1,5 +1,5 @@
 # bbyu config for hooray-harness (pilot, docs/PILOT.md). Copy to the repo root
-# as bbyu.config.yaml, or to .bbyu/config.yaml after `bbyu init --local`.
+# as bbyu.config.yaml, or to .bbyu/config.yaml after `bbyu repo init --local`.
 suites:
   unit:
     runner: exunit

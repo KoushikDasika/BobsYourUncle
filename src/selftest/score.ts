@@ -1,5 +1,5 @@
 /**
- * `bbyu selftest` (PLAN 9): evidence that bbyu's own judgements are right.
+ * `bbyu gap selftest` (PLAN 9): evidence that bbyu's own judgements are right.
  *
  * - Injected smells: the target's test files are copied to a temp directory
  *   (the target is only read). The untouched copy is the negative set: every

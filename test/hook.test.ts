@@ -97,7 +97,7 @@ describe('bbyu hook', () => {
     const lines = JSON.parse(r.stdout).hookSpecificOutput.additionalContext.split('\n') as string[]
     expect(lines).toHaveLength(3)
     expect(lines.every((l) => /^bbyu \S+ .+ Fix: /.test(l))).toBe(true)
-    expect(lines[2]).toMatch(/\(and \d+ more: run `bbyu diff`\)$/)
+    expect(lines[2]).toMatch(/\(and \d+ more: run `bbyu change diff`\)$/)
   })
 
   it('keeps the baseline across a resumed session and starts a new one on startup', async () => {
@@ -137,7 +137,7 @@ describe('bbyu hook', () => {
     await runHook(root, 'guard', 'claude', '')
     const lines = JSON.parse(await runHook(root, 'prompt-submit', 'claude', '{}')).hookSpecificOutput.additionalContext.split('\n') as string[]
     expect(lines).toHaveLength(3)
-    expect(lines[2]).toMatch(/\(and \d+ more: run `bbyu diff`\)$/)
+    expect(lines[2]).toMatch(/\(and \d+ more: run `bbyu change diff`\)$/)
   })
 
   it('snapshots a repository that has no commit yet', () => {
@@ -203,7 +203,7 @@ describe('bbyu hook turn-end: a background flake hunt of the changed tests', () 
     await runHook(root, 'turn-end', 'claude', '{}', deps)
     release()
     expect(started).toEqual([])
-    expect(context(await runHook(root, 'prompt-submit', 'claude', '{}'))).toBe(`bbyu flake hunt not started on 1 changed test file: another bbyu run holds suite toy (pid ${process.pid})`)
+    expect(context(await runHook(root, 'prompt-submit', 'claude', '{}'))).toBe(`bbyu flake hunt not started on 1 changed test file: another bbyu process holds suite toy (pid ${process.pid})`)
     expect(suiteHolder(root, 'toy')).toBeNull()
   })
 
@@ -228,7 +228,7 @@ describe('bbyu hook turn-end: a background flake hunt of the changed tests', () 
     const lines = context(await runHook(root, 'prompt-submit', 'claude', '{}')).split('\n')
     expect(lines).toHaveLength(3)
     for (const l of lines) expect(l).toMatch(/^bbyu flaky self-pollution tests\/z_self\.tests › \w+: fails 2\/2 under .+; repro: bbyu flake repro bbyu-[0-9a-f]+\. Fix: Restore /)
-    expect(lines[2]).toMatch(/\(and 1 more: run `bbyu diff`\)$/)
+    expect(lines[2]).toMatch(/\(and 1 more: run `bbyu change diff`\)$/)
     // Said once: nothing waits for the prompt after.
     expect(await runHook(root, 'prompt-submit', 'claude', '{}')).toBe('')
   })
@@ -336,7 +336,7 @@ describe('bbyu prime', () => {
     const root = tempRepo()
     // With neither a config nor a store, prime only points at triage (tested in triage.test.ts).
     writeFileSync(path.join(root, 'bbyu.config.yaml'), 'suites: {}\n')
-    expect((await bbyu(root, 'prime')).stdout).toContain('\nsuites:\n  none configured (bbyu init)\nbudgets: ')
+    expect((await bbyu(root, 'prime')).stdout).toContain('\nsuites:\n  none configured (bbyu repo init)\nbudgets: ')
   })
 
   it('shows measured cost and top findings once the store has them', async () => {

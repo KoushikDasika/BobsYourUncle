@@ -1,4 +1,4 @@
-/** `bbyu claims …` (PLAN 6.3, 6.4): the host agent reads and judges; bbyu stores and convicts. */
+/** `bbyu quality claims …` (PLAN 6.3, 6.4): the host agent reads and judges; bbyu stores and convicts. */
 import { loadConfig, type BbyuConfig } from '../core/config.js'
 import { convictNominations, proposeWeakOracle, type ConvictionResult } from '../claims/convict.js'
 import { httpEmbedder } from '../claims/embed.js'
@@ -7,14 +7,6 @@ import { answerPairs, candidatePairs, pairQuestion, PAIR_QUESTION } from '../cla
 import { CLAIM_FORMAT, CLAIM_PROMPT_VERSION, ClaimsError, pendingClaims, setClaims } from '../claims/store.js'
 import { Store } from '../store/db.js'
 import { UsageError, type Args } from './args.js'
-
-export const CLAIMS_USAGE = `  claims pending|set|pairs|judge|convict|weak-oracle|nominations [--suite S] [--json]
-                             semantic nominations (needs \`inference: on\`): the agent writes one claim per
-                             test (pending, set --data JSON), judges similar pairs (pairs [--cross-layer]
-                             [--threshold T], judge --data JSON) and proposes bugs a test should catch
-                             (weak-oracle --data JSON). convict [--id N ...] runs the experiment; only a
-                             confirmed nomination becomes a finding a gate sees
-`
 
 /** The yes or no questions the skill gives the agent, by step. */
 export const CLAIM_QUESTIONS = {

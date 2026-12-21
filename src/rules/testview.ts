@@ -3,7 +3,7 @@ import { calls, descendants, stringValue, type Call } from './syntax.js'
 import type { Lang, ParsedFile } from './types.js'
 
 /**
- * What a test file says, as `bbyu diff` compares it: each case with its
+ * What a test file says, as `bbyu change diff` compares it: each case with its
  * assertions, its marks (skip, only, fixme, tags) and its limits (timeouts,
  * retries), plus the marks, limits and exclusions that apply to the whole file.
  */

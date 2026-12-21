@@ -1,5 +1,5 @@
 /**
- * Redaction for `bbyu report` (PLAN 14.3): whatever leaves the machine has no
+ * Redaction for `bbyu gap report` (PLAN 14.3): whatever leaves the machine has no
  * source, no paths, no test names, no repository, remote or branch names, no
  * user or host name, no home directory, and no values of environment variables
  * or of config settings that are not bbyu's own words.

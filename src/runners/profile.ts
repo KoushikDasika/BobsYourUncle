@@ -340,7 +340,7 @@ export function profileResource(spec: ProfileConfig): 'cpu' | 'memory' | 'gpu' |
   return null
 }
 
-/** One hardware control on this machine, for `bbyu doctor`. */
+/** One hardware control on this machine, for `bbyu repo doctor`. */
 export interface Control {
   name: string
   available: boolean

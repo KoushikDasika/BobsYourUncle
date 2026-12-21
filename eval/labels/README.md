@@ -1,7 +1,7 @@
 # Judge-calibration labels
 
-`bbyu selftest judge` scores the semantic judge (the host agent answering
-`bbyu claims judge` and proposing `bbyu claims weak-oracle` bugs) against
+`bbyu gap selftest judge` scores the semantic judge (the host agent answering
+`bbyu quality claims judge` and proposing `bbyu quality claims weak-oracle` bugs) against
 these labels. See [docs/EVALS.md](../../docs/EVALS.md) for how the rates are
 computed.
 
@@ -15,7 +15,7 @@ with `#` are skipped.
 {"kind":"oracle","test":"game/tests/unit/score_test.gd › test_resets","label":"weak"}
 ```
 
-- **Test names** use the key that `bbyu claims pending` prints:
+- **Test names** use the key that `bbyu quality claims pending` prints:
   `<file> › <name>`, plus ` [<project>]` for a Playwright project.
 - **`pair`** means two tests prove the same behaviour (`duplicate`) or not
   (`distinct`). The order of `a` and `b` does not matter.

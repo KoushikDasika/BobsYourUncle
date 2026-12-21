@@ -203,7 +203,7 @@ function restore(tree: string, saved: Saved) {
 }
 
 function applyCheck(tree: string, patch: string): string | null {
-  if (!patch.trim()) return 'no patch is stored for this case; record it again with `bbyu replay add <commit>`'
+  if (!patch.trim()) return 'no patch is stored for this case; record it again with `bbyu quality replay add <commit>`'
   try {
     execFileSync('git', ['apply', '--check', '-'], { cwd: tree, input: patch, stdio: ['pipe', 'ignore', 'pipe'] })
     return null
@@ -354,12 +354,12 @@ export function counts(results: readonly ReplayResult[]): Record<ReplayOutcome, 
   return out
 }
 
-/** `bbyu replay run`: every case against the current tree (HEAD plus uncommitted changes), in a scratch worktree. */
+/** `bbyu quality replay run`: every case against the current tree (HEAD plus uncommitted changes), in a scratch worktree. */
 export async function replaySuite(root: string, store: Store, config: BbyuConfig, suite: string, opts: { timeoutSeconds?: number } = {}): Promise<ReplayReport> {
   const sc = config.suites[suite]
   if (!sc) throw new ReplayError(`no suite ${suite} in config`)
   const cases = listCases(store, suite)
-  if (!cases.length) throw new ReplayError(`suite ${suite} has no replay cases; record one with \`bbyu replay add <fix-commit>\` (see \`bbyu replay suggest\`)`)
+  if (!cases.length) throw new ReplayError(`suite ${suite} has no replay cases; record one with \`bbyu quality replay add <fix-commit>\` (see \`bbyu quality replay suggest\`)`)
   const tree = createWorktree(root, 'HEAD', `replay-${suite.replace(/[^A-Za-z0-9._-]/g, '')}`)
   try {
     applyWorkingChanges(root, tree)
@@ -398,18 +398,18 @@ export function formatOrderScore(s: OrderScore): string {
 
 export function formatReplay(r: ReplayReport): string {
   const c = r.counts
-  const L = [`bbyu replay ${r.suite}: ${r.cases.length} case(s): ${c.caught} caught, ${c.missed} missed, ${c.stale} stale, ${c.error} broken (baseline run #${r.baselineRunId})`]
+  const L = [`bbyu quality replay ${r.suite}: ${r.cases.length} case(s): ${c.caught} caught, ${c.missed} missed, ${c.stale} stale, ${c.error} broken (baseline run #${r.baselineRunId})`]
   for (const x of r.cases) {
     const by = x.catchers.length ? ` by ${x.catchers.slice(0, 3).join(', ')}${x.catchers.length > 3 ? ` and ${x.catchers.length - 3} more` : ''}` : ''
     L.push(`  ${x.outcome.padEnd(6)} ${caseLabel(x)}${by}${x.detail ? ` (${x.detail})` : ''}`)
   }
-  if (c.stale) L.push(`  ${c.stale} stale case(s): the reverted code has changed since the fix. Re-record with \`bbyu replay add <commit> --paths …\` once you know which part still applies.`)
+  if (c.stale) L.push(`  ${c.stale} stale case(s): the reverted code has changed since the fix. Re-record with \`bbyu quality replay add <commit> --paths …\` once you know which part still applies.`)
   L.push(`  order: ${formatOrderScore(r.order)}`)
   return L.join('\n') + '\n'
 }
 
 export function formatCases(cases: readonly ReplayCase[], last: Map<number, ReplayOutcome>): string {
-  if (!cases.length) return 'no replay cases; see `bbyu replay suggest`\n'
+  if (!cases.length) return 'no replay cases; see `bbyu quality replay suggest`\n'
   return cases.map((c) => `#${c.id} ${caseLabel(c)} (${c.files.join(', ')})${last.has(c.id) ? ` last: ${last.get(c.id)}` : ''}`).join('\n') + '\n'
 }
 
@@ -425,7 +425,7 @@ export function lastOutcomes(store: Store, suite: string): Map<number, ReplayOut
 export function formatSuggestions(s: readonly Suggestion[]): string {
   if (!s.length) return 'no candidate fix commits (subject says fix, bug or regress, and the commit changes both tests and code)\n'
   const L = s.map((x) => `${short(x.commit)} ${x.subject} [${x.suite}: ${x.code.length} code, ${x.tests.length} test file(s)]${x.recorded ? ' (recorded)' : ''}`)
-  L.push('Confirm a case with `bbyu replay add <commit>`; nothing was recorded.')
+  L.push('Confirm a case with `bbyu quality replay add <commit>`; nothing was recorded.')
   return L.join('\n') + '\n'
 }
 

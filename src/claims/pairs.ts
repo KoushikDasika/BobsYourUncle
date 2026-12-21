@@ -132,7 +132,7 @@ export function recordPair(store: Store, root: string, config: BbyuConfig, p: Ca
     data: { dearer: p.dearer, cheaper: p.cheaper, files, similarity: p.similarity },
     file: normalizePath(path.join(cwd, p.dearer.file)),
     message: `${p.dearer.test} (${p.dearer.seconds.toFixed(2)} s${p.dearer.layer ? `, ${p.dearer.layer}` : ''}) and ${p.cheaper.test} (${p.cheaper.seconds.toFixed(2)} s${p.cheaper.layer ? `, ${p.cheaper.layer}` : ''}) may hold the same claim: ${a.critique}`,
-    fix: 'Unconfirmed. `bbyu claims convict` switches the dearer test off and compares the kill sets on the claim\'s code before anything is reported.',
+    fix: 'Unconfirmed. `bbyu quality claims convict` switches the dearer test off and compares the kill sets on the claim\'s code before anything is reported.',
   })
 }
 

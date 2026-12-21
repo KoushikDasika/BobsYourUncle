@@ -202,11 +202,11 @@ export function formatMatrix(r: MatrixReport, head: string, top = 20): string {
 }
 
 /**
- * The `bbyu ledger --value` section: kills, unique kills, unique kills per second
+ * The `bbyu suite ledger --value` section: kills, unique kills, unique kills per second
  * and marginal kills for the ledger's slowest tests, then the curve and dead weight.
  */
 export function formatValue(r: (MatrixReport & { setId: number }) | null, slowest: { file: string; case: string; project: string }[], top = 10): string {
-  if (!r) return '  value: no kill matrix yet (bbyu mutate --matrix)\n'
+  if (!r) return '  value: no kill matrix yet (bbyu quality mutate --matrix)\n'
   const L = [`  value (kill matrix, set #${r.setId}, ${r.mutants} mutants): subsuming score ${pct(r.subsuming.score)}, raw score ${pct(r.score)}`]
   const byLabel = new Map(r.tests.map((t) => [t.label, t]))
   const rows = slowest.map((t) => byLabel.get(`${t.file} › ${t.case}${t.project ? ` [${t.project}]` : ''}`)).filter((t): t is TestValue => !!t)

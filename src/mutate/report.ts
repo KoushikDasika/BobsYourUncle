@@ -30,7 +30,7 @@ export function changedSince(root: string, cwd: string, ref: string): string[] {
   return [...new Set([...fromTop, ...untracked.split('\0').filter(Boolean).map(normalizePath)])]
 }
 
-/** `bbyu mutate`: build or reuse the frozen set for the working tree and measure its kills. */
+/** `bbyu quality mutate`: build or reuse the frozen set for the working tree and measure its kills. */
 export async function mutateSuite(root: string, store: Store, config: BbyuConfig, suite: string, opts: { cap: number; seed: number; since?: string }): Promise<MutateReport> {
   const sc = config.suites[suite]
   const since = opts.since ? changedSince(root, sc.cwd, opts.since) : undefined

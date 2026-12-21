@@ -408,10 +408,10 @@ describe('load against flakes', () => {
 describe('sampling outside bbyu, and retention', () => {
   it('bbyu sample writes a file that ingest --samples attaches to the run', async () => {
     const root = tempDir()
-    const r = await bbyu(root, 'sample', '--out', 'load/samples.json', '--every', '100', '--', process.execPath, '-e', 'setTimeout(() => console.log("done"), 350)')
+    const r = await bbyu(root, 'suite', 'sample', '--out', 'load/samples.json', '--every', '100', '--', process.execPath, '-e', 'setTimeout(() => console.log("done"), 350)')
     expect(r.code).toBe(0)
     expect(r.stdout).toBe('done\n')
-    expect(r.stderr).toMatch(/^bbyu sample: \d+ samples every 100 ms into load\/samples\.json; the command exited 0/)
+    expect(r.stderr).toMatch(/^bbyu suite sample: \d+ samples every 100 ms into load\/samples\.json; the command exited 0/)
     const file = JSON.parse(readFileSync(path.join(root, 'load/samples.json'), 'utf8')) as { version: number; samples: unknown[]; started_at: number }
     expect(file.version).toBe(1)
     expect(file.samples.length).toBeGreaterThanOrEqual(3)

@@ -40,7 +40,7 @@ async function json(root: string, ...argv: string[]) {
   return { code: r.code, body: JSON.parse(r.stdout) }
 }
 
-describe('bbyu replay add', () => {
+describe('bbyu quality replay add', () => {
   it('stores the reverse patch of the non-test part of a fix', async () => {
     const { root, rounding } = fixedToy()
     const r = await json(root, 'replay', 'add', rounding.slice(0, 8))
@@ -70,7 +70,7 @@ describe('bbyu replay add', () => {
   })
 })
 
-describe('bbyu replay suggest', () => {
+describe('bbyu quality replay suggest', () => {
   it('lists fix commits that touch tests and code, and changes nothing in the store', async () => {
     const { root, rounding, limit } = fixedToy()
     const before = await bbyu(root, 'replay', 'suggest')
@@ -79,7 +79,7 @@ describe('bbyu replay suggest', () => {
     expect(before.stdout).toBe(
       `${limit.slice(0, 7)} Limit regression: allow three [toy: 1 code, 1 test file(s)]\n` +
         `${rounding.slice(0, 7)} Fix rounding bug in totals [toy: 1 code, 1 test file(s)]\n` +
-        'Confirm a case with `bbyu replay add <commit>`; nothing was recorded.\n',
+        'Confirm a case with `bbyu quality replay add <commit>`; nothing was recorded.\n',
     )
 
     await bbyu(root, 'replay', 'add', rounding)
@@ -102,7 +102,7 @@ describe('bbyu replay suggest', () => {
   })
 })
 
-describe('bbyu replay run', () => {
+describe('bbyu quality replay run', () => {
   it('reports both recorded fixes caught, by the tests that came with them', async () => {
     const { root, rounding, limit } = fixedToy()
     await bbyu(root, 'replay', 'add', rounding)

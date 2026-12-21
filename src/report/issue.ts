@@ -45,7 +45,7 @@ const KIND_TEXT: Record<GapKind, KindText> = {
     title: (k) => `unsupported runner: ${k[0]}`,
     happened: (k) => `bbyu found a test runner it cannot run or ingest: ${k[0]}.`,
     expected: (k) => `bbyu runs or ingests ${k[0]} suites, or says what to do with them.`,
-    reproduce: (k) => `bbyu triage (or bbyu init) in a repository with a ${k[0]} suite.`,
+    reproduce: (k) => `bbyu triage (or bbyu repo init) in a repository with a ${k[0]} suite.`,
   },
   'unsupported-language': {
     title: (k) => `no rules for ${k[0]} tests`,
@@ -63,7 +63,7 @@ const KIND_TEXT: Record<GapKind, KindText> = {
     title: (k) => `${k[0]} report data not read: ${k.slice(1).join(' ')}`,
     happened: (k) => `A ${k[0]} report held data bbyu did not read (${k.slice(1).join(' ')}).`,
     expected: (k) => `bbyu reads every part of a ${k[0]} report that bears on time or outcome, or says what it skips.`,
-    reproduce: (k) => `bbyu ingest of a ${k[0]} report written by the framework in Environment.`,
+    reproduce: (k) => `bbyu suite ingest of a ${k[0]} report written by the framework in Environment.`,
   },
   'axis-not-measured': {
     title: (k) => `A/B axis ${k[0]} not measured (${k[1] ?? 'unknown'})`,
@@ -75,19 +75,19 @@ const KIND_TEXT: Record<GapKind, KindText> = {
     title: (k) => `false positive: ${k[0]} (${k[1] ?? 'any'})`,
     happened: (k) => `Rule ${k[0]} reported a finding the reporter judged wrong.`,
     expected: (k) => `${k[0]} does not fire on this code.`,
-    reproduce: (k, snip) => (snip ? `bbyu lint on the snippet in Evidence: ${k[0]} fires on it.` : `No snippet was included. The reporter can add one with bbyu report --include-snippet <finding id>.`),
+    reproduce: (k, snip) => (snip ? `bbyu lint on the snippet in Evidence: ${k[0]} fires on it.` : `No snippet was included. The reporter can add one with bbyu gap report --include-snippet <finding id>.`),
   },
   'rule-miss': {
     title: (k) => `rule miss: ${k[0]} (${k[1] ?? 'any'})`,
-    happened: (k) => `Rule ${k[0]} missed smells that bbyu selftest planted (recall under feedback.min_recall).`,
+    happened: (k) => `Rule ${k[0]} missed smells that bbyu gap selftest planted (recall under feedback.min_recall).`,
     expected: (k) => `${k[0]} finds the planted smell.`,
-    reproduce: (k) => `bbyu selftest --target on ${k[1] ?? 'the stack in Environment'} tests.`,
+    reproduce: (k) => `bbyu gap selftest --target on ${k[1] ?? 'the stack in Environment'} tests.`,
   },
   'fix-not-idiomatic': {
     title: (k) => `fix not idiomatic: ${k[0]} (${k[1] ?? 'any'})`,
     happened: (k) => `The fix bbyu gives for ${k[0]} is not idiomatic in ${k[1] ?? 'this stack'}.`,
     expected: () => "The fix uses the stack's own construct.",
-    reproduce: (k) => `bbyu explain ${k[0]}.`,
+    reproduce: (k) => `bbyu finding explain ${k[0]}.`,
   },
   crash: {
     title: (k) => `crash: ${k[0]}`,
@@ -278,7 +278,7 @@ export function buildIssue(gap: GapRow, env: Environment, version: string, ctx: 
 
 /** A comment for an issue that already has this fingerprint: the new environment and counts. */
 export function commentBody(issue: Issue): string {
-  return [`Seen again by bbyu report.`, '', `### ${'bbyu version and commit'}`, '', issue.sections.version, '', '### Environment', '', issue.sections.environment, '', '### Counts', '', issue.sections.counts, ''].join('\n')
+  return [`Seen again by bbyu gap report.`, '', `### ${'bbyu version and commit'}`, '', issue.sections.version, '', '### Environment', '', issue.sections.environment, '', '### Counts', '', issue.sections.counts, ''].join('\n')
 }
 
 /** `owner/name` from package.json's repository, or null. */
@@ -310,7 +310,7 @@ export function issueUrl(repo: string, issue: Issue, max = URL_MAX): { url: stri
     if (!cut.length && url.length + part.length <= max) url += part
     else {
       cut.push(s.id)
-      const note = `&${s.id}=${encodeURIComponent(`(cut: too long for a link; bbyu report --print ${issue.fingerprint} prints it)`)}`
+      const note = `&${s.id}=${encodeURIComponent(`(cut: too long for a link; bbyu gap report --print ${issue.fingerprint} prints it)`)}`
       if (url.length + note.length <= max) url += note
     }
   }

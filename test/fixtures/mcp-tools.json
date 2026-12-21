@@ -1,0 +1,432 @@
+[
+  {
+    "name": "bbyu_prime",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Files you are about to change, relative to the repo root."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "bbyu_triage",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "bbyu_status",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "bbyu_findings",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "new": {
+          "type": "boolean",
+          "description": "Only findings that are new since the baseline."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "bbyu_explain",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string",
+          "description": "A finding id or a rule id."
+        }
+      },
+      "required": [
+        "target"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "bbyu_ack",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The finding id."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why it is intentional, or why it is wrong."
+        },
+        "false_positive": {
+          "type": "boolean",
+          "description": "The finding is wrong: also record it as a rule-false-positive gap."
+        }
+      },
+      "required": [
+        "id",
+        "reason"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "bbyu_gaps",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "all": {
+          "type": "boolean",
+          "description": "Include dismissed gaps."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "bbyu_report_draft",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fingerprint": {
+          "type": "string",
+          "description": "A gap fingerprint from bbyu_gaps; leave out for the open gaps seen most."
+        },
+        "snippet": {
+          "type": "string",
+          "description": "A finding id whose flagged lines (at most 30) go in the Evidence section; only when the person asked for it."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "bbyu_gap_add",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "unsupported-runner",
+            "unsupported-language",
+            "parse-error",
+            "ingest-loss",
+            "axis-not-measured",
+            "rule-false-positive",
+            "rule-miss",
+            "fix-not-idiomatic",
+            "crash",
+            "slow",
+            "other"
+          ],
+          "description": "The kind of gap."
+        },
+        "text": {
+          "type": "string",
+          "description": "What happened, in a sentence."
+        },
+        "rule": {
+          "type": "string",
+          "description": "The rule id, for a rule kind."
+        },
+        "lang": {
+          "type": "string",
+          "description": "The language: elixir, gdscript, javascript, or one bbyu does not support."
+        }
+      },
+      "required": [
+        "kind",
+        "text"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "bbyu_ledger",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "suite": {
+          "type": "string",
+          "description": "The suite; every suite when left out."
+        },
+        "top": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many slowest tests and files to list."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "bbyu_flakes",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "suite": {
+          "type": "string",
+          "description": "The suite; every suite when left out."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "bbyu_flake_hunt",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "suite": {
+          "type": "string",
+          "description": "The suite; needed when there are several."
+        },
+        "tests": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Test files or file:name, relative to the suite directory."
+        },
+        "changed": {
+          "type": "boolean",
+          "description": "Hunt the test files changed against the default branch."
+        },
+        "budget": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Seconds of test runs the hunt may spend."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "bbyu_flake_repro",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The flaky finding id (bbyu-xxxxx)."
+        },
+        "reps": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many runs."
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "bbyu_flake_verify",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The flaky finding id."
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "bbyu_flake_nominate",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The flaky finding id."
+        },
+        "class": {
+          "type": "string",
+          "description": "The cause class."
+        },
+        "model": {
+          "type": "string",
+          "description": "The model that made the call."
+        },
+        "critique": {
+          "type": "string",
+          "description": "Why: the line in the failure or the test that points to the class."
+        }
+      },
+      "required": [
+        "id",
+        "class",
+        "model"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "bbyu_diff",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string",
+          "description": "The git ref to compare against."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "bbyu_ab_last",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "suite": {
+          "type": "string",
+          "description": "Only experiments on this suite."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "bbyu_advise",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "suite": {
+          "type": "string",
+          "description": "The suite; every suite when left out."
+        },
+        "top": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "At most this many items per suite."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "bbyu_claims_pending",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "suite": {
+          "type": "string",
+          "description": "The suite; needed when there are several."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "At most this many tests."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "bbyu_claims_set",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "suite": {
+          "type": "string",
+          "description": "The suite; needed when there are several."
+        },
+        "claims": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "description": "The claims, as bbyu_claims_pending describes them."
+        }
+      },
+      "required": [
+        "claims"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "bbyu_claims_pairs",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "suite": {
+          "type": "string",
+          "description": "The suite; needed when there are several."
+        },
+        "cross_layer": {
+          "type": "boolean",
+          "description": "Only pairs whose tests sit in different declared layers."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "bbyu_claims_judge",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "suite": {
+          "type": "string",
+          "description": "The suite; needed when there are several."
+        },
+        "answers": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "description": "One answer per pair."
+        }
+      },
+      "required": [
+        "answers"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "bbyu_weak_oracle",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "suite": {
+          "type": "string",
+          "description": "The suite; needed when there are several."
+        },
+        "proposal": {
+          "type": "object",
+          "description": "The test and the bug, as above."
+        }
+      },
+      "required": [
+        "proposal"
+      ],
+      "additionalProperties": false
+    }
+  }
+]

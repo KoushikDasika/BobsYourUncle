@@ -1,7 +1,7 @@
 /**
- * `bbyu sample --out <file> -- <command>`: sample the host's load around any
+ * `bbyu suite sample --out <file> -- <command>`: sample the host's load around any
  * command, for CI where bbyu does not start the run (docs/FLAKINESS.md 14.1).
- * `bbyu ingest --samples <file>` attaches the file to the run it ingests.
+ * `bbyu suite ingest --samples <file>` attaches the file to the run it ingests.
  */
 import { spawn } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -10,15 +10,9 @@ import { loadConfig } from '../core/config.js'
 import { METRICS, startSampling, type Sample, type SamplerOptions } from '../runners/sampler.js'
 import { UsageError, type Args } from './args.js'
 
-export const SAMPLE_USAGE = `  sample --out <file> [--every MS] -- <command> [args...]
-                             run a command and sample the host's load around it (CPU, pressure, memory,
-                             GPU; own and foreign) into <file>; exits with the command's code.
-                             \`bbyu ingest <report> --samples <file>\` attaches it to the ingested run
-`
-
 export const SAMPLES_VERSION = 1
 
-/** What `bbyu sample` writes. */
+/** What `bbyu suite sample` writes. */
 export interface SamplesFile {
   version: number
   /** Epoch ms when the command started: offsets count from here. */
@@ -85,6 +79,6 @@ export async function sampleCli(args: Args, root: string, io: { out(s: string): 
   const dest = path.resolve(root, out)
   mkdirSync(path.dirname(dest), { recursive: true })
   writeFileSync(dest, JSON.stringify(file) + '\n')
-  io.err(`bbyu sample: ${file.samples.length} samples every ${sampleMs} ms into ${path.relative(root, dest) || dest}; the command exited ${file.exit_code ?? 'by signal'}\n`)
+  io.err(`bbyu suite sample: ${file.samples.length} samples every ${sampleMs} ms into ${path.relative(root, dest) || dest}; the command exited ${file.exit_code ?? 'by signal'}\n`)
   return file.exit_code ?? 1
 }

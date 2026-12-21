@@ -122,7 +122,7 @@ class JunitReader {
 /**
  * A JUnit `timestamp` as epoch ms. Without a zone it is the writer's local
  * time (GdUnit4, Surefire), read here in this machine's zone: right when the
- * report was written on this machine, which `bbyu run` checks against the run.
+ * report was written on this machine, which `bbyu suite run` checks against the run.
  */
 export function parseStamp(text: string | undefined): number | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/.exec(text?.trim() ?? '')

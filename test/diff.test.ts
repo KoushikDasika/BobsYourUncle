@@ -191,7 +191,7 @@ function junit(cases: { name: string; file: string; seconds: number }[]): string
 
 function schema(): object {
   const readme = readFileSync(path.join(REPO, 'README.md'), 'utf8')
-  const section = readme.slice(readme.indexOf('### `bbyu diff`'))
+  const section = readme.slice(readme.indexOf('### `bbyu change diff`'))
   return JSON.parse(/```json\n([\s\S]*?)```/.exec(section)![1]!)
 }
 
@@ -325,10 +325,10 @@ describe('bbyu diff', () => {
 
   it('fails cleanly outside a repository and on an unknown ref', async () => {
     const { root } = project()
-    const bad = await bbyu(root, 'diff', 'no-such-ref')
-    expect(bad).toMatchObject({ code: 1, stderr: 'bbyu diff: no such commit: no-such-ref\n' })
+    const bad = await bbyu(root, 'change', 'diff', 'no-such-ref')
+    expect(bad).toMatchObject({ code: 1, stderr: 'bbyu change diff: no such commit: no-such-ref\n' })
     expect((await bbyu(root, 'diff', 'a', 'b')).code).toBe(2)
     rmSync(path.join(root, '.git'), { recursive: true, force: true })
-    expect((await bbyu(root, 'diff')).stderr).toBe('bbyu diff: bbyu diff needs a git repository\n')
+    expect((await bbyu(root, 'change', 'diff')).stderr).toBe('bbyu change diff: bbyu change diff needs a git repository\n')
   })
 })

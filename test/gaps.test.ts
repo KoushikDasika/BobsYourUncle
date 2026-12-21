@@ -277,10 +277,10 @@ describe('a crash', () => {
     const g = rows[0]!
     expect(g.count).toBe(2)
     expect(g.key).toMatch(/^TypeError:[0-9a-f]{10}$/)
-    expect(g.detail).toMatch(/^command doctor; /)
+    expect(g.detail).toMatch(/^command repo-doctor; /)
     expect(g.detail).not.toContain('zqcanary7731')
     expect(g.detail).not.toContain(root)
-    const frames = g.detail.replace(/^command doctor; /, '').split(' < ')
+    const frames = g.detail.replace(/^command repo-doctor; /, '').split(' < ')
     expect(frames.length).toBeGreaterThan(0)
     for (const f of frames) expect(f).toMatch(/^[\w.$<>[\] -]+@(src|test)\/[\w./-]+:\d+$/)
     expect(frames.some((f) => f.includes('@src/cli/main.ts:'))).toBe(true)
@@ -335,8 +335,8 @@ describe('agents can reach the gap record', () => {
     expect(names).toContain('bbyu_gap_add')
     const add = TOOLS.find((t) => t.name === 'bbyu_gap_add')!
     expect(add.argv({ kind: 'other', text: 'it hung' })).toEqual(['gap', 'add', 'other', 'it hung'])
-    expect(TOOLS.find((t) => t.name === 'bbyu_gaps')!.argv({})).toEqual(['gaps', '--json'])
-    expect(AGENTS_SECTION).toContain('bbyu ack <id> --false-positive')
+    expect(TOOLS.find((t) => t.name === 'bbyu_gaps')!.argv({})).toEqual(['gap', 'list', '--json'])
+    expect(AGENTS_SECTION).toContain('bbyu finding ack <id> --false-positive')
     expect(AGENTS_SECTION).toContain('bbyu gap add <kind>')
   })
 })

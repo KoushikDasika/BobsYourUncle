@@ -193,7 +193,7 @@ describe('bbyu selftest judge', () => {
   it('prints the hand-computed rates', async () => {
     const root = tempDir()
     seed(root)
-    const r = await bbyu(root, 'selftest', 'judge', '--labels', LABELS)
+    const r = await bbyu(root, 'gap', 'selftest', 'judge', '--labels', LABELS)
     expect(r.stderr).toBe('')
     expect(r.code).toBe(0)
     expect(r.stdout).toBe(

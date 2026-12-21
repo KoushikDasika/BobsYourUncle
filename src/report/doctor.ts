@@ -13,6 +13,8 @@ export interface Check {
   name: string
   ok: boolean
   detail: string
+  /** Works, but is worth a look: an installed file that holds an old spelling (PLAN 15). Never fails doctor. */
+  warn?: boolean
 }
 
 export function nodeVersionOk(version = process.versions.node): boolean {
@@ -47,7 +49,7 @@ function containerChecks(loaded: LoadedConfig | null, root: string, which?: (too
 
 /** Open gaps by kind (PLAN 14.2): what bbyu could not handle here. A gap is bbyu's to fix, so it never fails doctor. */
 function gapChecks(gaps: readonly { kind: string; count: number }[]): Check[] {
-  const out: Check[] = [{ name: 'gaps', ok: true, detail: gaps.length ? `${gaps.length} open (bbyu gaps)` : 'none open' }]
+  const out: Check[] = [{ name: 'gaps', ok: true, detail: gaps.length ? `${gaps.length} open (bbyu gap list)` : 'none open' }]
   for (const kind of GAP_KINDS) {
     const of = gaps.filter((g) => g.kind === kind)
     if (of.length) out.push({ name: `  gap ${kind}`, ok: true, detail: `${of.length} open, seen ${of.reduce((n, g) => n + g.count, 0)} times` })

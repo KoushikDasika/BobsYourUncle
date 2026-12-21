@@ -1,20 +1,10 @@
-/** `bbyu replay add|list|suggest|run` (PLAN 4.1, axis R). */
+/** `bbyu quality replay add|list|suggest|run` (PLAN 4.1, axis R). */
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { loadConfig, type BbyuConfig } from '../core/config.js'
 import { addCase, formatCases, formatReplay, formatSuggestions, lastOutcomes, listCases, replaySuite, suggestCases } from '../engine/replay.js'
 import { Store } from '../store/db.js'
 import { UsageError, type Args } from './args.js'
-
-export const REPLAY_USAGE = `  replay add <fix-commit> [--suite S] [--paths p ...]
-                             record a past fix: the reverse patch of its non-test part
-  replay list [--suite S] [--json]
-  replay suggest [--limit N] [--json]
-                             candidate fix commits for a person to confirm; records nothing
-  replay run [--suite S] [--timeout S] [--json]
-                             revert each fix in a scratch worktree and run the tests it maps to:
-                             caught, missed or stale; exit 1 when a case is missed
-`
 
 const pickSuite = (config: BbyuConfig, only: string | undefined, what: string) => {
   const names = Object.keys(config.suites)

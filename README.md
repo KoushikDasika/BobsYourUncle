@@ -22,7 +22,7 @@ pnpm install      # also builds dist/
 node bin/bbyu.js --help
 ```
 
-State lives in `.bbyu/` (git-ignored; `bbyu init` and `bbyu triage` add it to `.git/info/exclude`).
+State lives in `.bbyu/` (git-ignored; `bbyu repo init` and `bbyu triage` add it to `.git/info/exclude`).
 
 In a repository bbyu has never seen, start with `bbyu triage`: what bbyu finds
 there, what it can do per suite, where the time and the risk probably are, what
@@ -30,47 +30,115 @@ to run next, and what it could not do. It needs no config and starts no test.
 
 ## Commands
 
+bbyu groups its commands under nine nouns, each answering one question, and
+keeps four shortcuts for the commands typed every day: `bbyu triage`,
+`bbyu check`, `bbyu ab` and `bbyu lint`. `bbyu help` prints the groups,
+`bbyu help <group>` (or `bbyu <group> --help`) one group with each command's
+usage, and `bbyu help --all` everything. `bbyu <group>` alone runs `list` where
+the group has one. This table is generated from the command table in
+`src/cli/commands.ts` (`bbyu help --markdown`).
+
+<!-- bbyu:commands:begin -->
 | Command | What it does |
 |---|---|
-| `bbyu triage [--run] [--selftest] [--json] [--out file]` | First contact, in five parts: what bbyu found (stacks, frameworks bbyu runs and cannot run with their evidence, suites with test files and cases, how tests are started today, reports on disk, native linters and mutation tools); a run/ingest/rules/lint/mutation/flakes/ab matrix per suite; where the time and the risk probably are (the ledger headline from reports on disk, advice from stored runs, the recommended rules' findings); a ladder of commands with rough costs; and the gaps met. Every line about the suite is marked `static`, `measured` or `not measured`. Writes only `.bbyu/`; `--run` runs each suite once under `ab.max_load`; `--selftest` adds precision and recall per rule. See [PLAN 14.1](docs/PLAN.md) |
-| `bbyu init [--local] [--force]` | Write `bbyu.config.yaml` (or `.bbyu/config.yaml` with `--local`) with detected ExUnit, GdUnit4 and Playwright suites (the same detection as `triage`, five directories down, fixtures and templates left out) |
-| `bbyu doctor [--profile P [--suite S] [--probe]]` | Check Node, config, store and each suite's `cwd`; lists open gaps by kind, and the container backend's engine, limits and image when it is on. `--profile` prints the command profile P resolves to; `--probe` starts the image under it and prints the limits as the container sees them |
-| `bbyu status` | One line: suites, tests, runs, open findings, open gaps |
-| `bbyu ingest <report>... --suite S --format F [--commit SHA] [--samples FILE]` | Store one run from a report, or from several (one per shard: results concatenated, a test in two reports kept as two attempts); `--commit` joins a CI report to the history of that commit's tree (see [`bbyu flakes`](#bbyu-flakes)); `--samples` attaches the load `bbyu sample` recorded around it. Formats: `junit`, `playwright-json` (files resolved against the report's `rootDir`, relative to the suite's `cwd`), `playwright-list` (each failure block's error kept), `shard-times`; `stryker` and `muex` store a mutant set with its kills |
-| `bbyu ledger [--suite S] [--top N] [--last N] [--value] [--json]` | Measured cost per suite; `--value` adds what each test is worth from the last kill matrix |
-| `bbyu run <suite> [--variant V] [--reps N] [--timeout S] [--profile P]` | Run a suite, record wall and CPU time, load, cores, commit and code tree, ingest its report. Samples the host's load while it runs and prints one load line (see [Load](#load)). `--profile` runs it on reduced hardware, records the profile on the run and scales the timeout |
-| `bbyu sample --out FILE [--every MS] -- <command>` | Run any command and sample the host's load around it, for CI runs bbyu does not start; exits with the command's code |
-| `bbyu flakes [--suite S] [--load] [--json]` | The flake record from stored runs: flip rates with 95% intervals, seconds lost, co-failure clusters, conditions, and the detection floor. `--load` adds each flaky test's association with the load sampled during its runs. See [`bbyu flakes`](#bbyu-flakes) |
-| `bbyu flake hunt [--suite S] [--tests <file[:name]>...] [--changed] [--budget S] [--reps N] [--json]` · `flake repro <id>` · `flake verify <id>` · `flake nominate <id> --class C --model M` | Run flaky tests under the conditions that provoke each cause class (twice in one process, order, one core, CPU quota, stress, parallel copies, zone, clock, seed, sandbox), name the class, and keep a command that reproduces the failure; `verify` reruns it until the recorded fail rate is ruled out, and refuses a change that only hides the flake; `nominate` (with `inference: on`) takes an agent's class for a flake no hunt classed and shows it only when that class's perturbations reproduce the failure. See [docs/PROBES.md](docs/PROBES.md#flake-hunt-name-the-cause-keep-a-repro) |
-| `bbyu mutate [--suite S] [--since ref] [--cap N] [--json]` | Freeze a mutant set for the code tree and run it: killed, timed out, survived, invalid |
-| `bbyu mutate --matrix [--suite S] [--sample N] [--cap N] [--json]` | Kill matrix: every mapped test on each sampled mutant, no early stop; unique kills per second, greedy order, budget curve, dead weight |
-| `bbyu ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--flake-reps N] [--profile P] [--image I] [--json]` | A/B experiment: speed-up with a 95% interval and the quality axes. `--flake-reps` adds untimed repetitions, each with its own order seed, for F and O only. `--profile` runs both arms' repetitions on one hardware profile, and the verdict says which. Under the container backend both arms run in one image id; `--image` pins it when the two trees would build different ones |
-| `bbyu advise [--suite S] [--top N] [--last N] [--json]` | Hot spots mapped to the strategy playbook (PLAN 13), slowest stake first: the tests, the seconds at stake, the native construct for the suite's stack, and the `bbyu ab` command with the axes its risk class needs. See [`bbyu advise`](#bbyu-advise) |
-| `bbyu diff [ref] [--json]` | Verdict on a change against `ref` (default: the merge base with the default branch): seconds added per suite, new findings, weakened tests, and whether each new test kills a mutant on the changed lines that no other test kills |
-| `bbyu lint [paths] [--changed] [--stdin --stdin-filename F] [--format text\|json\|sarif\|github]` | Static rules on test files, like a linter; writes nothing. `--print-docs` prints `docs/RULES.md` |
-| `bbyu scan` | Lint every test file and record findings in the store |
-| `bbyu findings [--new] [--unconfirmed] [--json]` | Open findings (scans first); `--new`: new or worse since the baseline; `--unconfirmed` adds nominations no experiment has confirmed |
-| `bbyu explain <id>` | A finding's rule, why it matters, its status and its diagnostics |
-| `bbyu ack <id> [--false-positive] <reason>` | Hide a finding until it gets worse; `--false-positive` also records it as a `rule-false-positive` gap, as does a suppression whose reason starts `fp:` |
-| `bbyu gaps [--all] [--json]` · `bbyu gap add <kind> [--rule R] [--lang L] <text>` · `bbyu gap dismiss <fingerprint> <reason>` | The gap record: what bbyu could not handle here (unsupported runners and languages, parse errors, lost report data, unmeasured axes, false positives, misses, crashes, slow hooks), one row per fingerprint with a count. Fingerprints and details hold nothing from the project. See [PLAN 14.2](docs/PLAN.md) |
-| `bbyu report [<fingerprint>...] [--all] [--print \| --open \| --send] [--yes] [--include-snippet <finding id>] [--note <text>] [--json]` | A gap as a redacted GitHub issue with fixed sections, a `[<fingerprint>]` title and labels. `--print` (the default) prints it with a pre-filled link and sends nothing; `--open` opens the link and `--send` files it with `gh` (or comments on the issue that has its fingerprint), both after asking. See [docs/FEEDBACK.md](docs/FEEDBACK.md) |
-| `bbyu baseline` | Record every open finding as known |
-| `bbyu check [--new] [--json]` | Exit 1 on (new) high or medium findings; the command for a gate. `--json` prints `{ok, new, findings}` |
-| `bbyu ab --last [--suite S] [--json]` | The last finished A/B experiment |
-| `bbyu prime [--files a b …]` | Start-of-task brief: each suite's measured cost, budgets, active rules, top findings, and the tests that already reach the named files |
-| `bbyu hook <event> --harness H` | The hook contract: reads the harness's JSON on stdin, prints its envelope, never blocks, always exits 0 |
-| `bbyu install <harness> [--shared] [--write]` | Wire bbyu into Claude Code, Codex, OpenCode, Grok Build or HoorayHarness. Local by default |
-| `bbyu uninstall <harness>` | Take out exactly what install wrote |
-| `bbyu replay add <fix-commit> [--suite S] [--paths p …]` | Record a past bug fix as a replay case: the reverse patch of its non-test part |
-| `bbyu replay suggest [--limit N] [--json]` | Commits that look like fixes (subject says fix, bug or regress; changes tests and code), for a person to confirm. Records nothing |
-| `bbyu replay run [--suite S] [--timeout S] [--json]` · `replay list` | Revert each fix in a scratch worktree and run its tests: `caught`, `missed`, `stale` or `error` (broken). Exit 1 when a case is missed |
-| `bbyu probe hardware [--suite S] [--profiles a,b,c] [--reps N] [--json]` | Run the suite under each hardware profile (fewer cores, a CPU quota, a memory cap, a busy GPU), most hardware first. Per test: the fail rate at each level and the weakest it survived. A failure at or above `ci_profile` is a `flaky` finding; below it, headroom. See [docs/PROBES.md](docs/PROBES.md#probe-hardware-the-level-at-which-each-test-starts-to-fail) |
-| `bbyu probe hermetic\|order\|pollution\|display\|memo [--suite S] [--seeds K] [--json]` | Runtime probes: a sandbox with no network or writable disk, shuffled order with victim and polluter named, state a test leaves behind, which GdUnit4 files pass headless, results GdUnit4 cases recompute (`probe.memo`). Findings are `measured`; see [docs/PROBES.md](docs/PROBES.md) |
-| `bbyu claims pending\|set\|pairs\|judge\|convict\|weak-oracle\|nominations [--suite S] [--json]` | Semantic nominations the host agent makes over MCP, each confirmed or dropped by a run. Needs `inference: on` |
-| `bbyu selftest --target <repo> [--rules a,b] [--max-files N] [--json]` · `selftest judge [--labels file]` | bbyu's own evals: precision and recall per static rule from smells planted in a temp copy of the repo (the repo is only read), and the semantic judge's true-positive and true-negative rates against hand labels. See [docs/EVALS.md](docs/EVALS.md) |
-| `bbyu mcp` | MCP server over stdio: `bbyu_prime`, `bbyu_triage`, `bbyu_status`, `bbyu_findings`, `bbyu_explain`, `bbyu_ack` (with `false_positive`), the gap tools `bbyu_gaps`, `bbyu_gap_add` and `bbyu_report_draft` (which only drafts), `bbyu_ledger`, `bbyu_flakes`, the flake tools `bbyu_flake_hunt`, `bbyu_flake_repro`, `bbyu_flake_verify` and `bbyu_flake_nominate`, `bbyu_diff`, `bbyu_ab_last`, `bbyu_advise`, and the claim tools `bbyu_claims_pending`, `bbyu_claims_set`, `bbyu_claims_pairs`, `bbyu_claims_judge`, `bbyu_weak_oracle` |
+| **repo** | What is here, and is bbyu set up? |
+| `bbyu repo triage [--run] [--selftest] [--json] [--out <file>]` (shortcut `bbyu triage`) | first contact: what bbyu finds here, what it can do, what to run next |
+| `bbyu repo init [--local] [--force]` | write a starter config and exclude .bbyu/ from git |
+| `bbyu repo doctor` | check Node, config, store, each suite's cwd and the installed files |
+| `bbyu repo status` | one-line summary, with the open gap count |
+| **change** | Is this change good? |
+| `bbyu change check [--new] [--json]` (shortcut `bbyu check`) | exit 1 on (new) high or medium findings: the command for a gate |
+| `bbyu change diff [ref] [--json]` | verdict on a change: seconds added, new findings, weakened tests |
+| `bbyu change ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--flake-reps N] [--seed N] [--speed-only] [--allow-code-diff] [--keep] [--timeout S] [--profile P] [--image I] [--json]` (shortcut `bbyu ab`) | A/B experiment: speed-up with a 95% CI and the quality axes |
+| **suite** | What does the suite cost, and what next? |
+| `bbyu suite run <suite> [--variant V] [--reps N] [--timeout S] [--profile P]` | run a suite, record its conditions and ingest its report |
+| `bbyu suite ingest <report>... --suite S --format junit\|playwright-json\|playwright-list\|shard-times [--variant V] [--commit SHA] [--samples FILE]` | store a report as a run, or import a mutation report |
+| `bbyu suite sample --out <file> [--every MS] -- <command> [args...]` | sample the host's load around any command, for CI |
+| `bbyu suite ledger [--suite S] [--top N] [--last N] [--value] [--json]` | measured cost: concentration, slowest tests and files, layers |
+| `bbyu suite advise [--suite S] [--top N] [--last N] [--json]` | hot spots mapped to strategies, slowest stake first |
+| **quality** | What do the tests catch? |
+| `bbyu quality mutate [--suite S] [--since ref] [--cap N] [--json]` | the frozen mutant set and its kills; --matrix for the kill matrix |
+| `bbyu quality replay add <fix-commit> [--suite S] [--paths p ...]` | past fixes reverted: does the suite catch each bug again? |
+| `bbyu quality claims pending\|set\|pairs\|judge\|convict\|weak-oracle\|nominations [--suite S] [--json]` | semantic nominations the agent writes and bbyu convicts |
+| **flake** | Which tests flip, and why? |
+| `bbyu flake list [--suite S] [--load] [--json]` | the flake record: flip rates, seconds lost, clusters, conditions |
+| `bbyu flake hunt [--suite S] [--tests <file[:name]>...] [--changed] [--budget SECONDS] [--reps N] [--json]` | rerun flaky tests under the conditions that provoke each cause class |
+| `bbyu flake repro <id> [--reps N] [--json]` | rerun a hunt's repro condition and print its shell command |
+| `bbyu flake verify <id> [--json]` | after a fix: rerun the repro until it rules out the recorded fail rate |
+| `bbyu flake nominate <id> --class C --model M [--critique TEXT] [--json]` | nominate a cause class for a flake no hunt classed |
+| **probe** | What does the suite depend on? |
+| `bbyu probe hardware [--suite S] [--profiles a,b,c] [--reps N] [--json]` | the whole suite under each hardware profile, most hardware first |
+| `bbyu probe hermetic [--suite S] [--json]` | the tests that need the network or disk outside the suite |
+| `bbyu probe order [--suite S] [--seeds K] [--json]` | shuffled order: order-dependent tests with victim and polluter |
+| `bbyu probe pollution [--suite S] [--json]` | the state each test leaves behind |
+| `bbyu probe display [--suite S] [--alone] [--json]` | which suites pass headless |
+| `bbyu probe memo [--suite S] [--json]` | results the cases recompute |
+| **finding** | What is wrong in the test code? |
+| `bbyu finding lint [paths] [--changed] [--stdin --stdin-filename F] [--format text\|json\|sarif\|github] [--with-native] [--lint-report <tool>=<file> ...]` (shortcut `bbyu lint`) | static rules on test files; no store, no prior run |
+| `bbyu finding scan [--lint-report <tool>=<file> ...]` | lint with every configured lint source and record findings |
+| `bbyu finding list [--new] [--unconfirmed] [--json]` | open findings (scans first); --new for new or worse since the baseline |
+| `bbyu finding explain <id>` | a finding, its rule, its idiom and each place it occurs |
+| `bbyu finding ack <id> [--false-positive] <reason>` | hide a finding until it gets worse |
+| `bbyu finding baseline` | record every open finding as known |
+| **gap** | Where does bbyu fall short here? |
+| `bbyu gap list [--all] [--json]` | what bbyu could not handle here, by kind |
+| `bbyu gap add <kind> [--rule R] [--lang L] <text>` | record a gap by hand |
+| `bbyu gap dismiss <fingerprint> <reason>` | close a gap for this repository |
+| `bbyu gap report [<fingerprint>...] [--all] [--print \| --open \| --send] [--yes] [--include-snippet <finding id>...] [--note <text>] [--json]` | a gap as a redacted GitHub issue; sends nothing unless you send it |
+| `bbyu gap selftest --target <repo> [--rules a,b] [--max-files N] [--json]` | bbyu's own precision and recall on a repository's tests |
+| **harness** | How do agents reach bbyu? |
+| `bbyu harness prime [--files a b ...]` | start-of-task brief: suite cost, budgets, rules, top findings |
+| `bbyu harness hook <session-start\|post-tool\|prompt-submit\|turn-end> --harness claude\|codex\|opencode\|grok\|hooray` | read a harness's hook JSON on stdin and print its envelope |
+| `bbyu harness install <harness> [--shared] [--write]` | wire bbyu into a harness |
+| `bbyu harness uninstall <harness>` | take out what install wrote |
+| `bbyu harness mcp` | MCP server over stdio |
 
-**No telemetry.** bbyu sends nothing on its own. No hook, gate or MCP tool sends anything, and the only commands that send anything are `bbyu report --open`, which opens a link in your browser, and `bbyu report --send`, which files an issue with `gh`. Both show you the redacted issue and ask first. A report holds no source, paths, test names, repository, branch, user or host names; see [docs/FEEDBACK.md](docs/FEEDBACK.md).
+Old spellings keep working until 1.0 at the earliest; each prints one line on stderr naming the new one (never with `--json`, and never for `hook` and `mcp`).
+
+| Old | New |
+|---|---|
+| `bbyu init` | `bbyu repo init` |
+| `bbyu doctor` | `bbyu repo doctor` |
+| `bbyu status` | `bbyu repo status` |
+| `bbyu diff` | `bbyu change diff` |
+| `bbyu run` | `bbyu suite run` |
+| `bbyu ingest` | `bbyu suite ingest` |
+| `bbyu sample` | `bbyu suite sample` |
+| `bbyu ledger` | `bbyu suite ledger` |
+| `bbyu advise` | `bbyu suite advise` |
+| `bbyu mutate` | `bbyu quality mutate` |
+| `bbyu replay` | `bbyu quality replay` |
+| `bbyu claims` | `bbyu quality claims` |
+| `bbyu flakes` | `bbyu flake list` |
+| `bbyu scan` | `bbyu finding scan` |
+| `bbyu findings` | `bbyu finding list` |
+| `bbyu explain` | `bbyu finding explain` |
+| `bbyu ack` | `bbyu finding ack` |
+| `bbyu baseline` | `bbyu finding baseline` |
+| `bbyu gaps` | `bbyu gap list` |
+| `bbyu report` | `bbyu gap report` |
+| `bbyu selftest` | `bbyu gap selftest` |
+| `bbyu prime` | `bbyu harness prime` |
+| `bbyu hook` | `bbyu harness hook` |
+| `bbyu install` | `bbyu harness install` |
+| `bbyu uninstall` | `bbyu harness uninstall` |
+| `bbyu mcp` | `bbyu harness mcp` |
+<!-- bbyu:commands:end -->
+
+More on some of them:
+
+- `bbyu triage` reports in five parts: what bbyu found (stacks, frameworks bbyu runs and cannot run with their evidence, suites with test files and cases, how tests are started today, reports on disk, native linters and mutation tools); a run/ingest/rules/lint/mutation/flakes/ab matrix per suite; where the time and the risk probably are (the ledger headline from reports on disk, advice from stored runs, the recommended rules' findings); a ladder of commands with rough costs; and the gaps met. Every line about the suite is marked `static`, `measured` or `not measured`. It writes only `.bbyu/`; `--run` runs each suite once under `ab.max_load`; `--selftest` adds precision and recall per rule. See [PLAN 14.1](docs/PLAN.md).
+- `bbyu repo init` writes `bbyu.config.yaml` (or `.bbyu/config.yaml` with `--local`) with the detected ExUnit, GdUnit4 and Playwright suites (the same detection as `triage`, five directories down, fixtures and templates left out).
+- `bbyu repo doctor` also lists open gaps by kind, the container backend's engine, limits and image when it is on, and each installed file or `hooray.json` gate line that still holds an old spelling, with the command that rewrites it.
+- `bbyu suite ingest` stores one run from a report, or from several (one per shard: results concatenated, a test in two reports kept as two attempts); `--commit` joins a CI report to the history of that commit's tree (see [`bbyu flake list`](#bbyu-flake-list)). Formats: `junit`, `playwright-json` (files resolved against the report's `rootDir`, relative to the suite's `cwd`), `playwright-list` (each failure block's error kept), `shard-times`; `stryker` and `muex` store a mutant set with its kills.
+- `bbyu suite run` records wall and CPU time, load, cores, commit and code tree, and samples the host's load while the suite runs (see [Load](#load)). `--profile` records the profile on the run and scales the timeout.
+- `bbyu flake hunt` provokes each cause class (twice in one process, order, one core, CPU quota, stress, parallel copies, zone, clock, seed, sandbox) and keeps a command that reproduces the failure. See [docs/PROBES.md](docs/PROBES.md#flake-hunt-name-the-cause-keep-a-repro).
+- `bbyu gap list` is the gap record: what bbyu could not handle here (unsupported runners and languages, parse errors, lost report data, unmeasured axes, false positives, misses, crashes, slow hooks), one row per fingerprint with a count. Fingerprints and details hold nothing from the project. A suppression whose reason starts `fp:` records a `rule-false-positive` gap, as `bbyu finding ack --false-positive` does. See [PLAN 14.2](docs/PLAN.md).
+- `bbyu gap report` drafts a gap as a redacted GitHub issue with fixed sections, a `[<fingerprint>]` title and labels; `--send` files it with `gh`, or comments on the issue that already has its fingerprint. See [docs/FEEDBACK.md](docs/FEEDBACK.md).
+- `bbyu gap selftest` is bbyu's own evals. See [docs/EVALS.md](docs/EVALS.md).
+- `bbyu harness mcp` serves `bbyu_prime`, `bbyu_triage`, `bbyu_status`, `bbyu_findings`, `bbyu_explain`, `bbyu_ack` (with `false_positive`), the gap tools `bbyu_gaps`, `bbyu_gap_add` and `bbyu_report_draft` (which only drafts), `bbyu_ledger`, `bbyu_flakes`, the flake tools `bbyu_flake_hunt`, `bbyu_flake_repro`, `bbyu_flake_verify` and `bbyu_flake_nominate`, `bbyu_diff`, `bbyu_ab_last`, `bbyu_advise`, and the claim tools `bbyu_claims_pending`, `bbyu_claims_set`, `bbyu_claims_pairs`, `bbyu_claims_judge`, `bbyu_weak_oracle`. The tool names did not change with the groups.
+
+**No telemetry.** bbyu sends nothing on its own. No hook, gate or MCP tool sends anything, and the only commands that send anything are `bbyu gap report --open`, which opens a link in your browser, and `bbyu gap report --send`, which files an issue with `gh`. Both show you the redacted issue and ask first. A report holds no source, paths, test names, repository, branch, user or host names; see [docs/FEEDBACK.md](docs/FEEDBACK.md).
 
 Exit codes: 0 ok, 1 a check or gate failed, 2 usage error.
 
@@ -110,7 +178,7 @@ applies to B, or a set of cases none of which applies to A, leaves R unmeasured.
 The R line also gives APFD and the median time to first failure on the replay
 cases for each arm, so a reordering shows up.
 
-### `bbyu replay`
+### `bbyu quality replay`
 
 A replay case is a past fix kept as `git diff --no-renames <fix> <fix>^` over
 the fix's non-test files (the suite's `code` globs, or anything that is not a
@@ -131,7 +199,7 @@ tests in the unpatched run's report order and TFi the position of the first
 test that catches case i. Time to first failure is the test time up to and
 including that test.
 
-### `bbyu mutate`
+### `bbyu quality mutate`
 
 The set is frozen per code tree, seed and cap, so repeated runs reuse its
 mutants and stored kills. GDScript mutants come from bbyu's own tree-sitter
@@ -145,7 +213,7 @@ the suite's `run_files` command with `{files}` or `{files:<fmt>}`; a file with
 no map runs the whole suite. A kill is a test that passed in the baseline run
 and fails on the mutant; a timeout counts as killed.
 
-### `bbyu mutate --matrix`
+### `bbyu quality mutate --matrix`
 
 The kill matrix runs each sampled mutant against all of its mapped test files
 in one run, with no early stop, and stores a row per test that ran: killed or
@@ -171,7 +239,7 @@ matrix for the same tree are not run again. From the matrix:
   It may still check something no mutant reaches, so look at what it asserts
   before changing it, and prefer merging it into a test with the same setup.
 
-`bbyu ledger --value` adds kills, unique kills, unique kills per second and
+`bbyu suite ledger --value` adds kills, unique kills, unique kills per second and
 `adds` to the slowest tests, then the curve and dead weight, from the newest
 matrix for the suite. In `--json` the matrix report is under `value` (null when
 there is no matrix yet).
@@ -239,13 +307,13 @@ lint_sources:
 - Biome's JSON reporter is experimental in Biome 2; bbyu reads the shape in
   Biome's source, `diagnostics[].{category, message, location.{path, start, end}}`.
 
-In `bbyu ab` and `bbyu diff`, the same sources, and each `kind: format`
+In `bbyu ab` and `bbyu change diff`, the same sources, and each `kind: format`
 check, give the L axis: they run on the test files that differ between the
 two trees, and a diagnostic only the new tree has is a loss. A formatter
 exiting 1 means "not formatted"; any other non-zero exit leaves L unmeasured.
 With no source configured, L reads `not measured` and stays out of the verdict.
 
-### `bbyu diff`
+### `bbyu change diff`
 
 Compares the working tree, uncommitted edits included, with `ref`. It reads
 each changed test file at both ends, because a removed assertion leaves no
@@ -263,7 +331,7 @@ trace in the final file. Weakened events:
 A test file maps to the code it refers to: Elixir modules (aliases expanded),
 GDScript `preload`, `load` and `class_name`, and relative JavaScript imports,
 followed through test support files. Seconds come from the ledger: a new test
-counts once it has run (`bbyu run` or `bbyu ingest`). A changed test counts
+counts once it has run (`bbyu suite run` or `bbyu suite ingest`). A changed test counts
 only when the ledger also has a run at the base commit. `diff` always exits 0;
 blocking is `bbyu check`'s job.
 
@@ -431,20 +499,20 @@ blocking is `bbyu check`'s job.
 
 ### Harnesses: hooks, install and MCP
 
-bbyu runs where the agents run. `bbyu install <harness>` writes a thin adapter.
+bbyu runs where the agents run. `bbyu harness install <harness>` writes a thin adapter.
 Every adapter calls the same contract,
-`bbyu hook <session-start|post-tool|prompt-submit|turn-end> --harness <name>`:
+`bbyu harness hook <session-start|post-tool|prompt-submit|turn-end> --harness <name>`:
 
 | Event | What bbyu does |
 |---|---|
-| session-start | Snapshots the working tree as the baseline and gives the agent the `bbyu prime` brief |
+| session-start | Snapshots the working tree as the baseline and gives the agent the `bbyu harness prime` brief |
 | post-tool | When the edit touched a test or test-support file: new tier-0 findings and weakened tests against the baseline, at most three lines, each with its fix, never repeated. Past 2 s the guard finishes in the background and its notes come with the next prompt |
 | prompt-submit | Delivers what the background guard and the turn-end hunt found |
-| turn-end | Snapshots the working tree. When the turn changed test files of a suite that can run single files, starts one background `bbyu flake hunt` of them within `flake.hook_budget_s` (60 s); classed flakes come with the next prompt, at most three lines, each with the class, the repro id and the fix. Above `ab.max_load`, or while another bbyu run holds the suite, no hunt starts and the next prompt says why in one line |
+| turn-end | Snapshots the working tree. When the turn changed test files of a suite that can run single files, starts one background `bbyu flake hunt` of them within `flake.hook_budget_s` (60 s); classed flakes come with the next prompt, at most three lines, each with the class, the repro id and the fix. Above `ab.max_load`, or while another bbyu process holds the suite, no hunt starts and the next prompt says why in one line |
 
 The hook is report-only and always exits 0. Blocking belongs to `bbyu check --new` in a gate.
 
-| Harness | `bbyu install …` writes |
+| Harness | `bbyu harness install …` writes |
 |---|---|
 | `claude` | `.claude/settings.local.json` hooks (exec form), a `.mcp.json` entry, `.claude/rules/bbyu.md`. Or install the plugin: `claude plugin marketplace add <bbyu dir>`, then `/plugin install bbyu@bobsyouruncle` |
 | `codex` | `.codex/hooks.json`, the MCP server in `.codex/config.toml`, an `AGENTS.md` section. Trust the hooks once with `/hooks` |
@@ -455,7 +523,7 @@ The hook is report-only and always exits 0. Blocking belongs to `bbyu check --ne
 A local install (the default) adds its files to `.git/info/exclude` and never
 edits a file git tracks. `--shared` writes the team files instead: for
 example `.claude/settings.json` and a `CLAUDE.md` section. Installing twice
-leaves the same files. `bbyu uninstall <harness>` takes out only what install
+leaves the same files. `bbyu harness uninstall <harness>` takes out only what install
 wrote, and a section two harnesses share stays until the last of them is
 uninstalled. The payloads and envelopes, and the date each was checked against
 the harness's documentation, are in `docs/HARNESSES.md`.
@@ -475,10 +543,10 @@ GdUnit4 and Playwright helpers without a change to the project are in
   and reports cases that recompute one result (`repeated-setup`), with the
   seconds computing it once would save.
 
-`bbyu ledger` also prints the latest run's parallel efficiency: summed test
+`bbyu suite ledger` also prints the latest run's parallel efficiency: summed test
 time over wall time times `suites.<name>.workers`.
 
-### `bbyu claims`
+### `bbyu quality claims`
 
 Two findings need meaning, not syntax: tests at different layers that prove
 the same thing (`duplicate-claim`), and assertions that would not notice a bug
@@ -520,9 +588,9 @@ suites:
     run_except: "./run-tests --junit {report_dir}/junit.xml --skip {tests:%t}"
 ```
 
-### `bbyu advise`
+### `bbyu suite advise`
 
-`bbyu advise` reads the ledger and the open findings and names the strategy
+`bbyu suite advise` reads the ledger and the open findings and names the strategy
 (PLAN 13) that fits each hot spot. It asks no model. Each item gives:
 
 - the strategy id and its risk class;
@@ -550,14 +618,14 @@ and only `bbyu ab` decides whether a change kept quality.
 Axes: class 1 needs O, F and P, and class 2 adds K and R (PLAN 13.1).
 `bbyu ab` always requires K, and R once replay cases exist, so the item lists
 those too. An item says which axis cannot be measured yet and how to make it
-measurable: `bbyu mutate` for K, `bbyu replay add` for R. P has no `bbyu ab`
+measurable: `bbyu quality mutate` for K, `bbyu quality replay add` for R. P has no `bbyu ab`
 axis yet (run `bbyu probe pollution` on each arm).
 
 ```yaml
 advise: { matrix_share: 0.1, shard_factor: 1.25 }   # the defaults
 ```
 
-### `bbyu ledger --json`
+### `bbyu suite ledger --json`
 
 With `--suite`, one object; without it, an array with one object per suite.
 Times are seconds. A test's time is the median over the last `--last N` runs
@@ -596,19 +664,19 @@ only in `skipped`.
   },
   // misfiled-size candidates: declared layer `unit`, measured above medium_ms
   "misfiled": [{ "file": "…", "case": "…", "project": "", "seconds": 81.5, "layer": "unit" }],
-  // the flake record in one line (see bbyu flakes)
+  // the flake record in one line (see bbyu flake list)
   "flakes": "flakes: none seen; 12 runs of 895 tests, 8 on trees run more than once: …"
 }
 ```
 
-### `bbyu flakes`
+### `bbyu flake list`
 
 The flake record, built from runs already in the store (docs/FLAKINESS.md
 sections 3, 5 and 9). Nothing is run.
 
 - **Same code.** Every run carries `tree_hash`: HEAD's git tree, plus a hash of
   the working diff and untracked files when the tree is dirty (`.bbyu` left
-  out). `bbyu ingest --commit <sha>` gives a CI report the tree of that commit,
+  out). `bbyu suite ingest --commit <sha>` gives a CI report the tree of that commit,
   or `commit:<sha>` when this clone lacks it, so reports of one commit meet.
 - **Flaky.** A test is flaky on a (variant, tree) that saw it both fail and
   pass, across runs or as a pass on a retry inside one run. A test that only
@@ -636,9 +704,9 @@ sections 3, 5 and 9). Nothing is run.
   runs on trees run more than once, a flip rate above `1 − 0.05^(1/n)` would
   have shown with 95% probability.
 
-Each run of `bbyu flakes` records measured findings: `flaky` per test (value:
+Each run of `bbyu flake list` records measured findings: `flaky` per test (value:
 its flip rate) and `flaky-cluster` per cluster. They close when the record no
-longer shows them. `bbyu ledger` prints the record in one line.
+longer shows them. `bbyu suite ledger` prints the record in one line.
 
 ```yaml
 flake: { cluster_distance: 0.5 }   # the default
@@ -646,16 +714,16 @@ flake: { cluster_distance: 0.5 }   # the default
 
 #### Load
 
-docs/FLAKINESS.md section 14. While a suite runs (`bbyu run`, each A/B
+docs/FLAKINESS.md section 14. While a suite runs (`bbyu suite run`, each A/B
 repetition, each hunt run), bbyu samples the host every `load.sample_ms`: CPU
 busy, CPU, memory and IO pressure, the run queue, available memory, and GPU
 utilisation, memory and temperature from `nvidia-smi`. The run's own process
 tree is measured apart; foreign load is the total minus it. A metric the host
-cannot give is `not measured`, never zero; `bbyu doctor` lists which it can.
+cannot give is `not measured`, never zero; `bbyu repo doctor` lists which it can.
 
 Each test's load is the mean of the samples in its own window, from the start
 times in its report (Playwright's `startTime`, the ExUnit shim, a JUnit
-`timestamp` plus the case times before). `bbyu flakes --load` then gives, per
+`timestamp` plus the case times before). `bbyu flake list --load` then gives, per
 flaky test and per cluster: the AUC of failing against passing observations
 with a bootstrap interval, a Holm correction over the metrics, the fail rate
 by load tercile, and a verdict: `cpu-associated`, `gpu-associated`,

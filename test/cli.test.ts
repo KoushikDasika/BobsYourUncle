@@ -9,8 +9,8 @@ describe('bbyu CLI', () => {
   it('exits 2 with the usage text on an unknown command', async () => {
     const r = await bbyu(tempDir(), 'nonsense')
     expect(r.code).toBe(2)
-    expect(r.stderr).toContain('unknown command "nonsense"')
-    expect(r.stderr).toContain('Usage: bbyu <command>')
+    expect(r.stderr).toContain('unknown command "nonsense"; did you mean')
+    expect(r.stderr).toContain('Usage: bbyu <group> <command>')
   })
 
   it('exits 2 on an unknown option', async () => {
