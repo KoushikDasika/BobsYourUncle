@@ -7,9 +7,15 @@
   "id": "byu-2ef.24",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Decisions: (1) change-detector compares numbers only (copiedConstants keeps n: keys); strings are names, keys or copy. (2) wall-clock: a reading shifted by an offset or date arithmetic (DateTime.add, Date.now() - n, Time.get_unix_time_from_system() - n) does not count unless it is bound to a start name (start/started/since/begin...): that keeps PILOT's 2 true 'live elapsed time' findings (started = System.system_time(:millisecond) - 12_000, rendered as 12s). A bare reading bound to a name used only as reading - name or in .diff(reading, name) is an elapsed-time measurement and does not count (Overdrive watchdog lastChange). (3) shared-setup: GdUnit4 before() and Playwright beforeAll flag only when a case writes what the hook built (assignment, or a mutating call; GDScript follows file helpers; members reset in before_test are fine). ExUnit setup_all always flags persistent state (rows, files, app env), which outlives the module; in-memory state (ets, Agent, GenServer) only when a test changes it. The selftest's injected smell now also writes from a case. (4) generated-count (GDScript): a loop whose body asserts nothing (directly or through helpers) is a step and is looked through, whatever its bound; a literal array of objects (identifiers/attributes, not CONSTANTS) whose body is one assertion is not a dimension; a dimension of 1 is not counted; range(CONST.size()) and for x in CONST use the file's array constant. Pilot (lint on the clones): Overdrive change-detector 102 findings in 34 files -\u003e 29 in 17, all numeric, 0 numeric lost; wall-clock 3 -\u003e 0 and shared-setup 1 -\u003e 0 (exactly PILOT's false ones); generated-count 186 -\u003e 146 (partner_loss 60 -\u003e none, gauntlet 48 -\u003e 24, partner_scene 4032 -\u003e 1344, attract 2x2x6 -\u003e 2x4x2). Harness wall-clock 84 -\u003e 46 (both true live-elapsed kept: tool_card_test:18, tool_steps_test:49), change-detector 1 -\u003e 0. Correction to PILOT: balance_test.gd:72 '2 ranks x 7 kinds x 4 guns' prints a table and asserts nothing in those loops, so it is not a generated-count finding; it drops (and :105 shrinks to 2x3 because its 5-step loop only sets clocks). The ticket's '16 numeric' came from the 34 read; PILOT's table shows 34 files / 102 findings.",
+      "timestamp": "2026-12-21T06:09:44Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Rule precision from the pilot: change-detector on strings, wall-clock offsets, shared-setup read-only before(), generated-count step loops",
   "type": "bug",
-  "updated_at": "2026-12-21T04:53:26Z"
+  "updated_at": "2026-12-21T06:09:44Z"
 }
