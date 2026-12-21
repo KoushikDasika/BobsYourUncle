@@ -1,0 +1,29 @@
+diff --git a/e2e/playwright.config.js b/e2e/playwright.config.js
+index ab4f28893..239221411 100644
+--- a/e2e/playwright.config.js
++++ b/e2e/playwright.config.js
+@@ -90,9 +90,9 @@ module.exports = defineConfig({
+         userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1',
+       },
+     },
++    // The phone, a 13-inch laptop and the ultrawide: the 15- and 17-inch
++    // laptops between them are left out.
+     screen('mbp13', 1440, 900),
+-    screen('laptop15', 1680, 1050),
+-    screen('laptop17', 1920, 1080),
+     screen('ultrawide34', 3440, 1440),
+   ],
+ });
+diff --git a/e2e/tests/layout/pages.spec.js b/e2e/tests/layout/pages.spec.js
+index 28c60d4bf..be58ff450 100644
+--- a/e2e/tests/layout/pages.spec.js
++++ b/e2e/tests/layout/pages.spec.js
+@@ -2,7 +2,7 @@
+ // @ts-check
+ const { test, expect, connected, openChat } = require('../../support/test');
+ 
+-// Every page at the five viewport projects (playwright.config.js): no page
++// Every page at the three viewport projects (playwright.config.js): no page
+ // ever scrolls sideways, and on the phone the chrome matches its baseline.
+ //
+ // Baselines guard the layout, not the data: the dev server's live sessions,

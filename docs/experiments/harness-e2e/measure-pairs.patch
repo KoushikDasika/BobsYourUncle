@@ -1,0 +1,38 @@
+diff --git a/e2e/tests/pages/theme.spec.js b/e2e/tests/pages/theme.spec.js
+index 086240742..44ac77d3c 100644
+--- a/e2e/tests/pages/theme.spec.js
++++ b/e2e/tests/pages/theme.spec.js
+@@ -3,6 +3,17 @@
+ const { test, expect, connected, openChat } = require('../../support/test');
+ const AxeBuilder = require('@axe-core/playwright').default;
+ 
++const fs = require('node:fs');
++const dumpPairs = (palette, page, results) => {
++  const rows = [];
++  for (const [kind, list] of [['pass', results.passes], ['fail', results.violations], ['incomplete', results.incomplete]])
++    for (const r of list) for (const n of r.nodes) {
++      const d = (n.any[0] || n.all[0] || n.none[0] || {}).data || {};
++      rows.push({ kind, target: n.target.join(' '), fg: d.fgColor, bg: d.bgColor, size: d.fontSize, weight: d.fontWeight, ratio: d.contrastRatio, expected: d.expectedContrastRatio, msg: d.messageKey });
++    }
++  fs.appendFileSync(process.env.PAIRS_OUT, JSON.stringify({ palette, page, rows }) + '\n');
++};
++
+ // Both sun themes, on every page: WCAG AA color contrast (axe) and a
+ // viewport screenshot per scheme in test-results/.
+ const pages = [
+@@ -45,6 +56,7 @@ for (const { theme, scheme } of themes) {
+         await expect(page.locator('html')).not.toHaveAttribute('data-theme');
+ 
+         const results = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
++        dumpPairs(theme, name, results);
+         const failures = results.violations.flatMap((v) =>
+           v.nodes.map((n) => `${n.target.join(' ')}: ${n.failureSummary}`),
+         );
+@@ -91,6 +103,7 @@ for (const theme of dressed) {
+           await expect(page.locator('html')).toHaveAttribute('data-theme', palette);
+ 
+           const results = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
++          dumpPairs(palette, name, results);
+           const failures = results.violations.flatMap((v) =>
+             v.nodes.map((n) => `${n.target.join(' ')}: ${n.failureSummary}`),
+           );

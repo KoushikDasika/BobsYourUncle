@@ -1,0 +1,392 @@
+[
+ {
+  "file": "../assets/css/themes/thanksgiving.css",
+  "start": {
+   "line": 45,
+   "column": 18
+  },
+  "end": {
+   "line": 45,
+   "column": 25
+  },
+  "replacement": "#1a120c",
+  "description": "thanksgiving-night: --color-muted takes --color-base-100 (#1a120c)"
+ },
+ {
+  "file": "../assets/css/themes/doom.css",
+  "start": {
+   "line": 58,
+   "column": 20
+  },
+  "end": {
+   "line": 58,
+   "column": 27
+  },
+  "replacement": "#181410",
+  "description": "doom-night: --color-warning takes --color-base-100 (#181410)"
+ },
+ {
+  "file": "../assets/css/themes/doomsday.css",
+  "start": {
+   "line": 14,
+   "column": 30
+  },
+  "end": {
+   "line": 14,
+   "column": 37
+  },
+  "replacement": "#1b6040",
+  "description": "doomsday-day: --color-secondary-content takes --color-secondary (#1b6040)"
+ },
+ {
+  "file": "../assets/css/themes/halloween.css",
+  "start": {
+   "line": 25,
+   "column": 28
+  },
+  "end": {
+   "line": 25,
+   "column": 35
+  },
+  "replacement": "#874300",
+  "description": "halloween-day: --color-warning-content takes --color-warning (#874300)"
+ },
+ {
+  "file": "../assets/css/themes/halloween.css",
+  "start": {
+   "line": 54,
+   "column": 28
+  },
+  "end": {
+   "line": 54,
+   "column": 35
+  },
+  "replacement": "#2b1d40",
+  "description": "halloween-night: --color-neutral-content takes --color-neutral (#2b1d40)"
+ },
+ {
+  "file": "../assets/css/themes/cyberpunk.css",
+  "start": {
+   "line": 20,
+   "column": 17
+  },
+  "end": {
+   "line": 20,
+   "column": 24
+  },
+  "replacement": "#f4f2ea",
+  "description": "cyberpunk-day: --color-info takes --color-base-100 (#f4f2ea)"
+ },
+ {
+  "file": "../assets/css/themes/gta6.css",
+  "start": {
+   "line": 50,
+   "column": 30
+  },
+  "end": {
+   "line": 50,
+   "column": 37
+  },
+  "replacement": "#2de2d0",
+  "description": "gta6-night: --color-secondary-content takes --color-secondary (#2de2d0)"
+ },
+ {
+  "file": "../assets/css/themes/thanksgiving.css",
+  "start": {
+   "line": 10,
+   "column": 18
+  },
+  "end": {
+   "line": 10,
+   "column": 25
+  },
+  "replacement": "#fbf4e8",
+  "description": "thanksgiving-day: --color-muted takes --color-base-100 (#fbf4e8)"
+ },
+ {
+  "file": "../assets/css/themes/doom.css",
+  "start": {
+   "line": 8,
+   "column": 25
+  },
+  "end": {
+   "line": 8,
+   "column": 32
+  },
+  "replacement": "#f8f3e8",
+  "description": "doom-day: --color-base-content takes --color-base-100 (#f8f3e8)"
+ },
+ {
+  "file": "../assets/css/themes/christmas.css",
+  "start": {
+   "line": 45,
+   "column": 18
+  },
+  "end": {
+   "line": 45,
+   "column": 25
+  },
+  "replacement": "#0c1913",
+  "description": "christmas-night: --color-muted takes --color-base-100 (#0c1913)"
+ },
+ {
+  "file": "../assets/css/themes/thanksgiving.css",
+  "start": {
+   "line": 25,
+   "column": 28
+  },
+  "end": {
+   "line": 25,
+   "column": 35
+  },
+  "replacement": "#874300",
+  "description": "thanksgiving-day: --color-warning-content takes --color-warning (#874300)"
+ },
+ {
+  "file": "../assets/css/themes/christmas.css",
+  "start": {
+   "line": 23,
+   "column": 28
+  },
+  "end": {
+   "line": 23,
+   "column": 35
+  },
+  "replacement": "#1f6236",
+  "description": "christmas-day: --color-success-content takes --color-success (#1f6236)"
+ },
+ {
+  "file": "../assets/css/themes/christmas.css",
+  "start": {
+   "line": 15,
+   "column": 30
+  },
+  "end": {
+   "line": 15,
+   "column": 37
+  },
+  "replacement": "#1b5e3b",
+  "description": "christmas-day: --color-secondary-content takes --color-secondary (#1b5e3b)"
+ },
+ {
+  "file": "../assets/css/themes/dune3.css",
+  "start": {
+   "line": 8,
+   "column": 25
+  },
+  "end": {
+   "line": 8,
+   "column": 32
+  },
+  "replacement": "#fff7e7",
+  "description": "dune3-day: --color-base-content takes --color-base-100 (#fff7e7)"
+ },
+ {
+  "file": "../assets/css/themes/horizon.css",
+  "start": {
+   "line": 52,
+   "column": 27
+  },
+  "end": {
+   "line": 52,
+   "column": 34
+  },
+  "replacement": "#ff5a4a",
+  "description": "horizon-night: --color-accent-content takes --color-accent (#ff5a4a)"
+ },
+ {
+  "file": "../lib/hooray_harness_web/components/session_components.ex",
+  "start": {
+   "line": 201,
+   "column": 91
+  },
+  "end": {
+   "line": 201,
+   "column": 101
+  },
+  "replacement": "text-base-300",
+  "description": "text-muted becomes text-base-300"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/pulse_live/team.ex",
+  "start": {
+   "line": 40,
+   "column": 67
+  },
+  "end": {
+   "line": 40,
+   "column": 83
+  },
+  "replacement": "text-base-300",
+  "description": "text-primary-ink becomes text-base-300"
+ },
+ {
+  "file": "../lib/hooray_harness_web/components/mcp_server_dialogs.ex",
+  "start": {
+   "line": 160,
+   "column": 30
+  },
+  "end": {
+   "line": 160,
+   "column": 40
+  },
+  "replacement": "text-base-300",
+  "description": "text-muted becomes text-base-300"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/settings_live/parts.ex",
+  "start": {
+   "line": 29,
+   "column": 47
+  },
+  "end": {
+   "line": 29,
+   "column": 57
+  },
+  "replacement": "text-base-300",
+  "description": "text-muted becomes text-base-300"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/pulse_live/data.ex",
+  "start": {
+   "line": 41,
+   "column": 27
+  },
+  "end": {
+   "line": 41,
+   "column": 37
+  },
+  "replacement": "text-base-300",
+  "description": "text-muted becomes text-base-300"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/app_live/chat/transcript/tool_steps.ex",
+  "start": {
+   "line": 99,
+   "column": 63
+  },
+  "end": {
+   "line": 99,
+   "column": 75
+  },
+  "replacement": "text-base-300",
+  "description": "text-success becomes text-base-300"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/app_live/chat/inputs.ex",
+  "start": {
+   "line": 345,
+   "column": 76
+  },
+  "end": {
+   "line": 345,
+   "column": 86
+  },
+  "replacement": "text-base-300",
+  "description": "text-muted becomes text-base-300"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/fleet_live/view.ex",
+  "start": {
+   "line": 149,
+   "column": 55
+  },
+  "end": {
+   "line": 149,
+   "column": 65
+  },
+  "replacement": "text-base-300",
+  "description": "text-muted becomes text-base-300"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/app_live/chat/rail/context.ex",
+  "start": {
+   "line": 92,
+   "column": 50
+  },
+  "end": {
+   "line": 92,
+   "column": 60
+  },
+  "replacement": "text-base-300",
+  "description": "text-muted becomes text-base-300"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/app_live/chat/transcript.ex",
+  "start": {
+   "line": 397,
+   "column": 24
+  },
+  "end": {
+   "line": 397,
+   "column": 40
+  },
+  "replacement": "text-base-300",
+  "description": "text-primary-ink becomes text-base-300"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/sessions_live.ex",
+  "start": {
+   "line": 253,
+   "column": 73
+  },
+  "end": {
+   "line": 253,
+   "column": 83
+  },
+  "replacement": "text-base-300",
+  "description": "text-muted becomes text-base-300"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/app_live/chat/transcript/tool_steps.ex",
+  "start": {
+   "line": 84,
+   "column": 91
+  },
+  "end": {
+   "line": 84,
+   "column": 111
+  },
+  "replacement": "text-base-300",
+  "description": "text-base-content/80 becomes text-base-300"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/app_live/chat/header.ex",
+  "start": {
+   "line": 203,
+   "column": 63
+  },
+  "end": {
+   "line": 203,
+   "column": 83
+  },
+  "replacement": "text-base-300",
+  "description": "text-base-content/70 becomes text-base-300"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/fleet_live/run.ex",
+  "start": {
+   "line": 94,
+   "column": 38
+  },
+  "end": {
+   "line": 94,
+   "column": 48
+  },
+  "replacement": "text-base-300",
+  "description": "text-muted becomes text-base-300"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/app_live/board/queue.ex",
+  "start": {
+   "line": 131,
+   "column": 40
+  },
+  "end": {
+   "line": 131,
+   "column": 60
+  },
+  "replacement": "text-base-300",
+  "description": "text-base-content/70 becomes text-base-300"
+ }
+]

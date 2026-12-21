@@ -1,0 +1,262 @@
+[
+ {
+  "file": "../lib/hooray_harness_web/live/personas_live.ex",
+  "start": {
+   "line": 147,
+   "column": 88
+  },
+  "end": {
+   "line": 147,
+   "column": 134
+  },
+  "replacement": "",
+  "description": "2xl:grid-cols-[minmax(0,1fr)_minmax(0,48rem)] removed"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/personas_live.ex",
+  "start": {
+   "line": 179,
+   "column": 84
+  },
+  "end": {
+   "line": 179,
+   "column": 99
+  },
+  "replacement": "",
+  "description": "2xl:grid-cols-4 removed"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/personas_live.ex",
+  "start": {
+   "line": 179,
+   "column": 99
+  },
+  "end": {
+   "line": 179,
+   "column": 115
+  },
+  "replacement": "",
+  "description": "3xl:grid-cols-6 removed"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/app_live/board_view.ex",
+  "start": {
+   "line": 488,
+   "column": 118
+  },
+  "end": {
+   "line": 488,
+   "column": 127
+  },
+  "replacement": "",
+  "description": "3xl:py-1 removed"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/app_live/board_view.ex",
+  "start": {
+   "line": 424,
+   "column": 76
+  },
+  "end": {
+   "line": 424,
+   "column": 94
+  },
+  "replacement": "",
+  "description": "4xl:auto-rows-min removed"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/app_live/board_view.ex",
+  "start": {
+   "line": 424,
+   "column": 94
+  },
+  "end": {
+   "line": 424,
+   "column": 110
+  },
+  "replacement": "",
+  "description": "4xl:grid-cols-2 removed"
+ },
+ {
+  "file": "../lib/hooray_harness_web/components/core_components.ex",
+  "start": {
+   "line": 130,
+   "column": 67
+  },
+  "end": {
+   "line": 130,
+   "column": 74
+  },
+  "replacement": "",
+  "description": "lg:p-0 removed"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/app_live/chat/rail.ex",
+  "start": {
+   "line": 156,
+   "column": 10
+  },
+  "end": {
+   "line": 156,
+   "column": 21
+  },
+  "replacement": "",
+  "description": "lg:relative removed"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/app_live/chat/rail.ex",
+  "start": {
+   "line": 155,
+   "column": 27
+  },
+  "end": {
+   "line": 155,
+   "column": 40
+  },
+  "replacement": "",
+  "description": "max-lg:fixed removed"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/app_live/chat/rail.ex",
+  "start": {
+   "line": 155,
+   "column": 67
+  },
+  "end": {
+   "line": 155,
+   "column": 78
+  },
+  "replacement": "",
+  "description": "max-lg:p-3 removed"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/app_live/board_view.ex",
+  "start": {
+   "line": 275,
+   "column": 29
+  },
+  "end": {
+   "line": 275,
+   "column": 41
+  },
+  "replacement": "",
+  "description": "max-sm:h-11 removed"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/app_live/board_view.ex",
+  "start": {
+   "line": 299,
+   "column": 29
+  },
+  "end": {
+   "line": 299,
+   "column": 41
+  },
+  "replacement": "",
+  "description": "max-sm:h-11 removed"
+ },
+ {
+  "file": "../lib/hooray_harness_web/layouts.ex",
+  "start": {
+   "line": 240,
+   "column": 40
+  },
+  "end": {
+   "line": 240,
+   "column": 61
+  },
+  "replacement": "",
+  "description": "max-xl:justify-start removed"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/app_live/chat.ex",
+  "start": {
+   "line": 174,
+   "column": 355
+  },
+  "end": {
+   "line": 174,
+   "column": 390
+  },
+  "replacement": "",
+  "description": "max-xl:[&:not([data-open])]:hidden removed"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/pulse_live/team.ex",
+  "start": {
+   "line": 102,
+   "column": 119
+  },
+  "end": {
+   "line": 102,
+   "column": 128
+  },
+  "replacement": "",
+  "description": "md:block removed"
+ },
+ {
+  "file": "../lib/hooray_harness_web/components/persona_components.ex",
+  "start": {
+   "line": 169,
+   "column": 46
+  },
+  "end": {
+   "line": 169,
+   "column": 81
+  },
+  "replacement": "",
+  "description": "md:grid-cols-[minmax(0,1fr)_21rem] removed"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/app_live/chat.ex",
+  "start": {
+   "line": 315,
+   "column": 121
+  },
+  "end": {
+   "line": 315,
+   "column": 131
+  },
+  "replacement": "",
+  "description": "sm:w-auto removed"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/personas_live.ex",
+  "start": {
+   "line": 164,
+   "column": 60
+  },
+  "end": {
+   "line": 164,
+   "column": 75
+  },
+  "replacement": "",
+  "description": "sm:justify-end removed"
+ },
+ {
+  "file": "../lib/hooray_harness_web/live/app_live/chat/inputs.ex",
+  "start": {
+   "line": 49,
+   "column": 53
+  },
+  "end": {
+   "line": 49,
+   "column": 67
+  },
+  "replacement": "",
+  "description": "xl:btn-square removed"
+ },
+ {
+  "file": "../lib/hooray_harness_web/components/session_components.ex",
+  "start": {
+   "line": 201,
+   "column": 101
+  },
+  "end": {
+   "line": 201,
+   "column": 111
+  },
+  "replacement": "",
+  "description": "xl:inline removed"
+ }
+]

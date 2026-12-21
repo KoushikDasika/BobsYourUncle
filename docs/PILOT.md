@@ -280,8 +280,9 @@ ticket:
 
 ## 5. Experiments to run next
 
-Each one is a proposal: an A/B with both arms named, for `bbyu ab` to decide.
-None is implemented.
+Each one is an A/B with both arms named, for `bbyu ab` to decide. Experiments
+2 and 3 ran on December 21 (byu-2ef.30); their results follow the list. The
+others are still proposals.
 
 1. **Overdrive backup cases, rides computed once.** Suite `od-unit`.
    A: today's `tests/unit/backup_test.gd` (27 cases, 278.8 s; 8 cases of 22 to
@@ -291,12 +292,14 @@ None is implemented.
    At stake: up to 188 s of the 279 (bbyu suite advise, compute-once).
 2. **Harness contrast tests reduced to distinct colour pairs.** Suite `e2e`.
    A: today's 312 `* * passes color contrast` tests (391.8 s, 52.5% of the
-   suite). B: one test per distinct foreground and background pair across the
-   themes, the pairs listed in the spec. `bbyu ab --suite e2e --a HEAD --b WORKTREE`.
+   suite). B: each distinct foreground and background pair checked once per
+   palette. `bbyu ab --suite e2e --a HEAD --b WORKTREE`. **Ran: same quality,
+   1.27× faster.**
 3. **Harness layout specs on the screens that differ.** Suite `e2e`.
    A: 32 layout titles × 5 projects (121.2 s). B: the same titles on 3 projects
    that cover the distinct breakpoints (iphone18promax, mbp13, ultrawide34).
-   `bbyu ab --suite e2e --a HEAD --b WORKTREE`.
+   `bbyu ab --suite e2e --a HEAD --b WORKTREE`. **Ran: same quality, 1.09×,
+   below the 1.10 bar.**
 4. **Overdrive balance cases, the competent rider run once per stage.** Suite
    `od-unit`. A: today's `boss_guns_balance_test.gd` (17 cases, 149.6 s; four
    groups of near-equal cases). B: the rider's run for each stage computed once
@@ -307,6 +310,74 @@ None is implemented.
    sharded on their own on Xvfb and the other 108 in `headless` shards, as a
    variant. `bbyu ab --suite od-unit --a HEAD --b HEAD@split`. No shard drops
    Xvfb as cut today, so the gain comes only from cutting them again.
+
+### Results: harness e2e (byu-2ef.30)
+
+Both ran on the pilot clone at 7a7225b, suite `e2e` (4 workers), five ABBA
+repetitions per arm under `ab.max_load` 12, with every quality axis bbyu
+requires. HoorayHarness itself was not changed: each B arm was a diff in a
+worktree of the clone. The patches, mutant generators, mutant lists, configs
+and reports are in [experiments/harness-e2e](experiments/harness-e2e/).
+
+| | Experiment 2: contrast | Experiment 3: layout |
+|---|---|---|
+| Change | each dressed palette on the pages that cover its colour pairs; both sun themes keep all 12 pages | layout specs on 3 screens instead of 5 |
+| Tests removed | 169 (312 contrast tests to 143) | 96 (240 layout tests to 144) |
+| Wall, median, A → B | 144.0 s → 113.2 s | 143.8 s → 132.1 s |
+| Test time, A → B | 503.5 s → 382.9 s | 502.7 s → 461.5 s |
+| Speed-up, 95% CI | **1.27× (1.19–1.30)** | 1.09× (1.08–1.11) |
+| K: mutants A kills, B keeps | 7 of 30; 7 | 3 of 20; 3 |
+| O, F, L | no outcome changed; no flake; no new lint | the same |
+| Verdict | **same-quality-faster** | same-quality-not-faster |
+
+The two were measured apart, not together. Experiment 2 alone takes 31 s off
+a 144 s wall (21%), and test time falls by 24%. The ticket's ceiling of 1.2 to
+1.5 minutes for both reductions together was not reached and not measured: the
+rest of the suite is neither contrast nor layout, and experiment 3 did not
+clear the bar on its own.
+
+**How the pairs were counted.** An instrumented copy of arm A wrote every node
+axe checked, with its colours, for each of the 312 tests
+(`measure-pairs.patch`). axe passed 10,514 nodes and left 11,028 incomplete
+(text over gradients and overlays, where it cannot tell the background); it
+failed none. The passing nodes hold 577 distinct (palette, foreground,
+background, expected ratio) pairs over 25 palettes. One test per pair, as the
+proposal read, would be 577 tests, more than today's 312, so arm B checks each
+pair once by page instead: a greedy cover of each palette's pairs takes 3 to 6
+of the 12 pages. The two sun themes keep every page, so a page's own colours
+are still checked in light and dark.
+
+**The K mutants**, generated mechanically and sampled with a seed, each sent
+only to the spec the experiment changes (the other specs are the same in both
+arms, so leaving them out can only understate what B keeps):
+
+- Contrast: 15 palette mutants (a foreground token takes the value of the
+  surface it is drawn on) and 15 template mutants (a text colour class becomes
+  `text-base-300`). A killed 5 palette mutants and 2 template ones. The 23
+  survivors are A's own blind spots, not B's: most template mutants sit on
+  elements none of the 12 pages shows, and a token used only over a gradient
+  is among the nodes axe leaves incomplete.
+- Layout: 2 mutants per breakpoint prefix, each removing one class. A killed
+  3, all on the chat rail and controls, by tests that run on the phone and
+  `mbp13`. Every `2xl:`, `3xl:` and `4xl:` mutant survived in A as well: the
+  layout specs assert no sideways scroll and column widths, and do not notice
+  a band-specific grid falling back to the smaller one. The two laptops B
+  drops are the only screens in the `2xl` and `3xl`-only bands, so the specs'
+  blind spot there predates the experiment.
+
+**What it took.** A first attempt gave up: after arm A's cold compile the load
+stayed above 12 through `ab.max_retries` 10, about 110 s of backoff in all; 60
+retries fixed it. The first layout run's K was wrong and was thrown away: a
+mutant's timeout left no time for the app's start-up under parallel workers,
+so every layout mutant "died" at 6 s, and each timed-out run left a fake LLM
+server holding a port partition. Both were bbyu bugs, fixed in byu-2ef.38
+before the run above.
+
+**Still open.** The cover is a measured list, and it moves with the UI: on
+HoorayHarness's main 34 commits later, 17 of the 25 palettes' covers differ.
+A change to the spec there needs the pairs measured again, or a page set that
+does not depend on the measurement (the eight pages that ever appear in a
+cover), and its own `bbyu ab` on that commit.
 
 Rule follow-ups found by this pilot (tickets under `byu-2ef`):
 

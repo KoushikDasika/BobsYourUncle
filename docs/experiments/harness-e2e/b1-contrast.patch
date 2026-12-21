@@ -1,0 +1,53 @@
+diff --git a/e2e/tests/pages/theme.spec.js b/e2e/tests/pages/theme.spec.js
+index 086240742..036864b02 100644
+--- a/e2e/tests/pages/theme.spec.js
++++ b/e2e/tests/pages/theme.spec.js
+@@ -77,6 +77,39 @@ const wearTheme = (page, theme) =>
+ // A theme's palette by day or by night: cyberpunk's night is hooray's own.
+ const variant = (theme, time) => (theme === 'cyberpunk' && time === 'night' ? 'hooray' : `${theme}-${time}`);
+ 
++// Each dressed palette on the pages that, together, show every foreground and
++// background pair axe checks in it: a pair is checked once, not on each of the
++// twelve pages (577 pairs in the 25 palettes, measured in December 2026 from
++// axe's passing nodes; a palette's pages are a greedy cover of its pairs).
++// cyberpunk by night wears hooray's palette and takes hooray's pages. Both sun
++// themes above keep every page, so each page's own colours are still checked.
++const pairPages = {
++  hooray: ['chat', 'board', 'settings', 'personas', 'pulse'],
++  'cyberpunk-day': ['board', 'settings', 'personas', 'pulse'],
++  'death-note-day': ['board', 'settings-models', 'settings-permissions', 'personas', 'pulse'],
++  'death-note-night': ['settings-models', 'personas', 'pulse'],
++  'horizon-day': ['board', 'settings', 'settings-models', 'personas', 'pulse'],
++  'horizon-night': ['board', 'settings', 'settings-models', 'personas', 'pulse'],
++  'factorio-day': ['board', 'settings', 'settings-models', 'settings-permissions', 'personas', 'pulse'],
++  'factorio-night': ['board', 'settings', 'settings-models', 'personas', 'pulse'],
++  'gta6-day': ['board', 'settings', 'settings-models', 'personas', 'pulse'],
++  'gta6-night': ['board', 'settings-models', 'settings-permissions', 'personas', 'pulse'],
++  'halloween-day': ['board', 'settings-models', 'settings-agents', 'settings-permissions', 'personas', 'pulse'],
++  'halloween-night': ['board', 'settings', 'personas', 'pulse'],
++  'thanksgiving-day': ['board', 'settings', 'settings-agents', 'settings-permissions', 'personas', 'pulse'],
++  'thanksgiving-night': ['board', 'settings', 'personas', 'pulse'],
++  'christmas-day': ['board', 'settings', 'settings-agents', 'personas', 'pulse'],
++  'christmas-night': ['board', 'settings-models', 'personas', 'pulse'],
++  'new-year-day': ['board', 'settings', 'settings-models', 'settings-permissions', 'personas', 'pulse'],
++  'new-year-night': ['board', 'settings', 'settings-models', 'personas', 'pulse'],
++  'dune3-day': ['board', 'settings', 'settings-models', 'settings-permissions', 'personas', 'pulse'],
++  'dune3-night': ['board', 'settings', 'personas', 'pulse'],
++  'doomsday-day': ['board', 'settings', 'settings-models', 'settings-permissions', 'personas', 'pulse'],
++  'doomsday-night': ['board', 'settings-models', 'personas', 'pulse'],
++  'doom-day': ['board', 'settings', 'settings-agents', 'settings-permissions', 'personas', 'pulse'],
++  'doom-night': ['board', 'settings', 'settings-models', 'personas', 'pulse'],
++};
++
+ for (const theme of dressed) {
+   for (const [time, scheme] of [['day', 'light'], ['night', 'dark']]) {
+     const palette = variant(theme, time);
+@@ -84,7 +117,7 @@ for (const theme of dressed) {
+     test.describe(`${theme} by ${time}`, () => {
+       test.use({ colorScheme: scheme });
+ 
+-      for (const { name, path } of pages) {
++      for (const { name, path } of pages.filter((p) => pairPages[palette].includes(p.name))) {
+         test(`${name} passes color contrast`, async ({ page }, testInfo) => {
+           await visit(page, name, path);
+           await wearTheme(page, theme);

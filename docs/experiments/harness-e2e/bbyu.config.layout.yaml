@@ -1,0 +1,43 @@
+# bbyu config for hooray-harness (pilot, docs/PILOT.md). Copy to the repo root
+# as bbyu.config.yaml, or to .bbyu/config.yaml after `bbyu init --local`.
+suites:
+  unit:
+    runner: exunit
+    cwd: .
+    # The test alias creates and migrates the database first; run it under
+    # mise so the project's Elixir is used.
+    run: "mise exec -- mix test"
+    tests: ["test/**/*_test.exs"]
+    code: ["lib/**/*.ex"]
+    layers: { cli: "test/hooray_harness_cli/**", web: "test/hooray_harness_web/**", core: "test/hooray_harness/**" }
+    workers: 20
+    timeout: 900
+  e2e:
+    runner: playwright
+    cwd: e2e
+    # support/run.sh claims a port partition and a database, then runs Playwright.
+    run: "bash support/run.sh"
+    run_files: "bash support/run.sh {files}"
+    # byu-2ef.30: breakpoint classes removed (experiments/layout-mutants.cjs).
+    mutants: "/abs/path/to/docs/experiments/harness-e2e/layout-mutants.cjson"
+    tests: ["tests/**/*.spec.js"]
+    code: ["../lib/**", "../assets/**", "../priv/static/**"]
+    workers: 4
+    timeout: 1800
+budgets: { small_ms: 100, medium_ms: 2000, top_percent: 1, slow_factor: 3 }
+# Flake baseline (PILOT-FLAKES.md): this host idles at a load of 5 to 8 from the
+# owner's own services, so a guard at 4 never lets a hunt run.
+ab: { reps: 5, max_load: 12.0, min_gain: 0.10, max_retries: 60 }
+# A layout mutant runs the layout specs only: the other specs are the same in
+# both arms, so leaving them out can only understate what B keeps.
+mutate: { cap: 200, seed: 1, map: { "../lib/**": ["tests/layout/**"] } }
+inference: off
+rules:
+  # The harness's per-test directories: ExUnit's tmp_dir and its own ram_dir
+  # (HoorayHarness.TestTmp, @moduletag :ram_dir).
+  fs-outside-tmp: [warn, { tmp: [tmp_dir, ram_dir] }]
+# The harness's own linters, read as sources (README "Native linters as sources").
+lint_sources:
+  - { tool: credo, run: "mise exec -- mix credo --strict --format json", files: ["test/**/*.exs"] }
+  - { tool: eslint, cwd: e2e, run: "npx eslint -f json {files}", files: ["tests/**/*.js", "support/**/*.js"] }
+  - { tool: mix-format, kind: format, run: "mise exec -- mix format --check-formatted {file}", files: ["test/**/*.exs"] }

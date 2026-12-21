@@ -1,0 +1,11 @@
+bbyu ab #1 e2e: A HEAD (7a7225b) vs B working tree (7a7225b)
+  cold: A 224.05 s · B 208.13 s
+  warm (5 and 5 reps, interleaved ABBA): median wall A 143.81 s · B 132.12 s
+  per-test time (median sum): A 502.66 s · B 461.46 s; cpu: A 311.23 s · B 275.83 s
+  speed-up A/B 1.09× [95% CI 1.08–1.11, 5 pairs, seed 1]; B is not shown faster (lower bound must clear 1.10)
+  foreign load (mean over warm reps): CPU A 8% · B 7%; GPU A 0% · B 0%
+  K kills: ok, A kills 3 of 20 mutants; B keeps 3
+  O outcomes: ok, 521 tests in both arms, 0 changed outcome; 0 added, 96 removed
+  F flakes: ok, A 0 flaky, B 0 flaky; 0 new in B, 0 fixed; over 6 repetitions per arm a flip rate above 39.3% (floor 0.393) would have shown
+  L lint: ok, credo, eslint, mix-format: no new diagnostic on 2 changed test files
+  verdict: same-quality-not-faster: speed-up lower bound 1.08 does not clear 1.10

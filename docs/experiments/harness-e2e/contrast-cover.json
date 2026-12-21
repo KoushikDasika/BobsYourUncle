@@ -1,0 +1,176 @@
+{
+ "hooray-light": [
+  "pulse",
+  "personas",
+  "board",
+  "chat",
+  "settings"
+ ],
+ "hooray": [
+  "personas",
+  "pulse",
+  "board",
+  "chat",
+  "settings"
+ ],
+ "cyberpunk-day": [
+  "pulse",
+  "board",
+  "personas",
+  "settings"
+ ],
+ "death-note-day": [
+  "personas",
+  "pulse",
+  "board",
+  "settings-models",
+  "settings-permissions"
+ ],
+ "death-note-night": [
+  "personas",
+  "pulse",
+  "settings-models"
+ ],
+ "horizon-day": [
+  "personas",
+  "pulse",
+  "settings-models",
+  "board",
+  "settings"
+ ],
+ "horizon-night": [
+  "personas",
+  "pulse",
+  "board",
+  "settings",
+  "settings-models"
+ ],
+ "factorio-day": [
+  "personas",
+  "pulse",
+  "settings-models",
+  "board",
+  "settings",
+  "settings-permissions"
+ ],
+ "factorio-night": [
+  "personas",
+  "pulse",
+  "board",
+  "settings",
+  "settings-models"
+ ],
+ "gta6-day": [
+  "personas",
+  "pulse",
+  "board",
+  "settings-models",
+  "settings"
+ ],
+ "gta6-night": [
+  "personas",
+  "pulse",
+  "settings-models",
+  "board",
+  "settings-permissions"
+ ],
+ "halloween-day": [
+  "personas",
+  "pulse",
+  "board",
+  "settings-models",
+  "settings-agents",
+  "settings-permissions"
+ ],
+ "halloween-night": [
+  "personas",
+  "pulse",
+  "board",
+  "settings"
+ ],
+ "thanksgiving-day": [
+  "personas",
+  "pulse",
+  "board",
+  "settings",
+  "settings-agents",
+  "settings-permissions"
+ ],
+ "thanksgiving-night": [
+  "personas",
+  "pulse",
+  "board",
+  "settings"
+ ],
+ "christmas-day": [
+  "personas",
+  "pulse",
+  "board",
+  "settings",
+  "settings-agents"
+ ],
+ "christmas-night": [
+  "personas",
+  "pulse",
+  "settings-models",
+  "board"
+ ],
+ "new-year-day": [
+  "personas",
+  "pulse",
+  "board",
+  "settings",
+  "settings-models",
+  "settings-permissions"
+ ],
+ "new-year-night": [
+  "personas",
+  "pulse",
+  "board",
+  "settings",
+  "settings-models"
+ ],
+ "dune3-day": [
+  "personas",
+  "pulse",
+  "board",
+  "settings",
+  "settings-models",
+  "settings-permissions"
+ ],
+ "dune3-night": [
+  "personas",
+  "pulse",
+  "settings",
+  "board"
+ ],
+ "doomsday-day": [
+  "personas",
+  "settings-models",
+  "pulse",
+  "board",
+  "settings",
+  "settings-permissions"
+ ],
+ "doomsday-night": [
+  "personas",
+  "settings-models",
+  "pulse",
+  "board"
+ ],
+ "doom-day": [
+  "personas",
+  "pulse",
+  "board",
+  "settings",
+  "settings-agents",
+  "settings-permissions"
+ ],
+ "doom-night": [
+  "personas",
+  "pulse",
+  "board",
+  "settings",
+  "settings-models"
+ ]
+}
