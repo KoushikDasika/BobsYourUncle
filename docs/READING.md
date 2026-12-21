@@ -1,8 +1,9 @@
 # Reading list
 
-Compiled 2026-12-20. Every URL appeared in a search result or was fetched that
-day unless marked otherwise. Numbers come from abstracts and summaries, so
-recheck any figure before quoting it.
+Compiled 2026-12-20; flakiness and linter entries added 2026-12-21. Every URL
+appeared in a search result or was fetched on the day it was added, unless
+marked otherwise. Numbers come from abstracts and summaries, so recheck any
+figure before quoting it.
 
 ## Start here
 
@@ -104,6 +105,21 @@ recheck any figure before quoting it.
 - Slack, Handling Flaky Tests at Scale. https://slack.engineering/handling-flaky-tests-at-scale-auto-detection-suppression
 - Uber, Flaky Tests Overhaul. https://www.uber.com/blog/flaky-tests-overhaul/
 - Dropbox, Athena. https://dropbox.tech/tech/2019/05/athena-our-automated-build-health-management-system
+- Silva et al., Shake It! Detecting flaky tests caused by concurrency with Shaker (ICSME 2020). https://cin.ufpe.br/~damorim/publications/Silva_ETAL_ICSME20.pdf . Noise finds more flaky tests in fewer runs than reruns.
+- Silva et al., The Effects of Computational Resources on Flaky Tests. https://arxiv.org/pdf/2310.12132 . 46.5% of flaky tests were resource-affected; less CPU is a cheap detector.
+- Lam et al., A Large-Scale Longitudinal Study of Flaky Tests (OOPSLA 2020). https://cs.gmu.edu/~winglam/publications/2020/LamETAL20OOPSLA.pdf . 75% are flaky when added.
+- Lam et al., A Study on the Lifecycle of Flaky Tests (ICSE 2020). https://cs.gmu.edu/~winglam/publications/2020/LamETAL20FaTB.pdf . Claimed fixes often did not lower the flake rate.
+- Wei et al., Preempting Flaky Tests via Non-Idempotent-Outcome Tests (ICSE 2022). https://cs.gmu.edu/~winglam/publications/2022/WeiETAL22NIO.pdf . Run a test twice in one process.
+- Parry et al., Systemic Flakiness (2025). https://arxiv.org/abs/2504.16777 . 75% of flaky tests fail in clusters that share a cause.
+- Ziftci and Cavalcanti, De-Flake Your Tests (ICSME 2020). https://research.google/pubs/pub51022/ . Locating the cause from passing against failing executions.
+- Lam et al., Root Causing Flaky Tests in a Large-Scale Industrial Setting (ISSTA 2019). https://cs.gmu.edu/~winglam/publications/2019/LamETAL19RootFinder.pdf
+- Romano et al., An Empirical Analysis of UI-based Flaky Tests (ICSE 2021). https://arxiv.org/pdf/2103.02669 . Async wait leads for web UI tests.
+- Fatima et al., FlakyFix. https://arxiv.org/abs/2307.00012v4 ; FlakyGuard https://www.arxiv.org/pdf/2511.14002 . What a model needs to repair a flaky test.
+- AppSignal, Eight common causes of flaky tests in Elixir. https://blog.appsignal.com/2021/12/21/eight-common-causes-of-flaky-tests-in-elixir
+- DockYard, A better solution for waiting for async tasks in tests. https://dockyard.com/blog/2024/06/06/a-better-solution-for-waiting-for-async-tasks-in-tests
+- Playwright: retries and the `flaky` outcome https://playwright.dev/docs/test-retries , command line (`--repeat-each`, `--fail-on-flaky-tests`) https://playwright.dev/docs/test-cli
+- GitLab, test quarantine process. https://handbook.gitlab.com/handbook/engineering/testing/quarantine-process/
+- Airtable, managing flaky tests in a large monorepo. https://medium.com/airtable-eng/how-airtable-manages-flaky-tests-in-a-large-scale-monorepo-5fe09922e90c
 
 ## Selection, reduction, budgets
 

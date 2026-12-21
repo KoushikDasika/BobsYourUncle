@@ -764,6 +764,13 @@ Epic `byu-2ef`. `bw show byu-2ef` lists the children and what blocks what.
 | Pilot report on both repos | `byu-2ef.14` |
 | `bbyu advise`: hot spots to strategies (section 13) | `byu-2ef.15` |
 | Native linter ingest: Credo, ESLint, Biome | `byu-2ef.16` |
+| Rename the CLI to `bbyu` | `byu-2ef.17` |
+| Flake record: history, fingerprints, clusters (`docs/FLAKINESS.md`) | `byu-2ef.18` |
+| Flake hunt: perturbations, cause class, repro | `byu-2ef.19` |
+| Flake verify, quarantine, F as a set rule | `byu-2ef.20` |
+| Static rules for flake-prone test code | `byu-2ef.21` |
+| Flake hunt in hooks, prime and advise | `byu-2ef.22` |
+| Pilot flake baseline | `byu-2ef.23` |
 
 Two tracks can run side by side after `.1`: the experiment track
 (`.2` → `.3` → `.4` → `.5`) and the guard track (`.8` → `.9`, `.10`).

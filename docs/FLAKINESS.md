@@ -1,0 +1,213 @@
+# Flakiness: find it, reproduce it, remove the cause
+
+Rev 1, 2026-12-21. Extends `docs/PLAN.md`. Tickets `byu-2ef.18` to `byu-2ef.23`.
+
+## 1. Position
+
+A flaky test is a bug with a missing reproduction. bbyu's job is to turn each
+one into a command that fails on demand and a named cause, then to check the
+fix with that same command. Retries and quarantine contain a flake. They do not
+repair it, and bbyu keeps the two apart.
+
+Three facts from the research shape the design:
+
+- **Reruns are a weak detector.** One study needed about 170 reruns for 95%
+  confidence (Gruber et al. 2021). Provoking the failure is cheaper: 46.5% of
+  flaky tests in a 52-project study were resource-affected, so running with
+  less CPU exposes them (Silva et al. 2024), and noise found more flaky tests
+  in fewer runs than plain reruns (Shaker, Silva et al. 2020).
+- **Most flaky tests are flaky from the commit that adds them.** 75% in one
+  longitudinal study, and 85% are detectable when detectors run on new or
+  directly modified tests (Lam et al., OOPSLA 2020). With agents writing most
+  tests, the cheapest place to catch a flake is the turn that wrote it.
+- **Flakes share causes.** 75% of flaky tests failed as part of a cluster with
+  a mean size of 13.5 (Parry et al. 2025). Fix causes, not tests one by one.
+
+A fourth is a warning: fixes that developers believed in often did not lower
+the flake rate (Lam et al., ICSE 2020). A fix counts when it is verified.
+
+## 2. What v0 already has, and the gaps
+
+Already built:
+
+- F axis in `bbyu ab`: tests with mixed outcomes across one arm's repetitions.
+- `bbyu probe order`: shuffled orders, then bisection to a victim and its
+  polluter, or a brittle test and its state-setter.
+- `bbyu probe pollution` and `bbyu probe hermetic`.
+- Static rules `sleep`, `wall-clock`, `unseeded-random`, `global-state`,
+  `network`, `fs-outside-tmp`, `shared-setup`.
+- The `weakened` guard flags raised timeouts and raised retries.
+- A lost kill or lost replay catch is re-run once, so a flaky test cannot fake
+  a loss.
+
+Gaps:
+
+- No flake record from history. A test that failed yesterday and passed today
+  on the same tree is not counted.
+- Order is the only perturbation.
+- No cause class, no reproduction command, no verified fix.
+- No quarantine. No count of what flakes cost.
+- F compares counts, so one new flaky test can hide behind one fixed.
+- "No flakes found" does not say how strong that claim is.
+
+## 3. Detect: four signals, cheapest first
+
+| Signal | How | Cost |
+|---|---|---|
+| History | The same test on the same code tree has both a pass and a fail in the store. A pass on a retry counts as one too | Free |
+| Twice in one process | Run a test twice back to back. Pass then fail means it pollutes itself (a non-idempotent-outcome test, Wei et al. 2022) | Twice the test |
+| Perturbation | Run under the condition that provokes each cause class (section 4) | A bounded matrix |
+| Blind reruns | Last resort | High |
+
+**Say how strong a clean result is.** After `n` clean runs, a flake rate above
+`1 − 0.05^(1/n)` would have shown with 95% probability. bbyu prints that floor
+beside every "no flakes found".
+
+| Clean runs | Rates this would have caught |
+|---|---|
+| 5 | above 45% |
+| 10 | above 26% |
+| 20 | above 14% |
+| 59 | above 5% |
+| 299 | above 1% |
+
+Rare flakes are out of reach of any local run. They are found only in history,
+so CI reports should be ingested continuously with their commit.
+
+**New and changed tests are hunted first**, at turn end and at verify. The
+matrix is affordable there because the target is a handful of tests.
+
+## 4. Cause classes
+
+Each class has a perturbation that reproduces it, static rules that predict it,
+and a fix in the idiom of the stack (PLAN 13.7).
+
+| Class | Perturbation that proves it | Static rules that predict it | Fix |
+|---|---|---|---|
+| `async-wait` | One core, a CPU quota, or stress load alongside | `sleep`, `tight-timeout`, `racy-assert` | Wait for the event, with a generous deadline. A deadline is not a wait |
+| `order` | Shuffled order; the test alone; bisection | `shared-setup`, `global-state` | The test builds what it needs and restores what it changes |
+| `self-pollution` | Twice in one process | | Restore in teardown: `on_exit`, `after_test()`, a fixture's teardown |
+| `concurrency` | One worker against many; copies of the test in parallel | `global-state`, `fixed-port`, `serial-only` | Unique data per test; ports from the OS or the worker index |
+| `time` | Shifted zone and clock: far-east and far-west zones, near midnight, month end, a DST change | `wall-clock` | Inject or control the clock |
+| `random` | Several seeds | `unseeded-random` | Seed it and print the seed on failure |
+| `unordered` | None reliable. Static only | `unordered-assert` | Sort, or compare as sets |
+| `float` | None. Static only | `float-equality` | `assert_in_delta`, `is_equal_approx`, `toBeCloseTo` |
+| `external` | The hermetic probe | `network`, `subprocess` | Fake at the boundary |
+| `resource-leak` | The pollution snapshot: processes, ETS tables, orphan nodes, ports, files | | Free it in teardown; `start_supervised!`, `auto_free()` |
+| `environment` | None. Shown by a co-failure cluster and by association with load, shard or worker | | Fix the shared cause once |
+| `product-race` | Any of the above, when the test's own logic is deterministic and the failure is inside the code under test | | Fix the code. This is the most valuable kind of flake |
+
+A failure seen only under perturbation and never in history is labelled
+`provoked` and reported at lower severity. It is still a true dependence on
+timing or environment.
+
+## 5. Reproduce and attribute
+
+- **The repro is the finding.** A flake finding carries one shell command that
+  reruns the exact condition (files, order, seed, wrapper, environment), and
+  the fail rate under it with a 95% Wilson interval. `bbyu flake repro <id>`
+  runs it.
+- **Minimise.** Order: down to a pair, with the polluted resource from the
+  snapshot diff. CPU: the quota at which it starts to fail. Time: the zone or
+  date. Random: the seed.
+- **Fingerprint failures.** Normalise the message (numbers, hex, pids, uuids,
+  paths, ports and durations become placeholders), add the first stack frame
+  outside the test framework, and hash. One finding per fingerprint.
+- **Cluster co-failures.** Jaccard distance between the sets of runs in which
+  each flaky test failed. A cluster points at one shared cause.
+- **Associate with conditions.** Load average, cores, variant, shard, cold or
+  warm, for failing against passing runs. Reported as association.
+- **Keep the evidence.** One failing and one passing run's output per flake,
+  for the agent and for a person. Comparing a passing and a failing execution
+  is how Google and Microsoft locate causes (Ziftci and Cavalcanti 2020; Lam
+  et al. 2019).
+
+## 6. Fix and verify
+
+A fix removes the cause. These are not fixes, and `bbyu flake verify` refuses
+them by name: a retry added, a timeout raised, a sleep added, the test skipped,
+an assertion loosened, a module turned serial.
+
+`bbyu flake verify <id>` reruns the stored repro on the fixed tree.
+
+- A repro that failed every time: it must now pass, twice.
+- Otherwise it needs `n = ceil(ln 0.05 / ln(1 − p))` passes in a row, where
+  `p` is the fail rate recorded under the repro. That is 5 runs at 50%, 14 at
+  20%, 59 at 5%. Above a cap, the answer is "not confirmed: needs n runs".
+
+`bbyu ab` with the fix as arm B is the general proof: B has no flaky test that
+A lacks, and K and R hold.
+
+## 7. Contain while unfixed
+
+- **Quarantine uses the ecosystem's own mark.** ExUnit:
+  `@tag quarantine: "<ticket> until 2027-01-15"`. Playwright: a `@quarantine`
+  tag with an annotation that carries the ticket and date. GdUnit4 has no tags,
+  so the entry lives under `quarantine:` in `bbyu.config.yaml`.
+- A quarantine needs a ticket and an expiry. An expired one fails the gate.
+  GitLab caps long quarantines at three months and names an owner for each.
+- A quarantined test keeps running and is still recorded. Its failure does not
+  fail `bbyu check`.
+- Quarantined and known-flaky tests do not count as killers on K or catchers
+  on R, in either arm. Fixing a flake gives protection back. Hiding one costs
+  protection where everyone can see it.
+- A budget caps open quarantines per suite. Over budget fails the gate.
+- **Retries stay off in the gate.** Where a project keeps them, a pass on a
+  retry is a flake event in every bbyu report. Playwright calls that outcome
+  `flaky` and has `--fail-on-flaky-tests`.
+
+## 8. Prevent
+
+- New static rules: `float-equality`, `unordered-assert`, `fixed-port`,
+  `tight-timeout`, `racy-assert`, `quarantine`, `retry-enabled`. Native rules
+  map onto them where they exist, such as
+  `playwright/prefer-web-first-assertions` and `playwright/no-networkidle`.
+- At turn end, a background hunt on changed tests with a budget in seconds.
+  Report only, three lines at most.
+- `bbyu prime` names the cause classes this repo has shown and the idiom that
+  fixes each, before the agent writes a test.
+- New tests do not block until they have a set number of clean runs (PLAN 13.5).
+
+## 9. Measures
+
+Added to the suite card and to `bbyu flakes`:
+
+- flaky run rate: runs on an unchanged tree that failed where another passed;
+- per test: flip rate with its interval and the number of observations;
+- seconds lost to failed attempts and reruns;
+- flakes by cause class, and the share still `unknown`;
+- open quarantines and their age; days from first flip to verified fix;
+- the detection floor for the observations on hand.
+
+## 10. Changes to the A/B experiment
+
+- F becomes a set rule, like K and R: B has no flaky test that A lacks.
+- F counts mixed outcomes across repetitions, passes on retry, and flake
+  records for the arm's tree. It prints its detection floor.
+- `--flake-reps N` adds untimed repetitions for quality only.
+- Each repetition uses a different order seed where the runner allows, so the
+  repetitions double as an order probe.
+- Class 1 strategies (PLAN 13.2) are the ones that surface hidden order and
+  concurrency flakes. Their experiments should use `--flake-reps`.
+
+## 11. Where inference may help
+
+Only as a nomination, under PLAN 6.4. A model may name a cause class from the
+failure text and the test when no perturbation settles it, compare a passing
+and a failing log, and propose a fix. The repro decides, before and after.
+Give the agent the class, the repro command, both logs and the polluted
+resource: repair by a model fails mostly for lack of the right context
+(FlakyGuard 2025), and knowing the fix category improves the repair (FlakyFix).
+
+## 12. Limits
+
+- A flake below about 1% cannot be found by local runs. Only history finds it.
+- A perturbation can fail a test that would never fail in CI. Hence `provoked`.
+- A faked clock may not work with every runtime. The zone always does.
+- GPU and driver noise in rendered frames has no fix in the test. Avoid pixel
+  oracles; assert on state.
+- "Fixed" is a statistical claim unless the repro was deterministic.
+
+## 13. Sources
+
+See the flakiness group in `docs/READING.md`.
