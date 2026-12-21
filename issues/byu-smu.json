@@ -2,13 +2,14 @@
   "assignee": "Koushik Dasika",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-21T20:22:34Z",
   "created": "2026-12-21T20:09:57Z",
   "description": "### Why\nbbyu ran out of memory on a 16 GB computer. Measured on 2026-12-21 at 865d1cc: `bbyu lint` peaks at 2.07 GB on hooray-harness (626 files), 0.93 GB on hooray-games (135 files) and 0.55 GB on this repo (124 files).\n\n### What\nFind what holds the memory in lint and in every other command that parses files, and bound it. Check the kill run and bbyu's own test suite on a 16 GB limit too.\n\n### Acceptance\n- Lint gives the same diagnostics as before on the three repos.\n- Peak memory is measured before and after, under a 16 GB limit and a small Node heap.\n- A test fails if parsed trees are kept again.",
   "id": "byu-smu",
   "labels": [],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Out of memory on a 16 GB machine: lint keeps every syntax tree",
   "type": "bug",
-  "updated_at": "2026-12-21T20:09:57Z"
+  "updated_at": "2026-12-21T20:22:34Z"
 }
