@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T02:30:52Z",
+  "description": "### Why\nThe pilot (docs/PILOT.md section 2) read 88 findings by hand; 51 were false. Four rules account for most of the false ones that are not fs-outside-tmp: change-detector flags string constants (18 of 34 on Overdrive), wall-clock flags now shifted by an offset (6 of 8 on the harness), shared-setup flags the compute-once before() that bbyu advise itself recommends, and generated-count counts short frame loops and compared pairs as rows (one false, three inflated of 8).\n\n### Files\n- src/rules/common.ts, src/rules/elixir.ts, src/rules/gdscript.ts, src/rules/playwright.ts\n- test/rules/*.test.ts (valid and invalid cases per rule)\n- docs/RULES.md (regenerated), docs/PILOT.md (counts after the fix)\n\n### Action items\n1. change-detector: compare numbers only. A string constant is a name, a key or copy, and the behaviour under test.\n2. wall-clock: do not flag a clock reading shifted by an offset (`DateTime.add(DateTime.utc_now(), -60)`, `Date.now() - 2 * 60 * 60 * 1000`) or two readings subtracted (an elapsed time). Still flag a bare reading compared to a literal or rendered.\n3. shared-setup (GdUnit4 before(), ExUnit setup_all, Playwright beforeAll): do not flag when no case writes what before() built (fields only read, or a read-only Dictionary/Array of results).\n4. generated-count (GDScript): a loop whose body only steps (process_frame, update calls, no assertion) is a step, not a row, whatever its bound; a loop over a list of nodes or objects all checked by one assertion helper is not a dimension.\n\n### Verification\n- `pnpm test test/rules`\n- `node bin/bbyu.js lint --print-docs | diff - docs/RULES.md`\n- Re-run `bbyu lint --format json` on the pilot clones (~/git/BobsYourUncle-pilot) and record the new counts in docs/PILOT.md.\n\n### Acceptance\n- [ ] Each example quoted in docs/PILOT.md as false is a valid case in the rule tests, and each true one stays invalid.\n- [ ] Overdrive change-detector drops to the 16 numeric findings.\n- [ ] No rule loses a true positive listed in docs/PILOT.md.",
+  "id": "byu-2ef.24",
+  "labels": [],
+  "parent": "byu-2ef",
+  "priority": 2,
+  "status": "open",
+  "title": "Rule precision from the pilot: change-detector on strings, wall-clock offsets, shared-setup read-only before(), generated-count step loops",
+  "type": "bug",
+  "updated_at": "2026-12-21T02:30:52Z"
+}
