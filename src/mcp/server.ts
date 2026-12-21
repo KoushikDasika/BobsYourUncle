@@ -66,6 +66,38 @@ export const TOOLS: Tool[] = [
     inputSchema: schema({ suite: str('Only experiments on this suite.') }),
     argv: (a) => ['ab', '--last', ...opt('--suite', a.suite)],
   },
+  {
+    name: 'bbyu_claims_pending',
+    description:
+      'Tests with no claim for their current source, with that source and the claim format (needs inference: on). Read each test and answer with bbyu_claims_set: given, when, observable, and the code files it pins down.',
+    inputSchema: schema({ suite: str('The suite; needed when there are several.'), limit: { type: 'integer', minimum: 1, description: 'At most this many tests.' } }),
+    argv: (a) => ['claims', 'pending', '--json', ...opt('--suite', a.suite), ...opt('--limit', a.limit)],
+  },
+  {
+    name: 'bbyu_claims_set',
+    description: 'Store claims you wrote for pending tests. Each: {test, source_hash, given, when, observable, files, model}. A claim on changed source is refused.',
+    inputSchema: schema({ suite: str('The suite; needed when there are several.'), claims: { type: 'array', items: { type: 'object' }, description: 'The claims, as bbyu_claims_pending describes them.' } }, ['claims']),
+    argv: (a) => ['claims', 'set', ...opt('--suite', a.suite), '--data', JSON.stringify(a.claims ?? [])],
+  },
+  {
+    name: 'bbyu_claims_pairs',
+    description: 'Claims that read alike, the dearer test first, each with the yes or no question to answer through bbyu_claims_judge. cross_layer keeps pairs from two different layers.',
+    inputSchema: schema({ suite: str('The suite; needed when there are several.'), cross_layer: { type: 'boolean', description: 'Only pairs whose tests sit in different declared layers.' } }),
+    argv: (a) => ['claims', 'pairs', '--json', ...opt('--suite', a.suite), ...(a.cross_layer === true ? ['--cross-layer'] : [])],
+  },
+  {
+    name: 'bbyu_claims_judge',
+    description: 'Your answers to pair questions: [{input_hash, same: yes|no, critique, model}]. A yes is a hidden nomination until `bbyu claims convict` confirms it; a pair is never judged twice.',
+    inputSchema: schema({ suite: str('The suite; needed when there are several.'), answers: { type: 'array', items: { type: 'object' }, description: 'One answer per pair.' } }, ['answers']),
+    argv: (a) => ['claims', 'judge', ...opt('--suite', a.suite), '--data', JSON.stringify(a.answers ?? [])],
+  },
+  {
+    name: 'bbyu_weak_oracle',
+    description:
+      'Propose the bug a test\'s name promises to catch: {test, source_hash, model, mutant: {file, start: {line, column}, end: {line, column}, replacement}}. bbyu runs the test on it; it is a finding only if the test stays green.',
+    inputSchema: schema({ suite: str('The suite; needed when there are several.'), proposal: { type: 'object', description: 'The test and the bug, as above.' } }, ['proposal']),
+    argv: (a) => ['claims', 'weak-oracle', ...opt('--suite', a.suite), '--data', JSON.stringify(a.proposal ?? {})],
+  },
 ]
 
 /** Protocol versions this server speaks; it answers in the client's when it is one of these. */
@@ -105,7 +137,7 @@ export async function handle(msg: Request, run: Run, version: string): Promise<o
       const tool = TOOLS.find((t) => t.name === msg.params?.name)
       if (!tool) return fail(-32602, `unknown tool: ${String(msg.params?.name)}`)
       const args = (msg.params?.arguments && typeof msg.params.arguments === 'object' ? msg.params.arguments : {}) as Record<string, unknown>
-      const missing = (tool.inputSchema.required ?? []).filter((k) => typeof args[k] !== 'string' || !args[k])
+      const missing = (tool.inputSchema.required ?? []).filter((k) => args[k] === undefined || args[k] === null || args[k] === '')
       if (missing.length) return ok({ content: [{ type: 'text', text: `missing argument: ${missing.join(', ')}` }], isError: true })
       try {
         const r = await run(tool.argv(args))

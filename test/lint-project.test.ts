@@ -69,3 +69,26 @@ describe('scan', () => {
     expect((await bbyu(root, 'baseline')).stdout).toBe('baseline: 0 findings recorded\n')
   })
 })
+
+describe('change-detector reaches the code under test by convention', () => {
+  it('follows an Elixir module to lib/ and a GDScript class_name to its script, and compares their constants', async () => {
+    const root = tempDir()
+    write(root, {
+      'bbyu.config.yaml': 'suites:\n  core:\n    runner: exunit\n  game:\n    runner: gdunit4\n    cwd: game\n',
+      'lib/my_app/http_client.ex': 'defmodule MyApp.HTTPClient do\n  @moduledoc "Talks to the API."\n  @retries 30\n  @user_agent "ride-bot"\n\n  def retries, do: @retries\n  def user_agent, do: @user_agent\nend\n',
+      'test/my_app/http_client_test.exs':
+        'defmodule MyApp.HTTPClientTest do\n  use ExUnit.Case, async: true\n\n  alias MyApp.HTTPClient\n\n  test "retries" do\n    assert HTTPClient.retries() == 30\n    assert HTTPClient.retries() < 31\n    assert HTTPClient.user_agent() == "ride-bot"\n    assert "Talks to the API." == "Talks to the API."\n  end\nend\n',
+      'game/project.godot': '[application]\nconfig/name="Ride"\n',
+      'game/scripts/car.gd': 'class_name Car\nextends Node\n\nconst MAX_SPEED := 240\nconst GEARS := 6\n',
+      'game/addons/x/car_copy.gd': 'class_name Car\n\nconst MAX_SPEED := 999\n',
+      'game/tests/unit/car_test.gd': 'extends GdUnitTestSuite\n\n\nfunc test_top_speed() -> void:\n\tvar car: Car = auto_free(Car.new())\n\tassert_int(car.top_speed()).is_equal(240)\n\tassert_int(car.gears()).is_equal(6)\n\tassert_int(car.price()).is_equal(240)\n',
+    })
+    const r = await bbyu(root, 'lint', '--format', 'json')
+    const diags = (JSON.parse(r.stdout) as { diagnostics: Diag[] }).diagnostics.filter((d) => d.rule === 'change-detector').map((d) => [d.file, d.start.line, d.message])
+    expect(diags).toEqual([
+      ['game/tests/unit/car_test.gd', 6, '`240` copies `MAX_SPEED` from `game/scripts/car.gd`: tuning that constant breaks this test though nothing is wrong.'],
+      ['test/my_app/http_client_test.exs', 7, '`30` copies `@retries` from `lib/my_app/http_client.ex`: tuning that constant breaks this test though nothing is wrong.'],
+      ['test/my_app/http_client_test.exs', 9, '`"ride-bot"` copies `@user_agent` from `lib/my_app/http_client.ex`: tuning that constant breaks this test though nothing is wrong.'],
+    ])
+  })
+})

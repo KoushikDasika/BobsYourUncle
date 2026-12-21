@@ -58,7 +58,7 @@ describe('bbyu mcp', () => {
     expect(init).toMatchObject({ jsonrpc: '2.0', id: 1, result: { protocolVersion: '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'bbyu' } } })
     s.notify({ jsonrpc: '2.0', method: 'notifications/initialized' })
     const list = (await s.call({ jsonrpc: '2.0', id: 2, method: 'tools/list' })) as { result: { tools: { name: string; inputSchema: object }[] } }
-    expect(list.result.tools.map((t) => t.name)).toEqual(['bbyu_prime', 'bbyu_status', 'bbyu_findings', 'bbyu_explain', 'bbyu_ack', 'bbyu_ledger', 'bbyu_diff', 'bbyu_ab_last'])
+    expect(list.result.tools.map((t) => t.name)).toEqual(['bbyu_prime', 'bbyu_status', 'bbyu_findings', 'bbyu_explain', 'bbyu_ack', 'bbyu_ledger', 'bbyu_diff', 'bbyu_ab_last', 'bbyu_claims_pending', 'bbyu_claims_set', 'bbyu_claims_pairs', 'bbyu_claims_judge', 'bbyu_weak_oracle'])
     expect(list.result.tools.every((t) => (t.inputSchema as { type: string }).type === 'object')).toBe(true)
     const status = await s.call({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'bbyu_status', arguments: {} } })
     expect(status).toEqual({ jsonrpc: '2.0', id: 3, result: { content: [{ type: 'text', text: 'bbyu: 1 suite · 0 tests · 0 runs · 0 open findings' }], isError: false } })
@@ -93,6 +93,13 @@ describe('bbyu mcp', () => {
     await call('bbyu_ledger', { suite: 'unit', top: 3 })
     await call('bbyu_diff', { ref: 'main' })
     await call('bbyu_ab_last', { suite: 'unit' })
+    await call('bbyu_claims_pending', { suite: 'unit', limit: 5 })
+    await call('bbyu_claims_set', { claims: [{ test: 't', given: 'g' }] })
+    await call('bbyu_claims_pairs', { cross_layer: true })
+    await call('bbyu_claims_judge', { suite: 'unit', answers: [{ input_hash: 'h', same: 'no' }] })
+    await call('bbyu_weak_oracle', { proposal: { test: 't' } })
+    const missing = (await call('bbyu_claims_set', {})) as { result: { isError: boolean; content: { text: string }[] } }
+    expect(missing.result).toMatchObject({ isError: true, content: [{ text: 'missing argument: claims' }] })
     expect(seen).toEqual([
       ['prime', '--files', 'lib/a.ex', 'lib/b.ex'],
       ['prime'],
@@ -102,8 +109,13 @@ describe('bbyu mcp', () => {
       ['ledger', '--suite', 'unit', '--top', '3'],
       ['diff', 'main'],
       ['ab', '--last', '--suite', 'unit'],
+      ['claims', 'pending', '--json', '--suite', 'unit', '--limit', '5'],
+      ['claims', 'set', '--data', '[{"test":"t","given":"g"}]'],
+      ['claims', 'pairs', '--json', '--cross-layer'],
+      ['claims', 'judge', '--suite', 'unit', '--data', '[{"input_hash":"h","same":"no"}]'],
+      ['claims', 'weak-oracle', '--data', '{"test":"t"}'],
     ])
-    expect(TOOLS).toHaveLength(8)
+    expect(TOOLS).toHaveLength(13)
     const init = (await handle({ jsonrpc: '2.0', id: 9, method: 'initialize', params: { protocolVersion: '1999-01-01' } }, run, '0.0.0')) as { result: { protocolVersion: string } }
     expect(init.result.protocolVersion).toBe(PROTOCOL_VERSIONS[0])
     expect(await handle({ jsonrpc: '2.0', method: 'notifications/initialized' }, run, '0.0.0')).toBeNull()

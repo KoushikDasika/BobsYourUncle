@@ -21,7 +21,7 @@ export interface ScanResult {
 }
 
 /** Lint the project and write the result to the store: new and changed findings open, vanished ones fixed. */
-export async function scan(root: string, store: Store, config: BbyuConfig, now = Date.now()): Promise<ScanResult> {
+export async function scan(root: string, store: Store, config: BbyuConfig, now = Date.now(), opts: { unconfirmed?: boolean } = {}): Promise<ScanResult> {
   const result = await lintProject(root, config)
   const current = toFindings(result.diagnostics)
   const seen = new Set(current.map((f) => f.id))
@@ -42,7 +42,9 @@ export async function scan(root: string, store: Store, config: BbyuConfig, now =
     }
   })
   // Measured findings come from the probes, not the lint: they stay as the last probe left them.
-  return { findings: storedFindings(store).filter((f) => seen.has(f.id) || (f.kind === 'measured' && f.status === 'open')), fixed }
+  // Unconfirmed nominations only with --unconfirmed: they never reach a gate.
+  const shown = (f: StoredFinding) => seen.has(f.id) || (f.kind === 'measured' && f.status === 'open') || (!!opts.unconfirmed && f.kind === 'inferential' && f.status === 'open')
+  return { findings: storedFindings(store, opts).filter(shown), fixed }
 }
 
 interface Row {
@@ -63,13 +65,13 @@ interface Row {
 }
 
 /** Every static and measured finding in the store, with its baseline value and ack. */
-export function storedFindings(store: Store): StoredFinding[] {
+export function storedFindings(store: Store, opts: { unconfirmed?: boolean } = {}): StoredFinding[] {
   const rows = store.db
     .prepare(
       `SELECT f.id, f.rule, f.kind, f.subject, f.file, f.line, f.value, f.severity, f.message, f.fix, f.status,
               b.value AS base, a.reason AS ack_reason, a.value AS ack_value
        FROM findings f LEFT JOIN baselines b ON b.finding_id = f.id LEFT JOIN acks a ON a.finding_id = f.id
-       WHERE f.kind IN ('static', 'measured') ORDER BY f.id`,
+       WHERE f.kind IN ('static', 'measured'${opts.unconfirmed ? ", 'inferential'" : ''}) ORDER BY f.id`,
     )
     .all() as unknown as Row[]
   return rows.map((r) => ({

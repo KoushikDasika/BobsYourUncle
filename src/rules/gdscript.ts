@@ -1,5 +1,5 @@
 import type { Node } from '../lang/treesitter.js'
-import { asserts, callsIn, fileCalls, layerViolations, literalCount, mentions, num, report, strings, taintedNames } from './common.js'
+import { asserts, callsIn, copiedConstants, copiedMessage, fileCalls, layerViolations, literalCount, mentions, num, report, strings, taintedNames } from './common.js'
 import { descendants, hooks, stringValue, testCases, type Call } from './syntax.js'
 import type { Report, RuleContext, RuleImpl } from './types.js'
 
@@ -426,7 +426,30 @@ const layerImport = rule(
   ],
 )
 
-export const GDSCRIPT_RULES: RuleImpl[] = [serialOnly, globalState, sleep, wallClock, unseededRandom, fsOutsideTmp, network, subprocess, sharedSetup, noAssert, weakAssert, generatedCount, layerReason, layerImport]
+const CAR_GD = 'class_name Car\nextends Node\n\nconst MAX_SPEED := 240\n\nvar speed := 0\n\n\nfunc top_speed() -> int:\n\treturn MAX_SPEED\n\n\nfunc accelerate() -> void:\n\tspeed = mini(speed + 20, MAX_SPEED)\n'
+
+/** How a test names a constant of the script it reached: `Car.MAX_SPEED`, or through `preload` for a script with no `class_name`. */
+const gdConstant = (via: string, name: string) => (via.startsWith('res://') ? `preload("${via}").${name}` : `${via}.${name}`)
+
+const changeDetector = rule(
+  'change-detector',
+  (ctx) => copiedConstants(ctx).map((c) => report(c.assertion.node, copiedMessage(c), `Compare with \`${gdConstant(c.via, c.constant.name)}\` in assert_that() so the test follows the constant, or assert the behaviour it sets.`, c.constant.name)),
+  [
+    {
+      code: 'extends GdUnitTestSuite\n\n\nfunc test_stops_at_top_speed() -> void:\n\tvar car: Car = auto_free(Car.new())\n\tfor i in 50:\n\t\tcar.accelerate()\n\tassert_that(car.speed).is_equal(Car.MAX_SPEED)\n',
+      files: { 'scripts/car.gd': CAR_GD },
+    },
+  ],
+  [
+    {
+      code: 'extends GdUnitTestSuite\n\n\nfunc test_top_speed() -> void:\n\tvar car: Car = auto_free(Car.new())\n\tassert_int(car.top_speed()).is_equal(240)\n',
+      files: { 'scripts/car.gd': CAR_GD },
+      errors: [{ line: 6, message: '`240` copies `MAX_SPEED` from `scripts/car.gd`: tuning that constant breaks this test though nothing is wrong.' }],
+    },
+  ],
+)
+
+export const GDSCRIPT_RULES: RuleImpl[] = [serialOnly, globalState, sleep, wallClock, unseededRandom, fsOutsideTmp, network, subprocess, sharedSetup, noAssert, weakAssert, generatedCount, layerReason, layerImport, changeDetector]
 
 export const gdscriptIsAssert = isAssert
 

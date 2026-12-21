@@ -13,7 +13,7 @@ export class ProbeError extends Error {
   override name = 'ProbeError'
 }
 
-export type ProbeKind = 'hermetic' | 'order' | 'pollution' | 'display'
+export type ProbeKind = 'hermetic' | 'order' | 'pollution' | 'display' | 'memo'
 
 export interface ProbeRule {
   id: string
@@ -78,6 +78,8 @@ export interface MeasuredFinding {
   file: string
   message: string
   fix: string
+  /** Defaults to the probe rule's severity. */
+  severity?: Severity
 }
 
 /**
@@ -92,7 +94,7 @@ export function recordMeasured(store: Store, suite: string, rules: string[], fou
       INSERT INTO findings (id, rule, kind, subject, file, line, value, severity, message, fix, status, confirmed, first_seen, last_seen)
       VALUES (?, ?, 'measured', ?, ?, 1, 1, ?, ?, ?, 'open', 1, ?, ?)
       ON CONFLICT (id) DO UPDATE SET severity = excluded.severity, message = excluded.message, fix = excluded.fix, status = 'open', last_seen = excluded.last_seen`)
-    for (const { id, finding: f } of out) upsert.run(id, f.rule, `${suite}:${f.subject}`, f.file, PROBE_META.get(f.rule)?.severity ?? 'medium', f.message, f.fix, now, now)
+    for (const { id, finding: f } of out) upsert.run(id, f.rule, `${suite}:${f.subject}`, f.file, f.severity ?? PROBE_META.get(f.rule)?.severity ?? 'medium', f.message, f.fix, now, now)
     const seen = new Set(out.map((x) => x.id))
     const open = store.db.prepare(`SELECT id FROM findings WHERE kind='measured' AND status='open' AND subject LIKE ? AND rule IN (${rules.map(() => '?').join(',')})`).all(`${suite}:%`, ...rules) as { id: string }[]
     const close = store.db.prepare("UPDATE findings SET status='fixed', last_seen=? WHERE id=?")

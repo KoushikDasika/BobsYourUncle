@@ -210,6 +210,34 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX replay_results_case ON replay_results (case_id, context);
   `,
+  // 6: claims carry their code files and embedding model; nominations and convictions (PLAN 6.3, 6.4)
+  `
+  ALTER TABLE claims ADD COLUMN files TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE claims ADD COLUMN embedding_model TEXT;
+  CREATE TABLE nominations (
+    id INTEGER PRIMARY KEY,
+    rule TEXT NOT NULL,
+    suite TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    input_hash TEXT NOT NULL UNIQUE,
+    model TEXT NOT NULL,
+    prompt_version TEXT NOT NULL,
+    answer INTEGER NOT NULL,
+    critique TEXT,
+    data TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'nominated',
+    conviction_id INTEGER,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE convictions (
+    id INTEGER PRIMARY KEY,
+    nomination_id INTEGER NOT NULL REFERENCES nominations (id),
+    rule TEXT NOT NULL,
+    verdict TEXT NOT NULL,
+    record TEXT NOT NULL,
+    at INTEGER NOT NULL
+  );
+  `,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length
@@ -233,6 +261,8 @@ export const TABLES = [
   'experiments',
   'experiment_reps',
   'probes',
+  'nominations',
+  'convictions',
   'meta',
 ] as const
 

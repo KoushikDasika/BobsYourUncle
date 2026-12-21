@@ -39,6 +39,18 @@ export interface ProjectIndex {
   defines: ReadonlyMap<string, string>
   /** GDScript autoload names from `project.godot`. */
   autoloads: ReadonlySet<string>
+  /** Literal constants each indexed code file defines: GDScript `const`, Elixir module attributes, top-level JS `const`. */
+  constants: ReadonlyMap<string, readonly Constant[]>
+}
+
+/** A named constant whose value is a literal. */
+export interface Constant {
+  /** `MAX_SPEED`, `@max_speed`. */
+  name: string
+  /** The literal's identity: `n:240`, `s:Warden` (see `literalKey`). */
+  key: string
+  /** The literal as the code writes it. */
+  text: string
 }
 
 export interface Diagnostic {
@@ -82,6 +94,8 @@ export interface RuleCase {
   filename?: string
   options?: Record<string, unknown>
   layer?: string
+  /** Other project files, path to text, indexed beside the snippet: the code under test. */
+  files?: Record<string, string>
 }
 
 export interface InvalidCase extends RuleCase {
@@ -114,4 +128,5 @@ export const EMPTY_INDEX: ProjectIndex = {
   imports: new Map(),
   defines: new Map(),
   autoloads: new Set(),
+  constants: new Map(),
 }

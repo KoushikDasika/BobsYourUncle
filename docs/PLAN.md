@@ -318,6 +318,13 @@ modules a layer may not import (a unit test that aliases the Repo, loads a
 scene or imports the browser driver). It works like ESLint's
 `no-restricted-imports`.
 
+And `change-detector` (byu-2ef.12): an exact-value assertion whose expected
+literal is a copy of a constant in the code under test, such as
+`assert_float(ride.speed).is_equal(30.0)` beside `const CRUISE_SPEED := 30.0`.
+The index holds each code file's literal constants; Elixir modules are reached
+by the `lib/` layout and GDScript `class_name`s by the Godot project's scripts.
+See 6.3 for the limits that keep it precise.
+
 Two more rules guard suppressions, in every language's comment syntax:
 `bbyu:allow <rule> <reason>` on the line or the line above silences one
 diagnostic. Without a reason it silences nothing and reports `allow-reason`;
@@ -371,6 +378,29 @@ is reported as unconfirmed at low severity, or not at all.
 | `wrong-layer` | A scene or browser test asserts a pure rule | A core-level copy of the assertion kills the same mutants |
 | `repeated-setup` | Several cases compute the same deterministic result | Identical input hashes across cases in one run |
 | `change-detector` | The expected value copies the implementation's constant or formula | Static match of the literal or expression |
+
+How each one is built (byu-2ef.12):
+
+- `duplicate-claim`: the agent writes claims (`bbyu claims set`) and answers
+  pair questions (`bbyu claims judge`); the pair's input hash leaves the model
+  out, so a pair is judged once whichever model asks. Conviction runs the
+  mutants on the union of both claims' code files with the dearer test
+  switched off by the runner's filter flag; the whole suite runs, so a kill by
+  any other test counts.
+- `weak-oracle`: the explicit-list provider. The agent proposes one bug for
+  one test; bbyu checks it applies, runs the test's file on the clean tree
+  (the test must pass) and on the bug, and convicts at once.
+- `repeated-setup` needs no model: `probe.memo` names the functions and
+  `bbyu probe memo` records argument and result hashes per case, so the
+  nomination and the conviction are one measurement.
+- `change-detector` is the static rule (6.1): an exact-value assertion whose
+  expected literal equals a constant (GDScript `const`, Elixir `@attr`,
+  top-level JS `const`) in a code file the test imports. The index reaches
+  Elixir modules by the `lib/` layout and GDScript `class_name`s in the Godot
+  project. Numbers must be 10 or more (or carry two decimals) and the value
+  under test must share a name word with the constant: on the pilots, equal
+  small numbers with unrelated names were chance.
+- `tests-the-double` and `wrong-layer` are not built yet.
 
 Judging rules: yes or no questions with a written critique, pairwise where
 possible, order randomised, validated against hand labels (§9).
@@ -428,8 +458,12 @@ test/          vitest, with fixtures under test/fixtures/
 
 One SQLite file at `.bbyu/bbyu.db`, git-ignored. Tables: `tests`, `runs`,
 `results` (test × run: status, duration, attempt), `mutant_sets`, `mutants`,
-`kills`, `replay_cases`, `resources`, `touches`, `claims` (with an `embedding`
-BLOB), `findings`, `acks`, `baselines`, `experiments`, `experiment_reps`.
+`kills`, `replay_cases`, `replay_results`, `resources`, `touches`, `claims`
+(with an `embedding` BLOB and the `embedding_model` that made it), `nominations`
+(model, prompt version, input hash, answer, critique), `convictions` (the
+experiment that confirmed or dropped a nomination: its id is the one a confirmed
+finding cites), `findings`, `acks`, `baselines`, `experiments`,
+`experiment_reps`, `probes`.
 
 Vectors live in `claims.embedding`. Similarity is brute-force cosine in
 process: a few thousand claims compare in milliseconds. Add the `sqlite-vec`
@@ -455,6 +489,8 @@ suites:
     code: ["scripts/**/*.gd"]
     layers: { unit: "tests/unit/**", integration: "tests/integration/**" }
     run_files: "tests/run_parallel.sh -r {report_dir} {files:-a res://%}"  # for kill runs
+    # run_except: "… --skip {tests:%t}"   # a `command` suite without some tests (claims convict);
+    #                                      # exunit, gdunit4 and playwright use their own filter flag
     # mutants: mutants.json      # explicit list instead of the GDScript mutator
     variants:
       headless: { run: "tests/run_parallel.sh --headless -r {report_dir}" }
@@ -467,6 +503,9 @@ budgets: { small_ms: 100, medium_ms: 2000, top_percent: 1, slow_factor: 3 }
 ab: { reps: 5, max_load: 4.0, min_gain: 0.10 }
 mutate: { cap: 200, seed: 1, workers: 2, map: { "data/table.json": ["tests/unit/table_test.gd"] } }
 embeddings: { url: "http://127.0.0.1:8080/v1/embeddings", model: "…" }
+inference: off               # on: the claim tools run (PLAN 6.4)
+claims: { threshold: 0.85, token_threshold: 0.5 }   # pair similarity, embeddings or token overlap
+probe: { memo: ["scripts/catalog.gd:picture"] }     # functions the repeated-setup probe records
 ```
 
 ### 7.4 Ingest formats
@@ -503,11 +542,11 @@ bbyu mutate [--suite S] [--since ref] [--cap N] [--json]   (--matrix lands with 
 bbyu replay add <fix-commit> [--paths …] | list | suggest | run
 bbyu ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--json]
 bbyu lint [paths] [--changed] [--stdin] [--format text|json|sarif|github]
-bbyu scan | findings [--new] | explain <id> | ack <id> <reason> | baseline | check [--new]
+bbyu scan | findings [--new] [--unconfirmed] | explain <id> | ack <id> <reason> | baseline | check [--new] [--json]
 bbyu advise [--suite S] [--top N]
 bbyu diff [ref]
-bbyu probe hermetic|order|pollution|display [--suite S] [--seeds K] [--json]   (docs/PROBES.md)
-bbyu claims pending | set | pairs
+bbyu probe hermetic|order|pollution|display|memo [--suite S] [--seeds K] [--json]   (docs/PROBES.md)
+bbyu claims pending | set | pairs [--cross-layer] | judge | convict --id N|--all | weak-oracle | nominations
 bbyu hook <event> --harness <name> | install <name> | mcp
 bbyu selftest
 ```

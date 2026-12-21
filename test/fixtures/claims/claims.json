@@ -1,0 +1,9 @@
+{
+  "comment": "Four claims and the vectors a fake embedder gives them: the first two mean the same, the others do not. The vectors stand in for a real model's; the test checks that bbyu ranks by them.",
+  "claims": [
+    { "text": "given a cart with two priced items; when the total is computed; then it is the sum of both prices", "vector": [0.9, 0.1, 0.05, 0.0] },
+    { "text": "given two items with prices in a basket; when the basket is summed; then the result adds both prices", "vector": [0.85, 0.15, 0.1, 0.02] },
+    { "text": "given an empty inventory; when a sword is picked up; then the inventory holds one item", "vector": [0.1, 0.9, 0.2, 0.1] },
+    { "text": "given a paused game; when the player presses start; then the game resumes", "vector": [0.05, 0.2, 0.1, 0.95] }
+  ]
+}

@@ -5,7 +5,7 @@ import { lintProject, LintError } from '../engine/lint.js'
 import { unknownRules } from '../rules/engine.js'
 import { formatLint, LINT_FORMATS, type LintFormat } from '../rules/format.js'
 import { idiom } from '../rules/idioms.js'
-import { ENGINE_RULES, META } from '../rules/registry.js'
+import { ENGINE_RULES, INFERENTIAL_META, META } from '../rules/registry.js'
 import { PROBE_META } from '../probes/common.js'
 import { rulesMarkdown } from '../rules/tester.js'
 import { languageOf } from '../lang/source.js'
@@ -72,9 +72,10 @@ export const LINT_COMMANDS: Record<string, (ctx: LintCtx) => Promise<number>> = 
   async findings({ args, root, io }) {
     const onlyNew = args.flag('--new')
     const json = args.flag('--json')
+    const unconfirmed = args.flag('--unconfirmed')
     args.done()
     const c = config(root)
-    const r = await withStoreAsync(root, (s) => scan(root, s, c))
+    const r = await withStoreAsync(root, (s) => scan(root, s, c, Date.now(), { unconfirmed }))
     const list = visible(r.findings, onlyNew)
     io.out(json ? JSON.stringify(list, null, 2) + '\n' : formatFindings(list))
     return 0
@@ -82,10 +83,15 @@ export const LINT_COMMANDS: Record<string, (ctx: LintCtx) => Promise<number>> = 
 
   async check({ args, root, io }) {
     const onlyNew = args.flag('--new')
+    const json = args.flag('--json')
     args.done()
     const c = config(root)
     const r = await withStoreAsync(root, (s) => scan(root, s, c))
     const failing = visible(r.findings, onlyNew).filter(blocking)
+    if (json) {
+      io.out(JSON.stringify({ ok: !failing.length, new: onlyNew, findings: failing }, null, 2) + '\n')
+      return failing.length ? 1 : 0
+    }
     if (!failing.length) {
       io.out(`bbyu check: ok (${onlyNew ? 'no new' : 'no'} high or medium findings)\n`)
       return 0
@@ -117,13 +123,13 @@ export const LINT_COMMANDS: Record<string, (ctx: LintCtx) => Promise<number>> = 
   async explain({ args, root, io }) {
     const [id, ...extra] = args.positionals()
     if (!id || extra.length) throw new UsageError('explain takes one finding id')
-    const f = withStore(root, (s) => storedFindings(s).find((x) => x.id === id))
+    const f = withStore(root, (s) => storedFindings(s, { unconfirmed: true }).find((x) => x.id === id))
     if (!f) throw new FindingError(`no finding ${id}; run bbyu scan first`)
-    const meta = META.get(f.rule) ?? PROBE_META.get(f.rule)
+    const meta = META.get(f.rule) ?? PROBE_META.get(f.rule) ?? INFERENTIAL_META.get(f.rule)
     const lines = [`${f.id} ${f.severity.toUpperCase()} ${f.rule} (${meta?.category ?? 'unknown'}) ${f.file}`, `why: ${meta?.rationale ?? ''}`, `status: ${f.status}${f.ack ? `, acked at ${f.ack.value}: ${f.ack.reason}` : ''}${isNew(f) ? ', new since baseline' : ''}`]
-    if (f.kind === 'measured') {
-      // A probe measured it: the stored message and fix are the whole story; rerun the probe to refresh.
-      lines.push(`measured: ${f.message}`, `  fix: ${f.fix}`)
+    if (f.kind !== 'static') {
+      // A probe or a conviction measured it, or a model nominated it: the stored message and fix are the whole story.
+      lines.push(`${f.kind}: ${f.message}`, `  fix: ${f.fix}`)
       io.out(lines.join('\n') + '\n')
       return 0
     }
@@ -152,9 +158,11 @@ export const LINT_USAGE = `  lint [paths] [--changed] [--stdin --stdin-filename 
                              static rules on test files; no store, no prior run. Exit 1 on an error
   lint --print-docs          print docs/RULES.md
   scan                       lint and record findings in the store
-  findings [--new] [--json]  open findings (scans first); --new: new or worse since the baseline
+  findings [--new] [--unconfirmed] [--json]
+                             open findings (scans first); --new: new or worse since the baseline;
+                             --unconfirmed adds nominations no experiment confirmed, at low severity
   explain <id>               a finding, its rule, its idiom and each place it occurs
   ack <id> <reason>          hide a finding until it gets worse
   baseline                   record every open finding as known
-  check [--new]              exit 1 on (new) high or medium findings
+  check [--new] [--json]     exit 1 on (new) high or medium findings
 `

@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { BbyuConfig } from '../core/config.js'
 import type { TestStatus } from '../core/model.js'
-import { canRunFiles, runSuite, type RunOutcome } from '../runners/run.js'
+import { canRunFiles, runSuite, type ExceptTest, type RunOutcome } from '../runners/run.js'
 import { applyWorkingChanges, createWorktree, removeWorktree } from '../runners/worktree.js'
 import type { Store } from '../store/db.js'
 import { listFiles, codeHash, markInvalid, MutateError, stillParses } from './generate.js'
@@ -39,6 +39,8 @@ export interface KillRunOptions {
   minTimeout?: number
   /** Kill matrix: run every mapped test in one go, with no early stop, and record which ran. */
   exhaustive?: boolean
+  /** Leave these tests out of every run, baseline included (a claim's conviction switches one test off). Runs the whole suite. */
+  except?: readonly ExceptTest[]
 }
 
 interface Baseline {
@@ -64,7 +66,7 @@ function statuses(store: Store, runId: number): Map<number, TestStatus> {
 }
 
 async function baseline(root: string, store: Store, o: KillRunOptions, tree: string): Promise<Baseline> {
-  const run = await runSuite(root, o.config, o.suite, store, { tree, variant: o.variant ?? undefined, purpose: 'baseline' })
+  const run = await runSuite(root, o.config, o.suite, store, { tree, variant: o.variant ?? undefined, purpose: 'baseline', ...(o.except ? { except: o.except } : {}) })
   if (run.status === 'timeout' || run.status === 'error') throw new MutateError(`the unmutated suite run ${run.status === 'timeout' ? 'timed out' : `produced no report (${run.reportError})`}; cannot measure kills`)
   const rows = store.db
     .prepare('SELECT t.file, r.test_id, r.status, r.seconds FROM results r JOIN tests t ON t.id = r.test_id WHERE r.run_id=?')
@@ -98,7 +100,7 @@ export async function mutatedText(dir: string, m: Mutant): Promise<{ ok: true; o
  * Early stop runs one file at a time, cheapest first; the matrix runs every mapped file at once.
  */
 function fileGroups(o: KillRunOptions, mapped: string[] | null, base: Baseline): (string[] | undefined)[] {
-  if (!mapped || !canRunFiles(o.config.suites[o.suite], o.variant ?? undefined)) return [undefined]
+  if (!mapped || o.except?.length || !canRunFiles(o.config.suites[o.suite], o.variant ?? undefined)) return [undefined]
   const sorted = [...mapped].sort((a, b) => (base.fileSeconds.get(a) ?? 0) - (base.fileSeconds.get(b) ?? 0) || a.localeCompare(b))
   return o.exhaustive ? [sorted] : sorted.map((f) => [f])
 }
@@ -121,7 +123,7 @@ async function killOne(root: string, store: Store, o: KillRunOptions, tree: stri
     for (const files of groups) {
       const recorded = files ? files.reduce((s, f) => s + (base.fileSeconds.get(f) ?? 0), 0) : [...base.fileSeconds.values()].reduce((s, x) => s + x, 0)
       const timeoutSeconds = Math.max(o.minTimeout ?? 5, 3 * (recorded + base.overhead))
-      const run: RunOutcome = await runSuite(root, o.config, o.suite, store, { tree, variant: o.variant ?? undefined, files, purpose: 'mutant', timeoutSeconds })
+      const run: RunOutcome = await runSuite(root, o.config, o.suite, store, { tree, variant: o.variant ?? undefined, files, purpose: 'mutant', timeoutSeconds, ...(o.except ? { except: o.except } : {}) })
       if (run.status === 'timeout') return done('timeout', [], `over ${timeoutSeconds.toFixed(1)} s`)
       const seen = [...statuses(store, run.runId)].filter(([id]) => base.passing.has(id))
       ran?.push(...seen.map(([id]) => id))

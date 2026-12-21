@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, openSync, closeSync, readFileSync } from 'node:f
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { BbyuConfig, SuiteConfig } from '../core/config.js'
+import type { BbyuConfig, SuiteConfig, VariantConfig } from '../core/config.js'
 import { gitDirty, gitHead } from '../core/git.js'
 import type { ReportFormat, RunPurpose, RunStatus } from '../core/model.js'
 import { parseReport } from '../ingest/index.js'
@@ -37,13 +37,57 @@ export function substituteFiles(template: string, files: string[]): string {
   return template.replace(/\{files(?::([^}]*))?\}/g, (_, fmt: string | undefined) => files.map((f) => (fmt === undefined ? shellQuote(f) : fmt.split('%').join(shellQuote(f)))).join(' '))
 }
 
+/** A test to leave out of a run, as the report names it. */
+export interface ExceptTest {
+  /** Relative to the suite's cwd. */
+  file: string
+  name: string
+}
+
+/** `{tests:<fmt>}`: <fmt> per test, `%t` → `file:name`, `%f` → file, `%n` → name, each shell-quoted. */
+export function substituteTests(template: string, tests: readonly ExceptTest[]): string {
+  return template.replace(/\{tests(?::([^}]*))?\}/g, (_, fmt: string | undefined) =>
+    tests.map((t) => (fmt ?? '%n').replace(/%[tfn]/g, (p) => shellQuote(p === '%t' ? `${t.file}:${t.name}` : p === '%f' ? t.file : t.name))).join(' '),
+  )
+}
+
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
+
+/**
+ * The flags that leave tests out, per runner, when the suite sets no `run_except`:
+ * ExUnit matches its `:test` tag by name, Playwright's grep runs over the title
+ * path joined by spaces (tags after it), GdUnit4's `-i` takes `file:test`.
+ */
+function exceptFlags(suite: SuiteConfig, tests: readonly ExceptTest[]): string | null {
+  switch (suite.runner) {
+    case 'exunit':
+      return tests.map((t) => `--exclude ${shellQuote(`test:${t.name}`)}`).join(' ')
+    case 'playwright': {
+      // The report names a test `describe › title`; the grep title joins the same parts with spaces.
+      const alts = tests.map((t) => `(^| )${t.name.split(' › ').map(escapeRegex).join(' ')}( @\\S+)*$`)
+      return `--grep-invert ${shellQuote(alts.join('|'))}`
+    }
+    case 'gdunit4':
+      return tests.map((t) => `-i ${shellQuote(`${t.file}:${t.name}`)}`).join(' ')
+    case 'command':
+      return null
+  }
+}
+
+function exceptCommand(name: string, suite: SuiteConfig, merged: VariantConfig, except: readonly ExceptTest[]): string {
+  if (merged.run_except) return substituteTests(merged.run_except, except)
+  const flags = exceptFlags(suite, except)
+  if (flags === null) throw new RunError(`suite ${name}: needs run_except to run the suite without a test ({tests:<fmt>} with %n, %f or %t)`)
+  return `${merged.run ?? (suite.runner === 'exunit' ? 'mix test' : 'npx playwright test')} ${flags}`
+}
+
 /** Whether a suite can run a subset of its test files. */
 export function canRunFiles(suite: SuiteConfig, variant?: string): boolean {
   return !!(variant && suite.variants[variant]?.run_files) || !!suite.run_files || suite.runner === 'exunit' || suite.runner === 'playwright'
 }
 
 /** Turn a suite (and optional variant) into the command bbyu runs, optionally for some test files only. */
-export function resolveCommand(name: string, suite: SuiteConfig, variant: string | undefined, reportDir: string, files?: string[], seed?: number): ResolvedCommand {
+export function resolveCommand(name: string, suite: SuiteConfig, variant: string | undefined, reportDir: string, files?: string[], seed?: number, except?: readonly ExceptTest[]): ResolvedCommand {
   let v = {}
   if (variant) {
     if (!suite.variants[variant]) throw new RunError(`suite ${name} has no variant ${variant} (has: ${Object.keys(suite.variants).join(', ') || 'none'})`)
@@ -54,6 +98,10 @@ export function resolveCommand(name: string, suite: SuiteConfig, variant: string
     if (!canRunFiles(suite, variant)) throw new RunError(`suite ${name}: needs run_files to run single test files`)
     const template = merged.run_files ?? `${merged.run ?? (suite.runner === 'exunit' ? 'mix test' : 'npx playwright test')} {files}`
     merged.run = substituteFiles(template, files)
+  }
+  if (except?.length) {
+    if (files) throw new RunError(`suite ${name}: a run without some tests runs the whole suite, not single files`)
+    merged.run = exceptCommand(name, suite, merged, except)
   }
   const env: Record<string, string> = {}
   for (const [k, x] of Object.entries(merged.env)) env[k] = sub(x, reportDir)
@@ -167,6 +215,8 @@ export interface RunOptions {
   env?: Record<string, string>
   /** ExUnit only: the `--seed` to pass (0 runs files in the order given). */
   seed?: number
+  /** Leave these tests out (`run_except`, or the runner's own filter flag). Runs the whole suite otherwise. */
+  except?: readonly ExceptTest[]
   /** Wrap the resolved shell command, e.g. in a sandbox. */
   wrap?: (command: string, ctx: { cwd: string; reportDir: string }) => string
 }
@@ -196,7 +246,7 @@ export async function runSuite(root: string, config: BbyuConfig, name: string, s
   const stamp = `${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}-${++seq}`
   const reportDir = path.join(root, '.bbyu', 'reports', name, stamp)
   mkdirSync(reportDir, { recursive: true })
-  const cmd = resolveCommand(name, suite, opts.variant, reportDir, opts.files, opts.seed)
+  const cmd = resolveCommand(name, suite, opts.variant, reportDir, opts.files, opts.seed, opts.except)
   const command = opts.wrap ? opts.wrap(cmd.command, { cwd, reportDir }) : cmd.command
   const report = path.resolve(cwd, cmd.report)
 

@@ -145,25 +145,39 @@ function setup(root: string, config: BbyuConfig, suite: string, out: string): Se
     return { tree: root, env: { ...env, NODE_OPTIONS: opts }, helper: 'playwright', cleanup: () => {} }
   }
   if (sc.runner === 'gdunit4') {
-    const tree = createWorktree(root, 'HEAD', `probe-pollution-${suite.replace(/[^A-Za-z0-9._-]/g, '')}`)
-    try {
-      applyWorkingChanges(root, tree)
-      const project = godotRoot(path.join(root, sc.cwd))
-      const inTree = path.join(tree, path.relative(root, project))
-      // The import cache is git-ignored; without it the first run would import every asset.
-      if (existsSync(path.join(project, '.godot'))) cpSync(path.join(project, '.godot'), path.join(inTree, '.godot'), { recursive: true })
-      if (existsSync(path.join(inTree, 'override.cfg'))) throw new ProbeError(`${path.relative(root, project)}/override.cfg exists; the GdUnit4 pollution hook is registered through it, so bbyu will not overwrite it`)
-      mkdirSync(path.join(inTree, '.bbyu-probe'), { recursive: true })
-      cpSync(GDUNIT_HOOK, path.join(inTree, '.bbyu-probe', 'gdunit_hook.gd'))
-      // GdUnitSettings reads the setting as a typed Dictionary[String, bool]; an untyped one fails to assign.
-      writeFileSync(path.join(inTree, 'override.cfg'), '[gdunit4]\n\nhooks/session_hooks=Dictionary[String, bool]({\n"res://.bbyu-probe/gdunit_hook.gd": true\n})\n')
-    } catch (e) {
-      removeWorktree(root, tree)
-      throw e
-    }
+    const tree = gdunitHookTree(root, sc, `probe-pollution-${suite.replace(/[^A-Za-z0-9._-]/g, '')}`, GDUNIT_HOOK, 'pollution')
     return { tree, env, helper: 'gdunit4', cleanup: () => removeWorktree(root, tree) }
   }
   return { tree: root, env: {}, helper: null, cleanup: () => {} }
+}
+
+/**
+ * A scratch worktree with the working changes, the Godot import cache, and a
+ * GdUnit4 session hook copied in and registered through `override.cfg`. GdUnit4
+ * hooks are project settings, so this is the only way to load one without
+ * changing the project. `before` edits the tree (relative to the Godot project
+ * in it) before anything runs. The caller removes the worktree.
+ */
+export function gdunitHookTree(root: string, sc: BbyuConfig['suites'][string], name: string, hook: string, probe: string, before?: (project: string) => void): string {
+  const tree = createWorktree(root, 'HEAD', name)
+  try {
+    applyWorkingChanges(root, tree)
+    const project = godotRoot(path.join(root, sc.cwd))
+    const inTree = path.join(tree, path.relative(root, project))
+    // The import cache is git-ignored; without it the first run would import every asset.
+    if (existsSync(path.join(project, '.godot'))) cpSync(path.join(project, '.godot'), path.join(inTree, '.godot'), { recursive: true })
+    if (existsSync(path.join(inTree, 'override.cfg'))) throw new ProbeError(`${path.relative(root, project)}/override.cfg exists; the GdUnit4 ${probe} hook is registered through it, so bbyu will not overwrite it`)
+    const file = path.basename(hook)
+    mkdirSync(path.join(inTree, '.bbyu-probe'), { recursive: true })
+    cpSync(hook, path.join(inTree, '.bbyu-probe', file))
+    // GdUnitSettings reads the setting as a typed Dictionary[String, bool]; an untyped one fails to assign.
+    writeFileSync(path.join(inTree, 'override.cfg'), `[gdunit4]\n\nhooks/session_hooks=Dictionary[String, bool]({\n"res://.bbyu-probe/${file}": true\n})\n`)
+    before?.(inTree)
+  } catch (e) {
+    removeWorktree(root, tree)
+    throw e
+  }
+  return tree
 }
 
 export type Run = (files?: string[], env?: Record<string, string>) => Promise<Map<string, Outcome>>

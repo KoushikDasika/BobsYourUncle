@@ -1,13 +1,14 @@
-/** `bbyu probe hermetic|order|pollution|display --suite S` (PLAN 6.2). */
+/** `bbyu probe hermetic|order|pollution|display|memo --suite S` (PLAN 6.2, and 6.3 for memo). */
 import { loadConfig, type BbyuConfig } from '../core/config.js'
 import { formatDisplay, probeDisplay } from '../probes/display.js'
 import { formatHermetic, probeHermetic } from '../probes/hermetic.js'
+import { formatMemo, probeMemo } from '../probes/memo.js'
 import { formatOrder, probeOrder } from '../probes/order.js'
 import { formatPollution, probePollution } from '../probes/pollution.js'
 import { Store } from '../store/db.js'
 import { UsageError, type Args } from './args.js'
 
-export const PROBE_KINDS = ['hermetic', 'order', 'pollution', 'display'] as const
+export const PROBE_KINDS = ['hermetic', 'order', 'pollution', 'display', 'memo'] as const
 
 type Probe = (root: string, store: Store, config: BbyuConfig, suite: string, seeds?: number) => Promise<{ report: unknown; text: string }>
 const both = <T>(fmt: (r: T) => string) => (r: T) => ({ report: r, text: fmt(r) })
@@ -16,12 +17,13 @@ const PROBES: Record<(typeof PROBE_KINDS)[number], Probe> = {
   order: (root, store, config, suite, seeds) => probeOrder(root, store, config, suite, seeds === undefined ? {} : { seeds }).then(both(formatOrder)),
   pollution: (root, store, config, suite) => probePollution(root, store, config, suite).then(both(formatPollution)),
   display: (root, store, config, suite) => probeDisplay(root, store, config, suite).then(both(formatDisplay)),
+  memo: (root, store, config, suite) => probeMemo(root, store, config, suite).then(both(formatMemo)),
 }
 
-export const PROBE_USAGE = `  probe hermetic|order|pollution|display [--suite S] [--seeds K] [--json]
+export const PROBE_USAGE = `  probe hermetic|order|pollution|display|memo [--suite S] [--seeds K] [--json]
                              runtime probes: no network or disk (bwrap), shuffled order with
-                             victim and polluter, state left behind, which suites pass headless.
-                             Findings are measured (docs/PROBES.md)
+                             victim and polluter, state left behind, which suites pass headless,
+                             results cases recompute (probe.memo). Findings are measured (docs/PROBES.md)
 `
 
 export async function probeCommand({ args, root, io }: { args: Args; root: string; io: { out: (s: string) => void } }): Promise<number> {

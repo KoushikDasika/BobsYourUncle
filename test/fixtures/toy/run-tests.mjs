@@ -16,6 +16,7 @@
 // Options: --out <file>  --extra-ms <n> (per test)  --exit <code>  --hang  --no-report
 //          --burn-ms <n> (spin the CPU first, so CPU time is measurable)
 //          --only <test file>... (run only these files, in the order given)
+//          --skip <file:case>... (leave these cases out, as GdUnit4's -i does)
 //          --headless (no display)
 import { readFileSync, readdirSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
 import net from 'node:net'
@@ -47,6 +48,8 @@ writeFileSync(counterFile, String(runNo))
 const dir = path.join(here, 'tests')
 const onlyAt = args.indexOf('--only')
 const only = onlyAt < 0 ? null : args.slice(onlyAt + 1).filter((a, i, all) => !all.slice(0, i + 1).some((x) => x.startsWith('--'))).map((f) => path.basename(f))
+const skipAt = args.indexOf('--skip')
+const skip = new Set(skipAt < 0 ? [] : args.slice(skipAt + 1).filter((a, i, all) => !all.slice(0, i + 1).some((x) => x.startsWith('--'))))
 const suites = []
 let failed = 0
 const state = new Set()
@@ -55,7 +58,7 @@ for (const f of only ? only.filter((x) => all.includes(x)) : all) {
   const cases = []
   for (const line of readFileSync(path.join(dir, f), 'utf8').split('\n')) {
     const [name, ms, ...flags] = line.trim().split(/\s+/)
-    if (!name || name.startsWith('#')) continue
+    if (!name || name.startsWith('#') || skip.has(`tests/${f}:${name}`)) continue
     const t0 = process.hrtime.bigint()
     await sleep(Number(ms) + extra)
     let fail = null

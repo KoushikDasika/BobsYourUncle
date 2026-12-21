@@ -9,6 +9,7 @@ export const CONFIG_FILES = ['bbyu.config.yaml', 'bbyu.config.yml', '.bbyu/confi
 export interface VariantConfig {
   run?: string
   run_files?: string
+  run_except?: string
   report?: string
   format?: ReportFormat
   env?: Record<string, string>
@@ -24,6 +25,12 @@ export interface SuiteConfig {
    * files, `{files:<fmt>}` repeats <fmt> per file with `%` replaced by it.
    */
   run_files?: string
+  /**
+   * Command that runs the suite without some tests: `{tests:<fmt>}` repeats <fmt>
+   * per test with `%n` its name, `%f` its file and `%t` both as `file:name`, each
+   * shell-quoted. ExUnit, Playwright and GdUnit4 have a default (see docs).
+   */
+  run_except?: string
   report?: string
   format?: ReportFormat
   /** Explicit mutant list (JSON), relative to cwd. */
@@ -57,6 +64,14 @@ export interface BbyuConfig {
   rules: Record<string, RuleSetting>
   overrides: { files: string[]; rules: Record<string, RuleSetting> }[]
   probe: ProbeConfig
+  claims: ClaimsConfig
+}
+
+export interface ClaimsConfig {
+  /** Cosine similarity above which two embedded claims are a candidate pair. */
+  threshold: number
+  /** Token-set (Jaccard) similarity above which two claims are a candidate pair when no embeddings are configured. */
+  token_threshold: number
 }
 
 export interface ProbeConfig {
@@ -69,6 +84,8 @@ export interface ProbeConfig {
   headless_variant: string
   /** Shard name to test-file globs (relative to the suite's cwd); by default each test file is a shard. */
   shards: Record<string, string[]>
+  /** GDScript functions (`path/to/script.gd:function`, relative to the suite's cwd) whose calls the repeated-setup probe records. */
+  memo: string[]
 }
 
 export interface LoadedConfig {
@@ -99,7 +116,8 @@ export function defaultConfig(): BbyuConfig {
     preset: 'recommended',
     rules: {},
     overrides: [],
-    probe: { writable: [], seeds: 3, seed: 1, headless_variant: 'headless', shards: {} },
+    probe: { writable: [], seeds: 3, seed: 1, headless_variant: 'headless', shards: {}, memo: [] },
+    claims: { threshold: 0.85, token_threshold: 0.5 },
   }
 }
 
@@ -190,9 +208,9 @@ function strMap(c: Ctx, key: string, v: unknown): Record<string, string> {
   return out
 }
 
-const TOP_KEYS = ['suites', 'budgets', 'ab', 'mutate', 'embeddings', 'inference', 'preset', 'rules', 'overrides', 'probe'] as const
-const SUITE_KEYS = ['runner', 'cwd', 'run', 'run_files', 'mutants', 'report', 'format', 'tests', 'code', 'layers', 'variants', 'env', 'timeout', 'workers'] as const
-const VARIANT_KEYS = ['run', 'run_files', 'report', 'format', 'env'] as const
+const TOP_KEYS = ['suites', 'budgets', 'ab', 'mutate', 'embeddings', 'inference', 'preset', 'rules', 'overrides', 'probe', 'claims'] as const
+const SUITE_KEYS = ['runner', 'cwd', 'run', 'run_files', 'run_except', 'mutants', 'report', 'format', 'tests', 'code', 'layers', 'variants', 'env', 'timeout', 'workers'] as const
+const VARIANT_KEYS = ['run', 'run_files', 'run_except', 'report', 'format', 'env'] as const
 const RULE_LEVELS: readonly RuleLevel[] = ['off', 'warn', 'error']
 
 function validate(raw: unknown, c: Ctx): BbyuConfig {
@@ -235,6 +253,15 @@ function validate(raw: unknown, c: Ctx): BbyuConfig {
       const o = obj(c, k, v, null)
       return Object.fromEntries(Object.entries(o).map(([name, globs]) => [name, strList(c, `${k}.${name}`, globs)]))
     },
+    memo: (k, v) =>
+      strList(c, k, v).map((m, i) => {
+        if (!/^[^:]+\.gd:[A-Za-z_][A-Za-z0-9_]*$/.test(m)) c.fail(`${k}[${i}]`, 'expected path/to/script.gd:function')
+        return m
+      }),
+  })
+  section(c, 'claims', top.claims, cfg.claims, {
+    threshold: (k, v) => num(c, k, v, 0, 1),
+    token_threshold: (k, v) => num(c, k, v, 0, 1),
   })
   if (top.embeddings !== undefined && top.embeddings !== null) {
     const e = obj(c, 'embeddings', top.embeddings, ['url', 'model'])
@@ -282,7 +309,7 @@ function suite(c: Ctx, key: string, raw: unknown): SuiteConfig {
     workers: s.workers === undefined ? SUITE_DEFAULTS.workers : int(c, `${key}.workers`, s.workers, 1),
   }
   if (path.isAbsolute(out.cwd)) c.fail(`${key}.cwd`, 'must be relative to the project root')
-  for (const k of ['run', 'run_files', 'mutants', 'report'] as const) if (s[k] !== undefined) out[k] = str(c, `${key}.${k}`, s[k])
+  for (const k of ['run', 'run_files', 'run_except', 'mutants', 'report'] as const) if (s[k] !== undefined) out[k] = str(c, `${key}.${k}`, s[k])
   if (s.format !== undefined) out.format = oneOf(c, `${key}.format`, s.format, REPORT_FORMATS)
   if (s.variants !== undefined && s.variants !== null) {
     const vs = obj(c, `${key}.variants`, s.variants, null)
@@ -296,6 +323,7 @@ function variant(c: Ctx, key: string, raw: unknown): VariantConfig {
   const out: VariantConfig = {}
   if (o.run !== undefined) out.run = str(c, `${key}.run`, o.run)
   if (o.run_files !== undefined) out.run_files = str(c, `${key}.run_files`, o.run_files)
+  if (o.run_except !== undefined) out.run_except = str(c, `${key}.run_except`, o.run_except)
   if (o.report !== undefined) out.report = str(c, `${key}.report`, o.report)
   if (o.format !== undefined) out.format = oneOf(c, `${key}.format`, o.format, REPORT_FORMATS)
   if (o.env !== undefined) out.env = strMap(c, `${key}.env`, o.env)

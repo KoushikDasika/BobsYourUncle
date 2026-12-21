@@ -20,6 +20,7 @@ Every rule is `static`: a pure function of the parsed file and its options. Leve
 | [`generated-count`](#generated-count) | cost | low | warn | ExUnit, GdUnit4, Playwright |
 | [`layer-reason`](#layer-reason) | layer | low | off | GdUnit4, Playwright |
 | [`layer-import`](#layer-import) | layer | medium | warn | ExUnit, GdUnit4, Playwright |
+| [`change-detector`](#change-detector) | oracle | low | warn | ExUnit, GdUnit4, Playwright |
 | [`allow-reason`](#allow-reason) | suppression | medium | warn | all (suppression comments) |
 | [`unused-allow`](#unused-allow) | suppression | low | warn | all (suppression comments) |
 
@@ -119,7 +120,7 @@ module.exports = defineConfig({
 
 One test's write to shared state is another test's flake.
 
-Reads the project index: the import and `preload` graph, helpers that assert, and Godot autoloads.
+Reads the project index: the import and `preload` graph, helpers that assert, Godot autoloads, and the constants code files define.
 
 ### ExUnit
 
@@ -903,7 +904,7 @@ test('shows the menu', async ({ page }) => {
 
 A test that checks nothing passes whatever the code does.
 
-Reads the project index: the import and `preload` graph, helpers that assert, and Godot autoloads.
+Reads the project index: the import and `preload` graph, helpers that assert, Godot autoloads, and the constants code files define.
 
 ### ExUnit
 
@@ -1237,7 +1238,7 @@ test('keeps focus while typing', async ({ page }) => {
 
 A test that reaches a module its layer may not use is in the wrong layer.
 
-Reads the project index: the import and `preload` graph, helpers that assert, and Godot autoloads.
+Reads the project index: the import and `preload` graph, helpers that assert, Godot autoloads, and the constants code files define.
 
 ### ExUnit
 
@@ -1324,6 +1325,147 @@ const { test, expect } = require('@playwright/test');
 test('shows the menu', async ({ page }) => {
   await page.goto('/menu');
   await expect(page.getByRole('list')).toBeVisible();
+});
+```
+
+
+## change-detector
+
+An expected value copied from a constant in the code under test fails whenever the constant is tuned, and checks nothing the constant does.
+
+Reads the project index: the import and `preload` graph, helpers that assert, Godot autoloads, and the constants code files define.
+
+### ExUnit
+
+Idiom: `assert` with `==` or a full pattern (`ExUnit.Assertions`). [Docs](https://hexdocs.pm/ex_unit/ExUnit.Assertions.html)
+
+In `lib/my_app/car.ex`:
+
+```elixir
+defmodule MyApp.Car do
+  @max_speed 240
+
+  defstruct speed: 0
+
+  def top_speed, do: @max_speed
+
+  def accelerate(%__MODULE__{speed: s} = car), do: %{car | speed: min(s + 20, @max_speed)}
+end
+```
+
+Reported: line 7, "`240` copies `@max_speed` from `lib/my_app/car.ex`: tuning that constant breaks this test though nothing is wrong."
+
+```elixir
+defmodule MyApp.CarTest do
+  use ExUnit.Case, async: true
+
+  alias MyApp.Car
+
+  test "has a top speed" do
+    assert Car.top_speed() == 240
+  end
+end
+```
+
+Not reported:
+
+```elixir
+defmodule MyApp.CarTest do
+  use ExUnit.Case, async: true
+
+  alias MyApp.Car
+
+  test "stops accelerating at top speed" do
+    car = Car.accelerate(%Car{speed: Car.top_speed()})
+    assert car.speed == Car.top_speed()
+  end
+end
+```
+
+### GdUnit4
+
+Idiom: A typed assert (`assert_int`, `assert_str`, `assert_that()`) on the value. [Docs](https://godot-gdunit-labs.github.io/gdUnit4/latest/testing/assert/)
+
+In `scripts/car.gd`:
+
+```gdscript
+class_name Car
+extends Node
+
+const MAX_SPEED := 240
+
+var speed := 0
+
+
+func top_speed() -> int:
+	return MAX_SPEED
+
+
+func accelerate() -> void:
+	speed = mini(speed + 20, MAX_SPEED)
+```
+
+Reported: line 6, "`240` copies `MAX_SPEED` from `scripts/car.gd`: tuning that constant breaks this test though nothing is wrong."
+
+```gdscript
+extends GdUnitTestSuite
+
+
+func test_top_speed() -> void:
+	var car: Car = auto_free(Car.new())
+	assert_int(car.top_speed()).is_equal(240)
+```
+
+Not reported:
+
+```gdscript
+extends GdUnitTestSuite
+
+
+func test_stops_at_top_speed() -> void:
+	var car: Car = auto_free(Car.new())
+	for i in 50:
+		car.accelerate()
+	assert_that(car.speed).is_equal(Car.MAX_SPEED)
+```
+
+### Playwright
+
+Idiom: A web-first assertion on what the user sees (`await expect(locator)`). [Docs](https://playwright.dev/docs/test-assertions)
+
+In `src/cart.js`:
+
+```js
+export const MAX_ITEMS = 50;
+
+export async function fillCart(page) {
+  for (let i = 0; i < MAX_ITEMS + 1; i++) await page.getByRole('button', { name: 'Add' }).click();
+}
+```
+
+Reported: line 7, "`50` copies `MAX_ITEMS` from `src/cart.js`: tuning that constant breaks this test though nothing is wrong."
+
+```js
+const { test, expect } = require('@playwright/test');
+const { fillCart } = require('../src/cart');
+
+test('caps the cart', async ({ page }) => {
+  await page.goto('/shop');
+  await fillCart(page);
+  await expect(page.getByTestId('cart-items')).toHaveText('50');
+});
+```
+
+Not reported:
+
+```js
+const { test, expect } = require('@playwright/test');
+const { fillCart, MAX_ITEMS } = require('../src/cart');
+
+test('caps the cart', async ({ page }) => {
+  await page.goto('/shop');
+  await fillCart(page);
+  await expect(page.getByTestId('cart-items')).toHaveText(String(MAX_ITEMS));
 });
 ```
 

@@ -22,6 +22,8 @@ import { latestMatrix, matrixSuite } from '../mutate/matrix.js'
 import { LINT_COMMANDS, LINT_USAGE } from './lint.js'
 import { probeCommand, PROBE_USAGE } from './probe.js'
 import { replayCommand, REPLAY_USAGE } from './replay.js'
+import { claimsCommand, CLAIMS_USAGE } from './claims.js'
+import { ClaimsError } from '../claims/store.js'
 import { ReplayError } from '../engine/replay.js'
 import { ProbeError } from '../probes/common.js'
 import { LintError } from '../engine/lint.js'
@@ -73,7 +75,7 @@ Usage: bbyu <command> [options]
   uninstall <harness>        take out what install wrote
   mcp                        MCP server over stdio (bbyu_prime, bbyu_status, bbyu_findings, bbyu_explain,
                              bbyu_ack, bbyu_ledger, bbyu_diff, bbyu_ab_last)
-${REPLAY_USAGE}${PROBE_USAGE}${LINT_USAGE}  help, --help               this text
+${REPLAY_USAGE}${CLAIMS_USAGE}${PROBE_USAGE}${LINT_USAGE}  help, --help               this text
   version, --version         print the version
 
 Global options: --root <dir>
@@ -220,6 +222,8 @@ const COMMANDS: Record<string, Command> = {
   probe: (ctx) => probeCommand(ctx),
 
   replay: (ctx) => replayCommand(ctx),
+
+  claims: (ctx) => claimsCommand(ctx),
 
   async mutate({ args, root, io }) {
     const only = args.opt('--suite')
@@ -392,7 +396,7 @@ async function readStdin(): Promise<string> {
 }
 
 /** Errors that are the user's to fix: reported in one line with exit 1. */
-const REPORTED = [ParseError, RunError, AbError, WorktreeError, MutateError, LintError, FindingError, DiffError, ProbeError, ReplayError]
+const REPORTED = [ParseError, RunError, AbError, WorktreeError, MutateError, LintError, FindingError, DiffError, ProbeError, ReplayError, ClaimsError]
 
 /** Run the CLI. Returns the exit code; never calls process.exit. */
 export async function main(argv: readonly string[], opts: { cwd?: string; io?: Io; stdin?: () => Promise<string>; streams?: Ctx['streams'] } = {}): Promise<number> {

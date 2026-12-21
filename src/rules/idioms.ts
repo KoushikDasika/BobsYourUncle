@@ -116,6 +116,7 @@ export const RULE_NEED: Record<string, Partial<Record<Lang, Need>>> = {
   'generated-count': { elixir: 'once', gdscript: 'params', javascript: 'once' },
   'layer-reason': { gdscript: 'reason', javascript: 'reason' },
   'layer-import': { elixir: 'reason', gdscript: 'reason', javascript: 'fake' },
+  'change-detector': { elixir: 'check', gdscript: 'check', javascript: 'check' },
 }
 
 /** The idiom a rule's fix names for a language. */

@@ -1,5 +1,5 @@
 import type { Node } from '../lang/treesitter.js'
-import { asserts, callsIn, fileCalls, keyword, layerViolations, literalCount, matching, mentions, num, report, strings, taintedNames } from './common.js'
+import { asserts, callsIn, copiedConstants, copiedMessage, fileCalls, keyword, layerViolations, literalCount, matching, mentions, num, report, strings, taintedNames } from './common.js'
 import { calls, descendants, hooks, stringValue, testCases, type Call } from './syntax.js'
 import type { Report, RuleContext, RuleImpl } from './types.js'
 
@@ -379,7 +379,27 @@ const layerImport = rule(
   ],
 )
 
-export const ELIXIR_RULES: RuleImpl[] = [serialOnly, globalState, sleep, wallClock, unseededRandom, fsOutsideTmp, network, subprocess, sharedSetup, noAssert, weakAssert, generatedCount, layerImport]
+const CAR_EX = 'defmodule MyApp.Car do\n  @max_speed 240\n\n  defstruct speed: 0\n\n  def top_speed, do: @max_speed\n\n  def accelerate(%__MODULE__{speed: s} = car), do: %{car | speed: min(s + 20, @max_speed)}\nend\n'
+
+const changeDetector = rule(
+  'change-detector',
+  (ctx) => copiedConstants(ctx).map((c) => report(c.assertion.node, copiedMessage(c), `Assert the behaviour \`${c.constant.name}\` sets with ExUnit.Assertions, such as what happens at and past the limit, or compare with the public function that returns it.`, c.constant.name)),
+  [
+    {
+      code: 'defmodule MyApp.CarTest do\n  use ExUnit.Case, async: true\n\n  alias MyApp.Car\n\n  test "stops accelerating at top speed" do\n    car = Car.accelerate(%Car{speed: Car.top_speed()})\n    assert car.speed == Car.top_speed()\n  end\nend\n',
+      files: { 'lib/my_app/car.ex': CAR_EX },
+    },
+  ],
+  [
+    {
+      code: 'defmodule MyApp.CarTest do\n  use ExUnit.Case, async: true\n\n  alias MyApp.Car\n\n  test "has a top speed" do\n    assert Car.top_speed() == 240\n  end\nend\n',
+      files: { 'lib/my_app/car.ex': CAR_EX },
+      errors: [{ line: 7, message: '`240` copies `@max_speed` from `lib/my_app/car.ex`: tuning that constant breaks this test though nothing is wrong.' }],
+    },
+  ],
+)
+
+export const ELIXIR_RULES: RuleImpl[] = [serialOnly, globalState, sleep, wallClock, unseededRandom, fsOutsideTmp, network, subprocess, sharedSetup, noAssert, weakAssert, generatedCount, layerImport, changeDetector]
 
 /** For the project index: which Elixir calls assert. */
 export const elixirIsAssert = isAssert

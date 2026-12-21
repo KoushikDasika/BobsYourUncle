@@ -141,6 +141,28 @@ suites:
     expect(b.report).toBe('/r/playwright.json')
   })
 
+  it('leaves tests out with each runner\'s own filter flag', () => {
+    const ex = resolveCommand('ex', cfg.suites.ex, undefined, '/r', undefined, undefined, [{ file: 'test/a_test.exs', name: 'test adds two' }])
+    expect(ex.command).toContain("mix test --formatter Bbyu.Formatter --formatter ExUnit.CLIFormatter --exclude slow --exclude 'test:test adds two'")
+    const gd = resolveCommand('gd', cfg.suites.gd, undefined, '/r', undefined, undefined, [{ file: 'tests/a_test.gd', name: 'test_x' }, { file: 'tests/b_test.gd', name: 'test_y' }])
+    expect(gd.command).toBe('tests/run.sh -r /r -i tests/a_test.gd:test_x -i tests/b_test.gd:test_y')
+    const pw = resolveCommand('pw', cfg.suites.pw, undefined, '/r', undefined, undefined, [{ file: 'e2e/cart.spec.js', name: 'cart › adds (one)' }])
+    const grep = /--grep-invert '(.*)'/.exec(pw.command)![1]
+    const re = new RegExp(grep)
+    expect(re.test('chromium e2e/cart.spec.js cart adds (one)')).toBe(true)
+    expect(re.test('chromium e2e/cart.spec.js cart adds (one) @smoke @slow')).toBe(true)
+    expect(re.test('chromium e2e/cart.spec.js cart adds (one) more')).toBe(false)
+    expect(re.test('chromium e2e/cart.spec.js other adds (one)')).toBe(false)
+  })
+
+  it('uses run_except for a generic command, and refuses one without it or with single files', () => {
+    const c = parseConfig('suites:\n  sh: { runner: command, run: "./t.sh", report: "r.xml", format: junit }\n  shx: { runner: command, run: "./t.sh", run_except: "./t.sh --skip {tests:%t} --names {tests}", report: "r.xml", format: junit }\n')
+    const except = [{ file: 'a b.t', name: "it's fine" }]
+    expect(() => resolveCommand('sh', c.suites.sh, undefined, '/r', undefined, undefined, except)).toThrow('needs run_except')
+    expect(resolveCommand('shx', c.suites.shx, undefined, '/r', undefined, undefined, except).command).toBe(`./t.sh --skip 'a b.t:it'\\''s fine' --names 'it'\\''s fine'`)
+    expect(() => resolveCommand('pw', cfg.suites.pw, undefined, '/r', ['e2e/a.spec.js'], undefined, except)).toThrow('runs the whole suite')
+  })
+
   it('substitutes {report_dir} and applies variants', () => {
     expect(resolveCommand('gd', cfg.suites.gd, 'headless', '/r')).toEqual({ command: 'tests/run.sh --headless -r /r', report: '/r/results.xml', format: 'junit', env: {} })
   })

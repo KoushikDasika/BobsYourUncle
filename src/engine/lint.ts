@@ -4,10 +4,11 @@ import path from 'node:path'
 import type { BbyuConfig } from '../core/config.js'
 import { defaultBase } from '../core/git.js'
 import { matchAny, normalizePath } from '../core/glob.js'
-import { autoloadsOf, buildIndex, followable, type GodotProject } from '../lang/index.js'
+import { autoloadsOf, buildIndex, followable, resPath, type GodotProject } from '../lang/index.js'
 import { isTestPath, languageOf, parseSource } from '../lang/source.js'
 import { byPosition, lintParsed } from '../rules/engine.js'
 import type { LintResult } from '../rules/format.js'
+import { imports } from '../rules/syntax.js'
 import type { ParsedFile } from '../rules/types.js'
 import { listFiles } from '../mutate/generate.js'
 
@@ -156,7 +157,8 @@ export async function lintProject(root: string, config: BbyuConfig, opts: LintOp
     if (p) parsed.push(p)
   }
   const indexed = await indexFiles(root, config, parsed, godot, cache, sources)
-  const index = buildIndex(indexed, godot)
+  const code = await codeFiles(root, config, indexed, godot, cache, sources)
+  const index = buildIndex(indexed, godot, code)
   const diagnostics = parsed.flatMap((f) => lintParsed(f, config, index)).sort(byPosition)
   return { files: parsed.length, diagnostics }
 }
@@ -196,4 +198,61 @@ async function indexFiles(root: string, config: BbyuConfig, targets: ParsedFile[
     }
   }
   return [...out.values()]
+}
+
+/** `MyApp.HTTPClient` to `my_app/http_client`, as `Macro.underscore` and the `lib/` layout convention name it. */
+export function underscore(module: string): string {
+  return module
+    .split('.')
+    .map((part) => part.replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2').replace(/([a-z\d])([A-Z])/g, '$1_$2').toLowerCase())
+    .join('/')
+}
+
+/** `class_name` declarations in a Godot project's scripts, read by pattern without parsing. */
+function godotClasses(root: string, project: GodotProject, files: string[]): Map<string, string> {
+  const out = new Map<string, string>()
+  const prefix = project.root ? `${project.root}/` : ''
+  for (const f of files) {
+    if (!f.endsWith('.gd') || !f.startsWith(prefix) || /(^|\/)(addons|\.godot)\//.test(f.slice(prefix.length))) continue
+    const m = /^class_name\s+([A-Za-z_]\w*)/m.exec(readFileSync(path.join(root, f), 'utf8'))
+    if (m && !out.has(m[1])) out.set(m[1], f)
+  }
+  return out
+}
+
+/**
+ * The code under test the indexed files name but do not import by path: an
+ * Elixir module at `lib/<underscored name>.ex` under the Mix project, and a
+ * GDScript `class_name` anywhere in the Godot project. These feed the
+ * constants `change-detector` compares with; they are not walked further.
+ */
+async function codeFiles(root: string, config: BbyuConfig, indexed: ParsedFile[], godot: GodotProject[], cache: Map<string, ParsedFile | null>, sources?: Map<string, string>): Promise<ParsedFile[]> {
+  const have = new Set(indexed.map((f) => f.path))
+  const classes = new Map<string, Map<string, string>>()
+  const classesOf = (project: GodotProject) => {
+    if (!classes.has(project.root)) classes.set(project.root, godotClasses(root, project, projectFiles(root)))
+    return classes.get(project.root)!
+  }
+  const wanted = new Set(indexed.flatMap((f) => namedCode(f, godot, classesOf)))
+  const out: ParsedFile[] = []
+  for (const f of [...wanted].sort()) {
+    if (have.has(f) || !(sources?.has(f) || existsSync(path.join(root, f)))) continue
+    const p = await readParsed(root, f, config, cache, sources)
+    if (p) out.push(p)
+  }
+  return out
+}
+
+/** Code files one indexed file names by module or class. */
+function namedCode(f: ParsedFile, godot: GodotProject[], classesOf: (p: GodotProject) => Map<string, string>): string[] {
+  const names = imports(f).filter((n) => /^[A-Z]/.test(n))
+  if (!names.length) return []
+  if (f.lang === 'elixir') {
+    const mix = /^((?:.*?\/)?)test\//.exec(f.path)?.[1]
+    return mix === undefined ? [] : names.map((n) => `${mix}lib/${underscore(n)}.ex`)
+  }
+  const project = f.lang === 'gdscript' ? godot.find((g) => resPath(f.path, [g]) !== null) : undefined
+  if (!project) return []
+  const classes = classesOf(project)
+  return names.filter((n) => classes.has(n)).map((n) => classes.get(n)!)
 }

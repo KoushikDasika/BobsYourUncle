@@ -2,7 +2,8 @@ import path from 'node:path'
 import type { Node } from '../lang/treesitter.js'
 import { matchGlob } from '../core/glob.js'
 import { calls, descendants, functions, type Call } from './syntax.js'
-import type { ParsedFile, ProjectIndex, Report, RuleContext } from './types.js'
+import { fileView, type Assertion } from './testview.js'
+import type { Constant, ParsedFile, ProjectIndex, Report, RuleContext } from './types.js'
 
 const callCache = new WeakMap<Node, Call[]>()
 
@@ -193,3 +194,99 @@ export function resolveSpecifier(from: string, spec: string): string {
   if (!spec.startsWith('.')) return spec
   return path.posix.normalize(path.posix.join(path.posix.dirname(from), spec)).replace(/\.[cm]?[jt]sx?$/, '')
 }
+
+/**
+ * A literal's identity, for telling whether a test's expected value copies a
+ * constant: `n:240` for numbers (and strings that are plain decimal numbers),
+ * `s:<text>` for other strings, whitespace removed as the test view removes it.
+ * Null for anything else, and for strings with interpolation.
+ */
+export function literalKey(text: string): string | null {
+  const t = text.replace(/\s+/g, '')
+  const q = /^(["'`])(.*)\1$/s.exec(t)
+  const body = q ? q[2] : t
+  if (q && /\$\{|#\{/.test(body)) return null
+  if (/^-?(0|[1-9][\d_]*)(\.\d+)?$/.test(body)) return `n:${Number(body.replace(/_/g, ''))}`
+  return q ? `s:${body}` : null
+}
+
+/**
+ * True when a literal is unlikely to match a constant by chance. Small numbers
+ * (counts, rows, single-step fractions like 0.5) recur everywhere, so a number
+ * counts from 10 up or with two decimal places; a string from three characters.
+ */
+export function distinctive(key: string): boolean {
+  if (!key.startsWith('n:')) return key.length >= 5
+  const v = key.slice(2)
+  return Math.abs(Number(v)) >= 10 || (v.split('.')[1]?.length ?? 0) >= 2
+}
+
+const TEST_FILE = /(^|\/)(test|tests|e2e|spec|specs|__tests__)\/|_test\.(exs?|gd)$|\.(spec|test)\.[cm]?[jt]sx?$/
+
+export interface CopiedConstant {
+  assertion: Assertion
+  constant: Constant
+  /** The code file that defines the constant. */
+  file: string
+  /** The name the test reaches that file by: a module, class, `res://` path or resolved specifier. */
+  via: string
+}
+
+/**
+ * Exact-value assertions whose expected literal equals a constant in a code
+ * file the test imports directly. Bounds and ranges are not copies; test files
+ * and helpers are not code under test; small numbers and short strings match
+ * too often by chance to count; and a number counts only when the value under
+ * test shares a name word with the constant.
+ */
+export function copiedConstants(ctx: RuleContext): CopiedConstant[] {
+  const reached = reachedCode(ctx)
+  if (!reached.size) return []
+  const out: CopiedConstant[] = []
+  for (const a of fileView(ctx.file).cases.flatMap((c) => c.asserts)) {
+    const key = a.expected === null || a.strength !== 3 ? null : literalKey(a.expected)
+    const hit = key && distinctive(key) ? constantWithKey(ctx.index, reached, key) : null
+    if (hit && (key!.startsWith('s:') || sharesName(a.subject, hit.constant.name))) out.push({ assertion: a, ...hit })
+  }
+  return out
+}
+
+/** Words in names that say nothing about which value is meant. */
+const GENERIC_WORDS = new Set(['max', 'min', 'ms', 'sec', 'secs', 'seconds', 'default', 'count', 'num', 'size', 'total', 'limit', 'value', 'get', 'set', 'is', 'new', 'by'])
+
+/** The words of identifiers in source text: `ride.cruiseSpeed`, `CRUISE_SPEED` and `@cruise_speed` all hold `cruise` and `speed`. */
+export function nameWords(text: string): Set<string> {
+  const words = text.replace(/([a-z\d])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z\d]+/)
+  return new Set(words.filter((w) => w.length >= 2 && !GENERIC_WORDS.has(w) && !/^\d+$/.test(w)))
+}
+
+/**
+ * A number equal to a constant is a copy only when the value under test is
+ * named like the constant: `ride.speed` and `CRUISE_SPEED`. Equal numbers with
+ * unrelated names (`turret_clock` and `MAX_ENTITIES`, both 18) are chance.
+ */
+function sharesName(subject: string, constant: string): boolean {
+  const mine = nameWords(constant)
+  return [...nameWords(subject)].some((w) => mine.has(w))
+}
+
+/** Code files with constants that the file imports directly, each with the name that reaches it. */
+function reachedCode(ctx: RuleContext): Map<string, string> {
+  const reached = new Map<string, string>()
+  for (const imp of ctx.index.imports.get(ctx.file.path) ?? []) {
+    const f = ctx.index.defines.get(imp)
+    if (f && f !== ctx.file.path && !TEST_FILE.test(f) && !reached.has(f) && ctx.index.constants.get(f)?.length) reached.set(f, imp)
+  }
+  return reached
+}
+
+function constantWithKey(index: ProjectIndex, reached: Map<string, string>, key: string): Omit<CopiedConstant, 'assertion'> | null {
+  for (const [file, via] of reached) {
+    const constant = index.constants.get(file)!.find((k) => k.key === key)
+    if (constant) return { constant, file, via }
+  }
+  return null
+}
+
+/** The message every stack's `change-detector` uses. */
+export const copiedMessage = (c: CopiedConstant): string => `\`${c.constant.text}\` copies \`${c.constant.name}\` from \`${c.file}\`: tuning that constant breaks this test though nothing is wrong.`

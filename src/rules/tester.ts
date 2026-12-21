@@ -3,7 +3,7 @@ import { parseSource } from '../lang/source.js'
 import { lintParsed } from './engine.js'
 import { idiom } from './idioms.js'
 import { IMPLS, RULES } from './registry.js'
-import { LANGS, STACK, type Diagnostic, type InvalidCase, type Lang, type RuleCase, type RuleImpl } from './types.js'
+import { LANGS, STACK, type Diagnostic, type InvalidCase, type Lang, type ParsedFile, type RuleCase, type RuleImpl } from './types.js'
 
 /**
  * RuleTester: each rule's valid and invalid snippets, run through the same
@@ -20,8 +20,14 @@ export async function runCase(impl: RuleImpl, c: RuleCase): Promise<Diagnostic[]
   const path = c.filename ?? DEFAULT_FILE[impl.lang]
   const file = await parseSource(path, c.code, c.layer)
   if (!file) throw new Error(`no grammar for ${path}`)
+  const extra: ParsedFile[] = []
+  for (const [p, text] of Object.entries(c.files ?? {})) {
+    const f = await parseSource(p, text)
+    if (!f) throw new Error(`no grammar for ${p}`)
+    extra.push(f)
+  }
   const config = { preset: 'recommended' as const, rules: { [impl.rule]: ['error', c.options ?? {}] as ['error', Record<string, unknown>] }, overrides: [] }
-  return lintParsed(file, config, buildIndex([file]), new Set([impl.rule]))
+  return lintParsed(file, config, buildIndex([file], [], extra), new Set([impl.rule]))
 }
 
 const EX = (comment: string, wait: boolean) =>
@@ -86,7 +92,7 @@ export function rulesMarkdown(): string {
   }
   for (const r of RULES) {
     out.push('', `## ${r.id}`, '', r.rationale, '')
-    if (r.needsIndex) out.push('Reads the project index: the import and `preload` graph, helpers that assert, and Godot autoloads.', '')
+    if (r.needsIndex) out.push('Reads the project index: the import and `preload` graph, helpers that assert, Godot autoloads, and the constants code files define.', '')
     for (const lang of LANGS) {
       const impl = IMPLS.find((i) => i.rule === r.id && i.lang === lang)
       if (!impl) continue
@@ -94,6 +100,7 @@ export function rulesMarkdown(): string {
       out.push(`### ${STACK[lang]}`, '', `Idiom: ${id.form}. [Docs](${id.docs})`, '')
       const bad = impl.invalid[0]
       const good = impl.valid[0]
+      for (const [p, text] of Object.entries(bad.files ?? {})) out.push(`In \`${p}\`:`, '', '```' + FENCE[lang], text.trimEnd(), '```', '')
       out.push(`Reported${bad.options ? ` (options: \`${JSON.stringify(bad.options)}\`${bad.layer ? `, layer \`${bad.layer}\`` : ''})` : ''}: ${bad.errors.map((e) => `line ${e.line}, "${e.message}"`).join('; ')}`, '', '```' + FENCE[lang], bad.code.trimEnd(), '```', '')
       out.push('Not reported:', '', '```' + FENCE[lang], good.code.trimEnd(), '```', '')
     }

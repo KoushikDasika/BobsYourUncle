@@ -9,8 +9,8 @@ import type { Diagnostic, Severity } from '../rules/types.js'
 export interface Finding {
   id: string
   rule: string
-  /** `static` from the lint rules; `measured` from a runtime probe (PLAN 6.0). */
-  kind: 'static' | 'measured'
+  /** `static` from the lint rules; `measured` from a runtime probe or a conviction; `inferential` a nomination no experiment confirmed (PLAN 6.0). */
+  kind: 'static' | 'measured' | 'inferential'
   subject: string
   file: string
   line: number

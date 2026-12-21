@@ -1,5 +1,5 @@
 import type { Node } from '../lang/treesitter.js'
-import { asserts, callsIn, fileCalls, layerViolations, literalCount, mentions, num, report, resolveSpecifier, strings, taintedNames } from './common.js'
+import { asserts, callsIn, copiedConstants, copiedMessage, fileCalls, layerViolations, literalCount, mentions, num, report, resolveSpecifier, strings, taintedNames } from './common.js'
 import { comments, descendants, hooks, imports, stringValue, testCases, type Call } from './syntax.js'
 import type { ParsedFile, Report, RuleContext, RuleImpl } from './types.js'
 
@@ -500,6 +500,26 @@ const layerImport = rule(
   ],
 )
 
-export const PLAYWRIGHT_RULES: RuleImpl[] = [serialOnly, globalState, sleep, wallClock, unseededRandom, fsOutsideTmp, network, subprocess, sharedSetup, noAssert, weakAssert, generatedCount, layerReason, layerImport]
+const CART_JS = "export const MAX_ITEMS = 50;\n\nexport async function fillCart(page) {\n  for (let i = 0; i < MAX_ITEMS + 1; i++) await page.getByRole('button', { name: 'Add' }).click();\n}\n"
+
+const changeDetector = rule(
+  'change-detector',
+  (ctx) => copiedConstants(ctx).map((c) => report(c.assertion.node, copiedMessage(c), `Export \`${c.constant.name}\` and pass it to \`await expect(...)\` so the test follows the constant, or assert what the user sees change at the limit.`, c.constant.name)),
+  [
+    {
+      code: "const { test, expect } = require('@playwright/test');\nconst { fillCart, MAX_ITEMS } = require('../src/cart');\n\ntest('caps the cart', async ({ page }) => {\n  await page.goto('/shop');\n  await fillCart(page);\n  await expect(page.getByTestId('cart-items')).toHaveText(String(MAX_ITEMS));\n});\n",
+      files: { 'src/cart.js': CART_JS },
+    },
+  ],
+  [
+    {
+      code: "const { test, expect } = require('@playwright/test');\nconst { fillCart } = require('../src/cart');\n\ntest('caps the cart', async ({ page }) => {\n  await page.goto('/shop');\n  await fillCart(page);\n  await expect(page.getByTestId('cart-items')).toHaveText('50');\n});\n",
+      files: { 'src/cart.js': CART_JS },
+      errors: [{ line: 7, message: '`50` copies `MAX_ITEMS` from `src/cart.js`: tuning that constant breaks this test though nothing is wrong.' }],
+    },
+  ],
+)
+
+export const PLAYWRIGHT_RULES: RuleImpl[] = [serialOnly, globalState, sleep, wallClock, unseededRandom, fsOutsideTmp, network, subprocess, sharedSetup, noAssert, weakAssert, generatedCount, layerReason, layerImport, changeDetector]
 
 export const playwrightIsAssert = isAssert

@@ -38,11 +38,11 @@ State lives in `.bbyu/` (git-ignored; `bbyu init` adds it to `.git/info/exclude`
 | `bbyu diff [ref] [--json]` | Verdict on a change against `ref` (default: the merge base with the default branch): seconds added per suite, new findings, weakened tests, and whether each new test kills a mutant on the changed lines that no other test kills |
 | `bbyu lint [paths] [--changed] [--stdin --stdin-filename F] [--format text\|json\|sarif\|github]` | Static rules on test files, like a linter; writes nothing. `--print-docs` prints `docs/RULES.md` |
 | `bbyu scan` | Lint every test file and record findings in the store |
-| `bbyu findings [--new] [--json]` | Open findings (scans first); `--new`: new or worse since the baseline |
+| `bbyu findings [--new] [--unconfirmed] [--json]` | Open findings (scans first); `--new`: new or worse since the baseline; `--unconfirmed` adds nominations no experiment has confirmed |
 | `bbyu explain <id>` | A finding's rule, why it matters, its status and its diagnostics |
 | `bbyu ack <id> <reason>` | Hide a finding until it gets worse |
 | `bbyu baseline` | Record every open finding as known |
-| `bbyu check [--new]` | Exit 1 on (new) high or medium findings; the command for a gate |
+| `bbyu check [--new] [--json]` | Exit 1 on (new) high or medium findings; the command for a gate. `--json` prints `{ok, new, findings}` |
 | `bbyu ab --last [--suite S] [--json]` | The last finished A/B experiment |
 | `bbyu prime [--files a b …]` | Start-of-task brief: each suite's measured cost, budgets, active rules, top findings, and the tests that already reach the named files |
 | `bbyu hook <event> --harness H` | The hook contract: reads the harness's JSON on stdin, prints its envelope, never blocks, always exits 0 |
@@ -51,8 +51,9 @@ State lives in `.bbyu/` (git-ignored; `bbyu init` adds it to `.git/info/exclude`
 | `bbyu replay add <fix-commit> [--suite S] [--paths p …]` | Record a past bug fix as a replay case: the reverse patch of its non-test part |
 | `bbyu replay suggest [--limit N] [--json]` | Commits that look like fixes (subject says fix, bug or regress; changes tests and code), for a person to confirm. Records nothing |
 | `bbyu replay run [--suite S] [--timeout S] [--json]` · `replay list` | Revert each fix in a scratch worktree and run its tests: `caught`, `missed`, `stale` or `error` (broken). Exit 1 when a case is missed |
-| `bbyu probe hermetic\|order\|pollution\|display [--suite S] [--seeds K] [--json]` | Runtime probes: a sandbox with no network or writable disk, shuffled order with victim and polluter named, state a test leaves behind, which GdUnit4 files pass headless. Findings are `measured`; see [docs/PROBES.md](docs/PROBES.md) |
-| `bbyu mcp` | MCP server over stdio: `bbyu_prime`, `bbyu_status`, `bbyu_findings`, `bbyu_explain`, `bbyu_ack`, `bbyu_ledger`, `bbyu_diff`, `bbyu_ab_last` |
+| `bbyu probe hermetic\|order\|pollution\|display\|memo [--suite S] [--seeds K] [--json]` | Runtime probes: a sandbox with no network or writable disk, shuffled order with victim and polluter named, state a test leaves behind, which GdUnit4 files pass headless, results GdUnit4 cases recompute (`probe.memo`). Findings are `measured`; see [docs/PROBES.md](docs/PROBES.md) |
+| `bbyu claims pending\|set\|pairs\|judge\|convict\|weak-oracle\|nominations [--suite S] [--json]` | Semantic nominations the host agent makes over MCP, each confirmed or dropped by a run. Needs `inference: on` |
+| `bbyu mcp` | MCP server over stdio: `bbyu_prime`, `bbyu_status`, `bbyu_findings`, `bbyu_explain`, `bbyu_ack`, `bbyu_ledger`, `bbyu_diff`, `bbyu_ab_last`, and the claim tools `bbyu_claims_pending`, `bbyu_claims_set`, `bbyu_claims_pairs`, `bbyu_claims_judge`, `bbyu_weak_oracle` |
 
 Exit codes: 0 ok, 1 a check or gate failed, 2 usage error.
 
@@ -344,9 +345,54 @@ GdUnit4 and Playwright helpers without a change to the project are in
 - `pollution` diffs `git status` stamps for files and asks the runner's helper
   for in-memory state; leftovers are credited to a test, not just a file.
 - `display` only measures; gates keep running as they do.
+- `memo` wraps the GDScript functions `probe.memo` names in a scratch worktree
+  and reports cases that recompute one result (`repeated-setup`), with the
+  seconds computing it once would save.
 
 `bbyu ledger` also prints the latest run's parallel efficiency: summed test
 time over wall time times `suites.<name>.workers`.
+
+### `bbyu claims`
+
+Two findings need meaning, not syntax: tests at different layers that prove
+the same thing (`duplicate-claim`), and assertions that would not notice a bug
+(`weak-oracle`). The host agent reads the tests over MCP and nominates; bbyu
+holds no model key. A nomination is stored with the model, prompt version and
+input hash, is never judged twice, stays hidden (`findings --unconfirmed`
+shows it, at low severity) and cannot fail a gate. A run convicts or drops it:
+
+1. `claims pending` lists tests with no claim for their current source; the
+   agent writes one line each (given, when, observable, and the code files)
+   and stores them with `claims set`.
+2. `claims pairs [--cross-layer] [--threshold T]` ranks claims by similarity
+   (embeddings from `embeddings.url`, else token overlap), dearer test first.
+   The agent answers "same behaviour, yes or no" with `claims judge`.
+3. `claims convict --id N | --all` runs the mutants on the claim's code files
+   with the dearer test switched off. The same kill set confirms the finding,
+   with the seconds the dearer test costs; a lost kill drops it and names the
+   mutant.
+4. `claims weak-oracle` takes a bug the agent proposes for one test (file,
+   line, original and replacement text) and runs the test on it. Green
+   confirms the finding.
+
+A confirmed finding is `measured` and reaches `check` like any other. With
+`inference: off` (the default) no claim command runs and nothing here changes
+what `check` prints.
+
+Switching a test off uses the runner's own filter: ExUnit `--exclude
+test:<name>`, GdUnit4 `-i <file>:<test>`, Playwright `--grep-invert`. A
+`command` suite sets `run_except`, with `{tests:<fmt>}` (`%t` file:name, `%f`
+file, `%n` name):
+
+```yaml
+inference: on
+claims: { threshold: 0.85, token_threshold: 0.5 }
+suites:
+  unit:
+    runner: command
+    run: "./run-tests --junit {report_dir}/junit.xml"
+    run_except: "./run-tests --junit {report_dir}/junit.xml --skip {tests:%t}"
+```
 
 ### `bbyu ledger --json`
 

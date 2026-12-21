@@ -142,6 +142,30 @@ suites:
 **Cannot see.** Rendering differences that no assertion checks: a file passes
 headless when its tests pass, not when its frames look the same.
 
+## `memo`: results cases recompute
+
+**Measures.** `probe.memo` names GDScript functions, as
+`path/to/script.gd:function` relative to the suite's `cwd`. In a scratch
+worktree, bbyu renames each one and appends a wrapper with the same signature
+that times the original and passes a hash of its arguments (`var_to_str`) and
+of its result to `gdunit_memo_hook.gd`, a GdUnit4 session hook registered there
+through `override.cfg`. Neither the project nor any test refers to them. After
+one run, two or more cases that called a function with the same arguments and
+got the same result are a `repeated-setup` finding (low severity) with the
+seconds computing each result once would save. Calls in a suite `before()` are
+already shared and are not counted.
+
+```yaml
+probe:
+  memo: ["scripts/catalog.gd:picture", "scripts/level_builder.gd:build"]
+```
+
+**Cannot see.** Work done outside the named functions, and arguments whose
+`var_to_str` text differs although the values are equal for the function (an
+object with a changing field it ignores). The same arguments giving different
+results in one run mean the function is not deterministic: it is listed and
+not reported.
+
 ## Parallel efficiency
 
 `bbyu ledger` prints the latest run's parallel efficiency: summed test time
