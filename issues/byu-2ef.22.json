@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Koushik Dasika",
   "blocked_by": [
     "byu-2ef.19",
     "byu-2ef.20"
@@ -11,8 +11,8 @@
   "labels": [],
   "parent": "byu-2ef",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Flake hunt in the lifecycle: changed tests at turn end, prime, diff and advise",
   "type": "feature",
-  "updated_at": "2026-12-21T02:19:56Z"
+  "updated_at": "2026-12-21T04:27:00Z"
 }
