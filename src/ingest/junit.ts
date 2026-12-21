@@ -15,7 +15,14 @@ export interface JunitOptions {
 export interface JunitSummary {
   suites: number
   results: TestResult[]
+  /** Elements bbyu does not read, by name: what they held is lost. */
+  unknown: string[]
+  /** Cases without a `time`, recorded as 0 seconds. */
+  untimed: number
 }
+
+/** The JUnit elements bbyu reads or knowingly passes over (Ant, Surefire, GdUnit4, ExUnit formatters). */
+const KNOWN = new Set(['testsuites', 'testsuite', 'testcase', 'failure', 'error', 'skipped', 'system-out', 'system-err', 'properties', 'property', 'rerunFailure', 'rerunError', 'flakyFailure', 'flakyError', 'stackTrace'])
 
 interface Frame {
   attrs: Record<string, string>
@@ -33,7 +40,7 @@ export function parseJunit(xml: string, opts: JunitOptions): JunitSummary {
     else if (ev.type === 'text') r.text(ev.text)
     else r.close(ev.name)
   }
-  return { suites: r.suites, results: r.results }
+  return { suites: r.suites, results: r.results, unknown: [...r.unknown].sort(), untimed: r.untimed }
 }
 
 const OUTCOME: Record<string, TestStatus> = { failure: 'failed', error: 'error', skipped: 'skipped' }
@@ -43,6 +50,8 @@ const DETAIL_MAX = 8192
 
 class JunitReader {
   readonly results: TestResult[] = []
+  readonly unknown = new Set<string>()
+  untimed = 0
   suites = 0
   private readonly suiteStack: Frame[] = []
   /** Per open suite: when its next case started (epoch ms), from its `timestamp` plus the times of the cases before. */
@@ -52,6 +61,7 @@ class JunitReader {
   constructor(private readonly opts: JunitOptions) {}
 
   open(name: string, attrs: Record<string, string>) {
+    if (!KNOWN.has(name)) this.unknown.add(name)
     if (name === 'testsuite') {
       this.suiteStack.push({ attrs })
       this.clock.push(parseStamp(attrs.timestamp) ?? this.clock.at(-1) ?? null)
@@ -80,6 +90,7 @@ class JunitReader {
   }
 
   private finishCase(c: NonNullable<JunitReader['current']>) {
+    if (c.attrs.time === undefined) this.untimed++
     const seconds = Number(c.attrs.time ?? 0)
     const startMs = this.startOf(c.attrs, Number.isFinite(seconds) ? seconds : 0)
     this.results.push({

@@ -78,7 +78,7 @@ describe('bbyu CLI', () => {
     writeFileSync(path.join(root, 'bbyu.config.yaml'), 'suites:\n  u: { runner: command }\n')
     const r = await bbyu(root, 'status')
     expect(r.code).toBe(0)
-    expect(r.stdout).toBe('bbyu: 1 suite · 0 tests · 0 runs · 0 open findings\n')
+    expect(r.stdout).toBe('bbyu: 1 suite · 0 tests · 0 runs · 0 open findings · 0 open gaps\n')
   })
 
   it('a config error exits 1 with the key', async () => {

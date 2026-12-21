@@ -7,6 +7,7 @@ import { loadConfig, type BbyuConfig } from '../core/config.js'
 import { git, snapshotCommit } from '../core/git.js'
 import { normalizePath } from '../core/glob.js'
 import { guard, GuardTimeout, isSupportFile, type GuardResult } from '../engine/diff.js'
+import { noteGap } from '../core/gaps.js'
 import { excludeLocally } from '../engine/init.js'
 import { suiteOfFile } from '../engine/quarantine.js'
 import { huntFlakes, type HuntReport } from '../probes/flake.js'
@@ -199,6 +200,7 @@ async function postTool(root: string, harness: Harness, payload: Record<string, 
     return capped(lines).join('\n')
   } catch (e) {
     if (!(e instanceof GuardTimeout)) throw e
+    noteGap('slow', ['hook-post-tool'], null, `guard over its ${deps.budgetMs ?? BUDGET_MS} ms budget; finished in the background`)
     ;(deps.background ?? spawnGuard)(root, harness)
     return ''
   }

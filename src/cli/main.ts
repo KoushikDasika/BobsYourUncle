@@ -8,6 +8,9 @@ import { initProject } from '../engine/init.js'
 import { doctor } from '../report/doctor.js'
 import { Store } from '../store/db.js'
 import { Args, UsageError } from './args.js'
+import { gapCommand, GapError, gapsCommand, GAPS_USAGE } from './gaps.js'
+import { noteCrash, takeGaps } from '../core/gaps.js'
+import { countOpenGaps, recordGaps } from '../store/gaps.js'
 import { readFileSync as readText } from 'node:fs'
 import { REPORT_FORMATS, type ReportFormat } from '../core/model.js'
 import { parseReports, ParseError } from '../ingest/index.js'
@@ -53,7 +56,7 @@ Usage: bbyu <command> [options]
 
   init [--local] [--force]   write a starter config and exclude .bbyu/ from git
   doctor                     check Node, config, store and each suite's cwd
-  status                     one-line summary
+  status                     one-line summary, with the open gap count
   ingest <report>... --suite S --format junit|playwright-json|playwright-list|shard-times [--variant V] [--commit SHA]
          [--samples FILE]    store one run and its results; several reports (one per shard) make one run;
                              --samples attaches the load \`bbyu sample\` recorded around it
@@ -95,7 +98,7 @@ ${ADVISE_USAGE}  diff [ref] [--json]        verdict on a change against ref (def
   uninstall <harness>        take out what install wrote
   mcp                        MCP server over stdio (bbyu_prime, bbyu_status, bbyu_findings, bbyu_explain,
                              bbyu_ack, bbyu_ledger, bbyu_flakes, bbyu_diff, bbyu_ab_last, bbyu_advise)
-${SAMPLE_USAGE}${REPLAY_USAGE}${CLAIMS_USAGE}${PROBE_USAGE}${FLAKE_USAGE}${LINT_USAGE}${SELFTEST_USAGE}  help, --help               this text
+${GAPS_USAGE}${SAMPLE_USAGE}${REPLAY_USAGE}${CLAIMS_USAGE}${PROBE_USAGE}${FLAKE_USAGE}${LINT_USAGE}${SELFTEST_USAGE}  help, --help               this text
   version, --version         print the version
 
 Global options: --root <dir>
@@ -127,6 +130,8 @@ function version(): string {
 
 const COMMANDS: Record<string, Command> = {
   sample: ({ args, root, io }) => sampleCli(args, root, io),
+  gaps: (ctx) => gapsCommand(ctx),
+  gap: (ctx) => gapCommand({ ...ctx, version: version() }),
   ingest({ args, root, io }) {
     const suite = args.opt('--suite')
     const format = args.opt('--format')
@@ -437,7 +442,7 @@ const COMMANDS: Record<string, Command> = {
       const suites = Object.keys(config.suites).length
       line(
         io,
-        `bbyu: ${suites} suite${suites === 1 ? '' : 's'} · ${store.countTests()} tests · ${store.countRuns()} runs · ${store.countOpenFindings()} open findings` +
+        `bbyu: ${suites} suite${suites === 1 ? '' : 's'} · ${store.countTests()} tests · ${store.countRuns()} runs · ${store.countOpenFindings()} open findings · ${countOpenGaps(store)} open gaps` +
           (file ? '' : ' · no config (bbyu init)'),
       )
     } finally {
@@ -460,7 +465,7 @@ function cliProfile(name: string, config: ReturnType<typeof loadConfig>['config'
   return resolveProfile(name, config, hostMachine((t) => whichOnPath(t)), path.resolve(root, sc?.cwd ?? '.'))
 }
 
-const REPORTED = [ParseError, RunError, ProfileError, AbError, WorktreeError, MutateError, LintError, LintSourceError, FindingError, DiffError, ProbeError, ReplayError, ClaimsError, SelftestError, SamplesError]
+const REPORTED = [GapError, ParseError, RunError, ProfileError, AbError, WorktreeError, MutateError, LintError, LintSourceError, FindingError, DiffError, ProbeError, ReplayError, ClaimsError, SelftestError, SamplesError]
 
 /** Run the CLI. Returns the exit code; never calls process.exit. */
 export async function main(argv: readonly string[], opts: { cwd?: string; io?: Io; stdin?: () => Promise<string>; streams?: Ctx['streams'] } = {}): Promise<number> {
@@ -481,23 +486,52 @@ export async function main(argv: readonly string[], opts: { cwd?: string; io?: I
     io.err(`bbyu: unknown command ${JSON.stringify(cmd)}\n\n${USAGE}`)
     return 2
   }
+  // Gaps queued outside a command (a library call) are not this command's.
+  takeGaps()
+  let root: string | null = null
   try {
     const rootOpt = args.opt('--root')
-    const root = rootOpt ? path.resolve(opts.cwd ?? process.cwd(), rootOpt) : findRoot(opts.cwd ?? process.cwd())
+    root = rootOpt ? path.resolve(opts.cwd ?? process.cwd(), rootOpt) : findRoot(opts.cwd ?? process.cwd())
     return await run({ args, root, io, stdin: opts.stdin ?? readStdin, ...(opts.streams ? { streams: opts.streams } : {}) })
   } catch (e) {
-    if (e instanceof UsageError) {
-      io.err(`bbyu ${cmd}: ${e.message}\n\n${USAGE}`)
-      return 2
-    }
-    if (e instanceof Error && REPORTED.some((E) => e instanceof E)) {
-      io.err(`bbyu ${cmd}: ${e.message}\n`)
-      return 1
-    }
-    if (e instanceof ConfigError) {
-      io.err(`bbyu: config error: ${e.message}\n`)
-      return 1
-    }
-    throw e
+    return failed(e, cmd, io)
+  } finally {
+    // init sets bbyu up here, so its gaps make the .bbyu they go in.
+    flushGaps(root, cmd === 'init')
   }
+}
+
+/** Write the gaps this command met to the store. Never fails the command, never prints. */
+function flushGaps(root: string | null, create: boolean): void {
+  const notes = takeGaps()
+  // A directory bbyu was never set up in gets no .bbyu from a gap.
+  if (!root || !notes.length || (!create && !existsSync(path.join(root, '.bbyu')))) return
+  try {
+    const store = new Store(root)
+    try {
+      recordGaps(store, notes, version())
+    } finally {
+      store.close()
+    }
+  } catch {
+    /* a gap must never fail the command that met it */
+  }
+}
+
+/** The exit for an error: usage 2, the user's to fix 1; anything else is a crash, recorded as a gap and thrown on. */
+function failed(e: unknown, cmd: string, io: Io): number {
+  if (e instanceof UsageError) {
+    io.err(`bbyu ${cmd}: ${e.message}\n\n${USAGE}`)
+    return 2
+  }
+  if (e instanceof Error && REPORTED.some((E) => e instanceof E)) {
+    io.err(`bbyu ${cmd}: ${e.message}\n`)
+    return 1
+  }
+  if (e instanceof ConfigError) {
+    io.err(`bbyu: config error: ${e.message}\n`)
+    return 1
+  }
+  noteCrash(e, cmd)
+  throw e
 }

@@ -117,7 +117,7 @@ export async function measureKillAxis(root: string, store: Store, suite: string,
   sets.push(...importedSets(store, suite, a, unreliable))
   if (!sets.length) {
     const why = 'not measured: no mutants (the suite has no GDScript code globs, no mutants list and no imported Stryker or Muex report for this code)'
-    return { id: 'K', evaluate: () => ({ axis: 'K', name: AXIS_NAMES.K, required: true, measured: false, ok: false, summary: why, items: [] }) }
+    return { id: 'K', evaluate: () => ({ axis: 'K', name: AXIS_NAMES.K, required: true, measured: false, ok: false, summary: why, items: [], code: 'no-mutants' }) }
   }
 
   const lost: string[] = []

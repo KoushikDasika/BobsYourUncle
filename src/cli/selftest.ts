@@ -3,8 +3,11 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { nominations } from '../claims/nominations.js'
 import { testKey } from '../claims/store.js'
-import { formatJudge, formatSelftest, parseLabels, scoreJudge, selftest, SelftestError } from '../selftest/score.js'
+import { formatJudge, formatSelftest, parseLabels, scoreJudge, selftest, SelftestError, type RuleScore } from '../selftest/score.js'
 import { Store } from '../store/db.js'
+import { loadConfig } from '../core/config.js'
+import { noteGap } from '../core/gaps.js'
+import { languageOf } from '../lang/source.js'
 import { UsageError, type Args } from './args.js'
 
 export const SELFTEST_USAGE = `  selftest --target <repo> [--rules a,b] [--max-files N] [--json]
@@ -56,5 +59,15 @@ async function injected(root: string, { target, rules, maxFiles, labels }: Opts,
   if (n !== undefined && (!Number.isInteger(n) || n < 1)) throw new UsageError('--max-files expects a whole number of at least 1')
   const list = rules?.split(',').map((x) => x.trim()).filter(Boolean)
   const r = { ...(await selftest(path.resolve(root, target), { ...(list ? { rules: list } : {}), ...(n ? { maxFiles: n } : {}) })), target }
+  noteMisses(r.rules, loadConfig(root).config.feedback.min_recall)
   out(r, formatSelftest(r))
+}
+
+/** A rule whose recall on planted faults is under `feedback.min_recall` is a rule-miss gap, per language it missed in. */
+function noteMisses(rules: readonly RuleScore[], minRecall: number): void {
+  for (const s of rules) {
+    if (s.recall === null || s.recall >= minRecall) continue
+    const langs = new Set(s.misses.map((m) => languageOf(m.file)?.lang ?? 'unknown'))
+    for (const lang of langs) noteGap('rule-miss', [s.rule, lang], lang, `selftest recall ${s.recall.toFixed(2)} (${s.tp} of ${s.tp + s.fn} planted faults), under min_recall ${minRecall}`)
+  }
 }

@@ -1,5 +1,6 @@
 import { createInterface } from 'node:readline'
 import type { Readable, Writable } from 'node:stream'
+import { GAP_KINDS } from '../core/gaps.js'
 
 /**
  * `bbyu mcp`: a Model Context Protocol server over stdio (newline-delimited
@@ -29,7 +30,7 @@ export const TOOLS: Tool[] = [
     inputSchema: schema({ files: { type: 'array', items: { type: 'string' }, description: 'Files you are about to change, relative to the repo root.' } }),
     argv: (a) => ['prime', ...(Array.isArray(a.files) && a.files.length ? ['--files', ...a.files.filter((f): f is string => typeof f === 'string')] : [])],
   },
-  { name: 'bbyu_status', description: 'One-line summary: suites, tests, runs and open findings.', inputSchema: schema({}), argv: () => ['status'] },
+  { name: 'bbyu_status', description: 'One-line summary: suites, tests, runs, open findings and open gaps.', inputSchema: schema({}), argv: () => ['status'] },
   {
     name: 'bbyu_findings',
     description: 'Scan the test files and list findings. new=true lists only those above the baseline.',
@@ -45,8 +46,31 @@ export const TOOLS: Tool[] = [
   {
     name: 'bbyu_ack',
     description: 'Acknowledge a finding as intentional, with the reason. It stays hidden until it gets worse.',
-    inputSchema: schema({ id: str('The finding id.'), reason: str('Why it is intentional.') }, ['id', 'reason']),
-    argv: (a) => ['ack', String(a.id ?? ''), String(a.reason ?? '')],
+    inputSchema: schema(
+      { id: str('The finding id.'), reason: str('Why it is intentional, or why it is wrong.'), false_positive: { type: 'boolean', description: 'The finding is wrong: also record it as a rule-false-positive gap.' } },
+      ['id', 'reason'],
+    ),
+    argv: (a) => ['ack', ...(a.false_positive === true ? ['--false-positive'] : []), String(a.id ?? ''), String(a.reason ?? '')],
+  },
+  {
+    name: 'bbyu_gaps',
+    description: 'What bbyu could not handle here (the gap record): unsupported runners and languages, parse errors, lost report data, unmeasured axes, false positives, misses, crashes. all=true includes dismissed gaps.',
+    inputSchema: schema({ all: { type: 'boolean', description: 'Include dismissed gaps.' } }),
+    argv: (a) => ['gaps', '--json', ...(a.all === true ? ['--all'] : [])],
+  },
+  {
+    name: 'bbyu_gap_add',
+    description: 'Record something bbyu got wrong or could not do. rule kinds (rule-false-positive, rule-miss, fix-not-idiomatic) take the rule; unsupported-language takes the language. Your text stays local.',
+    inputSchema: schema(
+      {
+        kind: { type: 'string', enum: [...GAP_KINDS], description: 'The kind of gap.' },
+        text: str('What happened, in a sentence.'),
+        rule: str('The rule id, for a rule kind.'),
+        lang: str('The language: elixir, gdscript, javascript, or one bbyu does not support.'),
+      },
+      ['kind', 'text'],
+    ),
+    argv: (a) => ['gap', 'add', String(a.kind ?? ''), ...opt('--rule', a.rule), ...opt('--lang', a.lang), String(a.text ?? '')],
   },
   {
     name: 'bbyu_ledger',

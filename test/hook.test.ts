@@ -318,7 +318,7 @@ describe('bbyu prime', () => {
 
   it('names the cause classes seen with their counts and fixes, the open quarantines with days left, and the detection floor', async () => {
     const root = toyProject()
-    const until = new Date(Date.now() + 10.5 * 86_400_000).toISOString().slice(0, 10)
+    const until = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10)
     const config = readFileSync(path.join(root, 'bbyu.config.yaml'), 'utf8').replace('    timeout: 60\n', `    timeout: 60\n    quarantine:\n      - { test: 'tests/z_self.tests › two', ticket: T-9, until: ${until} }\n`)
     write(root, { 'bbyu.config.yaml': config + 'flake: { reps: 2 }\n', 'tests/z_self.tests': 'one 5 self:a\ntwo 5 self:b\n' })
     expect((await bbyu(root, 'run', 'toy')).code).toBe(0)

@@ -37,6 +37,8 @@ export interface AxisResult {
   /** Items that broke the rule, for the report (lost mutants, changed tests…). */
   items: string[]
   data?: Record<string, unknown>
+  /** Why an unmeasured axis was not measured, in bbyu's words (`not-run`, `mutate-error`…): the gap record's key. */
+  code?: string
 }
 
 export interface Axis {
@@ -148,7 +150,7 @@ export const flakesAxis: Axis = {
   },
 }
 
-/** An axis that bbyu cannot measure yet for this experiment. */
-export function unmeasuredAxis(id: AxisId, required: boolean, why: string): Axis {
-  return { id, evaluate: () => ({ axis: id, name: AXIS_NAMES[id], required, measured: false, ok: false, summary: why, items: [] }) }
+/** An axis that bbyu cannot measure yet for this experiment; `code` says why in bbyu's words. */
+export function unmeasuredAxis(id: AxisId, required: boolean, why: string, code?: string): Axis {
+  return { id, evaluate: () => ({ axis: id, name: AXIS_NAMES[id], required, measured: false, ok: false, summary: why, items: [], ...(code ? { code } : {}) }) }
 }

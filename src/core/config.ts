@@ -94,6 +94,13 @@ export interface BbyuConfig {
   profiles: Record<string, ProfileConfig>
   /** The profile that matches the hardware CI really has: failures at or above it are real flakes. */
   ci_profile: string | null
+  /** The gap record (PLAN 14.2). */
+  feedback: FeedbackConfig
+}
+
+export interface FeedbackConfig {
+  /** `selftest --target` records a `rule-miss` gap for a rule whose recall there is under this. */
+  min_recall: number
 }
 
 /** A reduced-hardware profile (docs/FLAKINESS.md 14.3). Every field is optional; an empty profile is full hardware. */
@@ -245,6 +252,7 @@ export function defaultConfig(): BbyuConfig {
     load: { sample_ms: 1000, keep_runs: 200, min_effect: 0.15, min_obs: 3, arm_gap: 0.2 },
     profiles: {},
     ci_profile: null,
+    feedback: { min_recall: 0.8 },
   }
 }
 
@@ -335,7 +343,7 @@ function strMap(c: Ctx, key: string, v: unknown): Record<string, string> {
   return out
 }
 
-const TOP_KEYS = ['suites', 'budgets', 'ab', 'mutate', 'embeddings', 'inference', 'preset', 'rules', 'overrides', 'probe', 'claims', 'advise', 'flake', 'lint_sources', 'load', 'profiles', 'ci_profile'] as const
+const TOP_KEYS = ['suites', 'budgets', 'ab', 'mutate', 'embeddings', 'inference', 'preset', 'rules', 'overrides', 'probe', 'claims', 'advise', 'flake', 'lint_sources', 'load', 'profiles', 'ci_profile', 'feedback'] as const
 const SUITE_KEYS = ['runner', 'cwd', 'run', 'run_files', 'run_except', 'run_repeat', 'run_copies', 'run_seed', 'mutants', 'report', 'format', 'tests', 'code', 'layers', 'variants', 'env', 'timeout', 'workers', 'quarantine'] as const
 const VARIANT_KEYS = ['run', 'run_files', 'run_except', 'report', 'format', 'env'] as const
 const RULE_LEVELS: readonly RuleLevel[] = ['off', 'warn', 'error']
@@ -511,6 +519,7 @@ function validate(raw: unknown, c: Ctx): BbyuConfig {
   })
   flakeSection(c, top.flake, cfg.flake)
   profilesSection(c, top, cfg)
+  section(c, 'feedback', top.feedback, cfg.feedback, { min_recall: (k, v) => num(c, k, v, 0, 1) })
   if (top.embeddings !== undefined && top.embeddings !== null) {
     const e = obj(c, 'embeddings', top.embeddings, ['url', 'model'])
     cfg.embeddings = { url: str(c, 'embeddings.url', e.url), model: str(c, 'embeddings.model', e.model) }

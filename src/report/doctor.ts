@@ -2,6 +2,8 @@ import { existsSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { ConfigError, loadConfig, type LoadedConfig } from '../core/config.js'
 import { SCHEMA_VERSION, Store } from '../store/db.js'
+import { listGaps } from '../store/gaps.js'
+import { GAP_KINDS } from '../core/gaps.js'
 import { conditionsFor, PERTURBATIONS, whichOnPath } from '../probes/perturb.js'
 import { allProfiles, applyProfile, controls, describeProfile, hostMachine } from '../runners/profile.js'
 import { capabilities } from '../runners/sampler.js'
@@ -32,6 +34,16 @@ function profileChecks(loaded: LoadedConfig | null, which?: (tool: string) => st
   return out
 }
 
+/** Open gaps by kind (PLAN 14.2): what bbyu could not handle here. A gap is bbyu's to fix, so it never fails doctor. */
+function gapChecks(gaps: readonly { kind: string; count: number }[]): Check[] {
+  const out: Check[] = [{ name: 'gaps', ok: true, detail: gaps.length ? `${gaps.length} open (bbyu gaps)` : 'none open' }]
+  for (const kind of GAP_KINDS) {
+    const of = gaps.filter((g) => g.kind === kind)
+    if (of.length) out.push({ name: `  gap ${kind}`, ok: true, detail: `${of.length} open, seen ${of.reduce((n, g) => n + g.count, 0)} times` })
+  }
+  return out
+}
+
 export function doctor(root: string, which?: (tool: string) => string | null): Check[] {
   const checks: Check[] = []
   checks.push({ name: 'node', ok: nodeVersionOk(), detail: `${process.versions.node} (needs >= 22.5 for node:sqlite)` })
@@ -50,8 +62,10 @@ export function doctor(root: string, which?: (tool: string) => string | null): C
     const store = new Store(root)
     const v = store.schemaVersion()
     for (const r of store.db.prepare('SELECT DISTINCT suite, file FROM tests ORDER BY suite, file').all() as { suite: string; file: string }[]) files.set(r.suite, [...(files.get(r.suite) ?? []), r.file])
+    const gaps = listGaps(store)
     store.close()
     checks.push({ name: 'store', ok: v === SCHEMA_VERSION, detail: `.bbyu/bbyu.db, schema ${v}` })
+    checks.push(...gapChecks(gaps))
   } catch (e) {
     checks.push({ name: 'store', ok: false, detail: (e as Error).message })
   }

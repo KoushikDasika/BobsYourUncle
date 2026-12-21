@@ -53,6 +53,19 @@ describe('bbyu ab on the toy project', () => {
     expect(r.code).toBe(1)
     expect(r.stdout).toContain('K kills: NOT MEASURED')
     expect(r.stdout).toContain('verdict: inconclusive: K not measured')
+    const gaps = JSON.parse((await bbyu(root, 'gaps', '--json')).stdout) as { fingerprint: string; stack: string }[]
+    expect(gaps.map((g) => [g.fingerprint, g.stack])).toEqual([['axis-not-measured:K:no-mutants', 'command']])
+  })
+
+  it('says K was not measured, and why, when the mutant list cannot be read', async () => {
+    const root = toyProject()
+    writeFileSync(path.join(root, 'mutants.json'), '{ not json')
+    execFileSync('git', ['commit', '-qam', 'broken mutants'], { cwd: root })
+    const r = await bbyu(root, 'ab', '--suite', 'toy', '--a', 'HEAD@slow', '--b', 'HEAD')
+    expect(r.code).toBe(1)
+    expect(r.stdout).toMatch(/K kills: NOT MEASURED.*mutants\.json/)
+    const gaps = JSON.parse((await bbyu(root, 'gaps', '--json')).stdout) as { fingerprint: string }[]
+    expect(gaps.map((g) => g.fingerprint)).toEqual(['axis-not-measured:K:mutate-error'])
   })
 
   it('returns same-quality-faster for an arm B that is only faster', async () => {

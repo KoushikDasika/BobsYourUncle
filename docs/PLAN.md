@@ -977,6 +977,35 @@ kinds are a closed list: `unsupported-runner`, `unsupported-language`,
 - Agents are the main users, so they get an MCP tool and two lines in the
   installed instructions for recording a gap.
 
+**As built (byu-2ef.34).** Gaps are queued where they are met
+(`src/core/gaps.ts`, any layer may call `noteGap`) and written by the CLI when
+the command ends, whatever its exit (`src/store/gaps.ts`, migration 10). A
+command that meets one gap twice records it once; each later command that meets
+it raises its count and moves its last sighting, version and detail on, and a
+dismissed gap stays dismissed. Recording never prints and never fails the
+command, and a directory bbyu was never set up in (no `.bbyu`) gets none, except
+from `bbyu init`.
+
+| Kind | Where | Key |
+| --- | --- | --- |
+| `unsupported-runner` | `bbyu init` finds jest, vitest, mocha, ava, cypress, jasmine, tap, uvu in a `package.json`, or pytest, go, cargo, rspec, Maven, Gradle, dotnet, GUT by their files | runner |
+| `unsupported-language` | a whole-project lint counts test files by other languages' conventions (`test_*.py`, `*_test.go`, `*_spec.rb`, `*Test.java`, `*.test.tsx`…) | language |
+| `parse-error` | a linted file whose tree has an error node | language, grammar; the detail names the grammar's WASM digest and the first error's parent node type |
+| `ingest-loss` | a JUnit element bbyu does not read; cases without `time`; a report that counts tests but yields no case | format and what; an unknown element is keyed by a hash of its name, which only the local note holds |
+| `axis-not-measured` | an A/B verdict that is inconclusive for want of a required axis (not for noise) | axis, and why: `not-run`, `mutate-error`, `replay-error`, `lint-error` |
+| `rule-false-positive` | `ack --false-positive`, or `bbyu:allow <rule> fp: <reason>` | rule, language |
+| `rule-miss` | `selftest --target`: a rule with recall under `feedback.min_recall` (default 0.8) | rule, language of the missed files |
+| `crash` | any error that is not a usage, config or reported error; the command still throws | error class, hash of bbyu's own frames; the detail is those frames (`fn@src/file:line`), never the message |
+| `slow` | the post-tool hook's guard runs past its budget | `hook-post-tool` |
+| `fix-not-idiomatic`, `other` | `bbyu gap add` | rule and language, or a hash of the text |
+
+A key part is cut to `[A-Za-z0-9@._+-]`, 64 characters. Words a person wrote
+(`gap add` text, an `ack --false-positive` reason) stay in the gap's local
+`note` and never enter its fingerprint or detail. `bbyu gaps` lists open gaps
+by kind (`--all` adds dismissed ones), `bbyu gap dismiss` closes one for this
+repository, and `bbyu status` and `bbyu doctor` show the count. The MCP server
+has `bbyu_gaps` and `bbyu_gap_add`, and `bbyu_ack` takes `false_positive`.
+
 ### 14.3 The standard issue
 
 `bbyu report` turns a gap into an issue with fixed sections, a title that

@@ -68,7 +68,7 @@ export function measureLintAxis(sources: LintSourceConfig[], a: LintSide, b: Lin
     found = newItems(lintSnapshot(a.dir, sources, a.files, exec), lintSnapshot(b.dir, sources, b.files, exec))
   } catch (e) {
     if (!(e instanceof LintSourceError)) throw e
-    return unmeasuredAxis('L', true, `not measured: ${e.message}`)
+    return unmeasuredAxis('L', true, `not measured: ${e.message}`, 'lint-error')
   }
   const summary = found.length ? `${plural(found.length, 'new diagnostic')} from ${names} on ${plural(files.length, 'changed test file')}` : `${names}: no new diagnostic on ${plural(files.length, 'changed test file')}`
   return lintResult(!found.length, summary, found)

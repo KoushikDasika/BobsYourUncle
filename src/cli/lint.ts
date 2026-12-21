@@ -12,6 +12,7 @@ import { PROBE_META } from '../probes/common.js'
 import { rulesMarkdown } from '../rules/tester.js'
 import { languageOf } from '../lang/source.js'
 import { Store } from '../store/db.js'
+import { noteGap } from '../core/gaps.js'
 import { UsageError, type Args } from './args.js'
 
 /** `bbyu lint`, `scan`, `findings`, `explain`, `ack`, `baseline`, `check`. */
@@ -133,10 +134,16 @@ export const LINT_COMMANDS: Record<string, (ctx: LintCtx) => Promise<number>> = 
   },
 
   async ack({ args, root, io }) {
+    const falsePositive = args.flag('--false-positive')
     const [id, ...words] = args.positionals()
     if (!id || !words.length) throw new UsageError('ack takes a finding id and a reason')
     const f = withStore(root, (s) => ack(s, id, words.join(' ')))
-    io.out(`acked ${f.id} at value ${f.value}: it returns only if it gets worse\n`)
+    // A false positive is bbyu's shortcoming, so it is a gap; accepting a real finding is not (PLAN 14.2).
+    if (falsePositive) {
+      const lang = languageOf(f.file)?.lang ?? 'unknown'
+      noteGap('rule-false-positive', [f.rule, lang], lang, `${f.kind} finding, severity ${f.severity}`, words.join(' '))
+    }
+    io.out(`acked ${f.id} at value ${f.value}${falsePositive ? ', recorded as a false positive (bbyu gaps)' : ''}: it returns only if it gets worse\n`)
     return 0
   },
 
@@ -203,7 +210,9 @@ export const LINT_USAGE = `  lint [paths] [--changed] [--stdin --stdin-filename 
                              open findings (scans first); --new: new or worse since the baseline;
                              --unconfirmed adds nominations no experiment confirmed, at low severity
   explain <id>               a finding, its rule, its idiom and each place it occurs
-  ack <id> <reason>          hide a finding until it gets worse
+  ack <id> [--false-positive] <reason>
+                             hide a finding until it gets worse; --false-positive also records
+                             it as a rule-false-positive gap (bbyu gaps)
   baseline                   record every open finding as known
   check [--new] [--json]     exit 1 on (new) high or medium findings
 `

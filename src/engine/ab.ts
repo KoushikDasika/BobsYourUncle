@@ -1,3 +1,4 @@
+import { noteGap } from '../core/gaps.js'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -352,9 +353,9 @@ const unusable = (r: RepRecord) => r.result!.status === 'error' || r.result!.sta
 function axesFor(store: Store, suite: string, lintSources: LintSourceConfig[], extra: Axis[] = []): Axis[] {
   const replayCases = countCases(store, suite)
   const byId = new Map(extra.map((ax) => [ax.id, ax]))
-  const k = byId.get('K') ?? unmeasuredAxis('K', true, 'not measured: no frozen mutant set was run for this experiment')
-  const r = replayCases > 0 || byId.has('R') ? [byId.get('R') ?? unmeasuredAxis('R', true, `not measured: ${replayCases} replay case(s) are recorded but were not run`)] : []
-  const l = byId.get('L') ?? (lintSources.length ? unmeasuredAxis('L', true, 'not measured: the lint sources were not run for this experiment') : unmeasuredAxis('L', false, 'not measured: no lint_sources configured'))
+  const k = byId.get('K') ?? unmeasuredAxis('K', true, 'not measured: no frozen mutant set was run for this experiment', 'not-run')
+  const r = replayCases > 0 || byId.has('R') ? [byId.get('R') ?? unmeasuredAxis('R', true, `not measured: ${replayCases} replay case(s) are recorded but were not run`, 'not-run')] : []
+  const l = byId.get('L') ?? (lintSources.length ? unmeasuredAxis('L', true, 'not measured: the lint sources were not run for this experiment', 'not-run') : unmeasuredAxis('L', false, 'not measured: no lint_sources configured'))
   return [k, ...r, outcomesAxis, flakesAxis, l, ...extra.filter((ax) => !['K', 'R', 'L'].includes(ax.id))]
 }
 
@@ -396,6 +397,7 @@ export async function runExperiment(root: string, store: Store, opts: AbOptions)
     .map((ax) => ax.evaluate({ suite: opts.suite, a: observe('A'), b: observe('B') }))
     .map((r) => withUnreliable(r, unreliable))
   const { verdict, reason } = decide(results, speed, noise, !!opts.speedOnly)
+  noteUnmeasured(verdict, noise, results, st.suite.runner)
   const record: ExperimentRecord = {
     id: expId,
     suite: opts.suite,
@@ -493,7 +495,7 @@ async function killAxis(root: string, store: Store, suite: string, expId: number
     return await measureKillAxis(root, store, suite, expId, src(arms.A), src(arms.B), { cap: cfg.cap, seed: cfg.seed, unreliable })
   } catch (e) {
     if (!(e instanceof MutateError)) throw e
-    return unmeasuredAxis('K', true, `not measured: ${e.message}`)
+    return unmeasuredAxis('K', true, `not measured: ${e.message}`, 'mutate-error')
   }
 }
 
@@ -504,7 +506,7 @@ async function replayAxis(root: string, store: Store, suite: string, expId: numb
     return await measureReplayAxis(root, store, suite, expId, src(arms.A), src(arms.B), timeoutSeconds, unreliable)
   } catch (e) {
     if (!(e instanceof ReplayError)) throw e
-    return unmeasuredAxis('R', true, `not measured: ${e.message}`)
+    return unmeasuredAxis('R', true, `not measured: ${e.message}`, 'replay-error')
   }
 }
 
@@ -575,6 +577,12 @@ function speedReport(done: RepRecord[], minGain: number, seed: number, armGap = 
     : null
   const threshold = 1 + minGain
   return { A, B, estimate, threshold, faster: !!estimate && estimate.low > threshold, ...foreignLoad(done, armGap) }
+}
+
+/** An inconclusive verdict for want of a required axis is bbyu's gap, not the suite's (PLAN 14.2). */
+function noteUnmeasured(verdict: Verdict, noise: string | null, axes: readonly AxisResult[], runner: string): void {
+  if (verdict !== 'inconclusive' || noise) return
+  for (const a of axes) if (a.required && !a.measured) noteGap('axis-not-measured', [a.axis, a.code ?? 'unspecified'], runner, `${a.axis} (${a.name}) required, not measured; verdict inconclusive`)
 }
 
 function decide(axes: AxisResult[], speed: SpeedReport, noise: string | null, speedOnly: boolean): { verdict: Verdict; reason: string } {

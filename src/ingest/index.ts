@@ -2,6 +2,8 @@ import type { ReportFormat, TestResult } from '../core/model.js'
 import { parseJunit } from './junit.js'
 import { parsePlaywrightJson, parsePlaywrightList } from './playwright.js'
 import { parseShardTimes } from './shard-times.js'
+import { noteGap } from '../core/gaps.js'
+import { createHash } from 'node:crypto'
 
 import { ParseError } from './shard-times.js'
 
@@ -34,9 +36,15 @@ export function parseReports(texts: readonly string[], format: ReportFormat, sui
 }
 
 function parseRaw(text: string, format: ReportFormat, suite: string, cwd?: string): TestResult[] {
+  const results = parseFormat(text, format, suite, cwd)
+  if (!results.length && claimsTests(text, format)) noteGap('ingest-loss', [format, 'no-case'], null, 'the report counts tests but no case was read')
+  return results
+}
+
+function parseFormat(text: string, format: ReportFormat, suite: string, cwd?: string): TestResult[] {
   switch (format) {
     case 'junit':
-      return parseJunit(text, { suite }).results
+      return junitResults(text, suite)
     case 'playwright-json':
       return parsePlaywrightJson(text, suite, cwd)
     case 'playwright-list':
@@ -44,6 +52,28 @@ function parseRaw(text: string, format: ReportFormat, suite: string, cwd?: strin
     case 'shard-times':
       return parseShardTimes(text, suite)
   }
+}
+
+/** JUnit results; elements bbyu does not read and cases without a time are ingest gaps. */
+function junitResults(text: string, suite: string): TestResult[] {
+  const r = parseJunit(text, { suite })
+  // The element's name is the report's, not bbyu's: the key holds its hash, the local note its name.
+  for (const name of r.unknown) noteGap('ingest-loss', ['junit', 'unknown-element', createHash('sha1').update(name).digest('hex').slice(0, 8)], null, 'an element bbyu does not read', `<${name}>`)
+  if (r.untimed) noteGap('ingest-loss', ['junit', 'missing-time'], null, `${r.untimed} case${r.untimed === 1 ? '' : 's'} without a time, recorded as 0 s`)
+  return r.results
+}
+
+/** Whether a report says it holds tests: its own count, where the format has one. */
+function claimsTests(text: string, format: ReportFormat): boolean {
+  if (format === 'junit') return /<testsuites?\b[^>]*\btests="0*[1-9]/.test(text)
+  if (format === 'playwright-list') return /^\s*0*[1-9]\d*\s+(passed|failed|flaky)\b/m.test(text.replace(/\x1b\[[0-9;]*m/g, ''))
+  if (format === 'playwright-json') {
+    // The report has parsed by now, so it is JSON.
+    const s = (JSON.parse(text) as { stats?: Record<string, unknown> }).stats ?? {}
+    return ['expected', 'unexpected', 'flaky'].some((k) => Number(s[k]) > 0)
+  }
+  // shard-times has no count of its own, and a line it cannot read is an error.
+  return false
 }
 
 /**

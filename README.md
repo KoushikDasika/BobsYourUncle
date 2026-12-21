@@ -29,8 +29,8 @@ State lives in `.bbyu/` (git-ignored; `bbyu init` adds it to `.git/info/exclude`
 | Command | What it does |
 |---|---|
 | `bbyu init [--local] [--force]` | Write `bbyu.config.yaml` (or `.bbyu/config.yaml` with `--local`) with detected ExUnit, GdUnit4 and Playwright suites |
-| `bbyu doctor` | Check Node, config, store and each suite's `cwd` |
-| `bbyu status` | One line: suites, tests, runs, open findings |
+| `bbyu doctor` | Check Node, config, store and each suite's `cwd`; lists open gaps by kind |
+| `bbyu status` | One line: suites, tests, runs, open findings, open gaps |
 | `bbyu ingest <report>... --suite S --format F [--commit SHA] [--samples FILE]` | Store one run from a report, or from several (one per shard: results concatenated, a test in two reports kept as two attempts); `--commit` joins a CI report to the history of that commit's tree (see [`bbyu flakes`](#bbyu-flakes)); `--samples` attaches the load `bbyu sample` recorded around it. Formats: `junit`, `playwright-json` (files resolved against the report's `rootDir`, relative to the suite's `cwd`), `playwright-list` (each failure block's error kept), `shard-times`; `stryker` and `muex` store a mutant set with its kills |
 | `bbyu ledger [--suite S] [--top N] [--last N] [--value] [--json]` | Measured cost per suite; `--value` adds what each test is worth from the last kill matrix |
 | `bbyu run <suite> [--variant V] [--reps N] [--timeout S] [--profile P]` | Run a suite, record wall and CPU time, load, cores, commit and code tree, ingest its report. Samples the host's load while it runs and prints one load line (see [Load](#load)). `--profile` runs it on reduced hardware, records the profile on the run and scales the timeout |
@@ -46,7 +46,8 @@ State lives in `.bbyu/` (git-ignored; `bbyu init` adds it to `.git/info/exclude`
 | `bbyu scan` | Lint every test file and record findings in the store |
 | `bbyu findings [--new] [--unconfirmed] [--json]` | Open findings (scans first); `--new`: new or worse since the baseline; `--unconfirmed` adds nominations no experiment has confirmed |
 | `bbyu explain <id>` | A finding's rule, why it matters, its status and its diagnostics |
-| `bbyu ack <id> <reason>` | Hide a finding until it gets worse |
+| `bbyu ack <id> [--false-positive] <reason>` | Hide a finding until it gets worse; `--false-positive` also records it as a `rule-false-positive` gap, as does a suppression whose reason starts `fp:` |
+| `bbyu gaps [--all] [--json]` · `bbyu gap add <kind> [--rule R] [--lang L] <text>` · `bbyu gap dismiss <fingerprint> <reason>` | The gap record: what bbyu could not handle here (unsupported runners and languages, parse errors, lost report data, unmeasured axes, false positives, misses, crashes, slow hooks), one row per fingerprint with a count. Fingerprints and details hold nothing from the project. See [PLAN 14.2](docs/PLAN.md) |
 | `bbyu baseline` | Record every open finding as known |
 | `bbyu check [--new] [--json]` | Exit 1 on (new) high or medium findings; the command for a gate. `--json` prints `{ok, new, findings}` |
 | `bbyu ab --last [--suite S] [--json]` | The last finished A/B experiment |
@@ -61,7 +62,7 @@ State lives in `.bbyu/` (git-ignored; `bbyu init` adds it to `.git/info/exclude`
 | `bbyu probe hermetic\|order\|pollution\|display\|memo [--suite S] [--seeds K] [--json]` | Runtime probes: a sandbox with no network or writable disk, shuffled order with victim and polluter named, state a test leaves behind, which GdUnit4 files pass headless, results GdUnit4 cases recompute (`probe.memo`). Findings are `measured`; see [docs/PROBES.md](docs/PROBES.md) |
 | `bbyu claims pending\|set\|pairs\|judge\|convict\|weak-oracle\|nominations [--suite S] [--json]` | Semantic nominations the host agent makes over MCP, each confirmed or dropped by a run. Needs `inference: on` |
 | `bbyu selftest --target <repo> [--rules a,b] [--max-files N] [--json]` · `selftest judge [--labels file]` | bbyu's own evals: precision and recall per static rule from smells planted in a temp copy of the repo (the repo is only read), and the semantic judge's true-positive and true-negative rates against hand labels. See [docs/EVALS.md](docs/EVALS.md) |
-| `bbyu mcp` | MCP server over stdio: `bbyu_prime`, `bbyu_status`, `bbyu_findings`, `bbyu_explain`, `bbyu_ack`, `bbyu_ledger`, `bbyu_flakes`, the flake tools `bbyu_flake_hunt`, `bbyu_flake_repro`, `bbyu_flake_verify` and `bbyu_flake_nominate`, `bbyu_diff`, `bbyu_ab_last`, `bbyu_advise`, and the claim tools `bbyu_claims_pending`, `bbyu_claims_set`, `bbyu_claims_pairs`, `bbyu_claims_judge`, `bbyu_weak_oracle` |
+| `bbyu mcp` | MCP server over stdio: `bbyu_prime`, `bbyu_status`, `bbyu_findings`, `bbyu_explain`, `bbyu_ack` (with `false_positive`), the gap tools `bbyu_gaps` and `bbyu_gap_add`, `bbyu_ledger`, `bbyu_flakes`, the flake tools `bbyu_flake_hunt`, `bbyu_flake_repro`, `bbyu_flake_verify` and `bbyu_flake_nominate`, `bbyu_diff`, `bbyu_ab_last`, `bbyu_advise`, and the claim tools `bbyu_claims_pending`, `bbyu_claims_set`, `bbyu_claims_pairs`, `bbyu_claims_judge`, `bbyu_weak_oracle` |
 
 Exit codes: 0 ok, 1 a check or gate failed, 2 usage error.
 

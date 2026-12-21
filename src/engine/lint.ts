@@ -5,7 +5,10 @@ import { findConfigFile, type BbyuConfig } from '../core/config.js'
 import { defaultBase } from '../core/git.js'
 import { matchAny, normalizePath } from '../core/glob.js'
 import { autoloadsOf, buildIndex, followable, resPath, type GodotProject } from '../lang/index.js'
-import { isTestPath, languageOf, parseSource } from '../lang/source.js'
+import { foreignTestLanguage, isTestPath, languageOf, parseSource } from '../lang/source.js'
+import { grammarDigest, hasSyntaxError, walk as walkTree } from '../lang/treesitter.js'
+import { noteGap } from '../core/gaps.js'
+import { allows } from '../rules/suppress.js'
 import { byPosition, lintParsed, settingsFor } from '../rules/engine.js'
 import { IDIOMS, RULE_NEED } from '../rules/idioms.js'
 import { META } from '../rules/registry.js'
@@ -18,7 +21,8 @@ import { collectQuarantines, isoDay, quarantineDiagnostics, type Quarantine } fr
 
 /**
  * `bbyu lint` and `bbyu scan`: find the files, read and parse them, build the
- * project index, and run the pure engine. Needs no store and writes nothing.
+ * project index, and run the pure engine. Needs no store and writes nothing;
+ * what it cannot handle it notes as a gap (src/core/gaps.ts) for the CLI to record.
  */
 
 export class LintError extends Error {}
@@ -151,7 +155,38 @@ async function readParsed(root: string, file: string, config: BbyuConfig, cache:
   const text = sources?.get(file) ?? readFileSync(path.join(root, file), 'utf8')
   const parsed = await parseSource(file, text, layerOf(file, config))
   cache.set(file, parsed)
+  if (parsed && hasSyntaxError(parsed.root)) noteParseError(parsed)
   return parsed
+}
+
+/** A file the shipped grammar could not parse cleanly: rules still ran, but on a tree with error nodes. */
+function noteParseError(file: ParsedFile): void {
+  const grammar = languageOf(file.path)?.grammar
+  if (!grammar) return
+  let first = ''
+  walkTree(file.root, (n) => {
+    if (first) return false
+    if (n.isError || n.isMissing) first = n.parent?.type ?? 'root'
+    return undefined
+  })
+  noteGap('parse-error', [file.lang, grammar], file.lang, `grammar tree-sitter-${grammar} ${grammarDigest(grammar)}; first error under ${first || 'unknown'}`)
+}
+
+/** Suppressions marked `fp:` are false positives from the field (PLAN 14.2); the reason stays in the file. */
+function noteFalsePositives(parsed: readonly ParsedFile[]): void {
+  for (const f of parsed) {
+    for (const a of allows(f)) if (META.has(a.rule) && /^fp:/i.test(a.reason)) noteGap('rule-false-positive', [a.rule, f.lang], f.lang, 'suppression marked fp:')
+  }
+}
+
+/** Test files in languages bbyu has no rules for, counted per language. */
+function noteForeignTests(root: string): void {
+  const counts = new Map<string, number>()
+  for (const f of projectFiles(root)) {
+    const lang = foreignTestLanguage(f)
+    if (lang) counts.set(lang, (counts.get(lang) ?? 0) + 1)
+  }
+  for (const [lang, n] of counts) noteGap('unsupported-language', [lang], lang, `${n} test file${n === 1 ? '' : 's'} not linted`)
 }
 
 /** The caller's parse cache without the files `sources` replaces; a fresh one when there is none. */
@@ -180,8 +215,10 @@ export async function lintProject(root: string, config: BbyuConfig, opts: LintOp
   const index = buildIndex(indexed, godot, code)
   const today = opts.today ?? isoDay(Date.now())
   const own = parsed.flatMap((f) => lintParsed(f, { ...config, today }, index))
+  noteFalsePositives(parsed)
   // Quarantine budgets and config entries need the whole project.
   const whole = !sources && !opts.paths?.length && !opts.changed
+  if (whole) noteForeignTests(root)
   const q = whole ? projectQuarantines(root, config, parsed, today) : null
   if (q) own.push(...q.diagnostics)
   const extra = q ? { quarantines: q.list } : {}

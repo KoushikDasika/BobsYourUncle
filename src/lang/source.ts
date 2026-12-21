@@ -20,6 +20,27 @@ export async function parseSource(path: string, text: string, layer?: string): P
   return { path, lang: l.lang, text, root: tree.rootNode, ...(layer ? { layer } : {}) }
 }
 
+/** Test files in languages bbyu has no rules for, by the language's own naming convention. */
+const FOREIGN_TESTS: readonly [lang: string, test: RegExp][] = [
+  ['python', /(^|\/)(test_[^/]*|[^/]*_test)\.py$/],
+  ['go', /_test\.go$/],
+  ['ruby', /(_spec|_test)\.rb$/],
+  ['java', /Tests?\.java$/],
+  ['kotlin', /Tests?\.kt$/],
+  ['csharp', /Tests?\.cs$/],
+  ['rust', /(^|\/)tests\/[^/]*\.rs$/],
+  ['swift', /Tests?\.swift$/],
+  ['php', /Test\.php$/],
+  ['tsx', /\.(spec|test)\.tsx$/],
+  ['c-cpp', /(^|\/)(test_[^/]*|[^/]*_test)\.(c|cc|cpp)$/],
+]
+
+/** The language of a test file bbyu cannot read, or null: a supported file, or not a test. */
+export function foreignTestLanguage(path: string): string | null {
+  if (/(^|\/)(node_modules|deps|_build|\.git|\.bbyu|addons|vendor)\//.test(path)) return null
+  return FOREIGN_TESTS.find(([, re]) => re.test(path))?.[0] ?? null
+}
+
 /**
  * Whether a path looks like a test or test support file for one of the three
  * stacks: ExUnit under `test/`, GdUnit4 under `test/` or `tests/`, Playwright

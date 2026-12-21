@@ -265,6 +265,23 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE runs ADD COLUMN profile TEXT;
   `,
+  // 10: the gap record: what bbyu could not handle here (PLAN 14.2). Nothing from the project is in a fingerprint or detail.
+  `
+  CREATE TABLE gaps (
+    fingerprint TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    key TEXT NOT NULL,
+    stack TEXT,
+    detail TEXT NOT NULL DEFAULT '',
+    count INTEGER NOT NULL DEFAULT 1,
+    first_seen INTEGER NOT NULL,
+    last_seen INTEGER NOT NULL,
+    bbyu_version TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'open',
+    issue_url TEXT,
+    note TEXT
+  );
+  `,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length
@@ -291,6 +308,7 @@ export const TABLES = [
   'nominations',
   'convictions',
   'run_samples',
+  'gaps',
   'meta',
 ] as const
 

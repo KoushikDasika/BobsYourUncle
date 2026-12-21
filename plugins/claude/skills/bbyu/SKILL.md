@@ -93,9 +93,17 @@ it, at low severity).
    compares kill sets. Only a confirmed nomination becomes a finding, with the
    seconds it would save or the bug the test misses.
 
+## When bbyu gets it wrong
+
+A finding that is wrong is acked with `bbyu_ack` and `false_positive`, with the
+reason, and a suppression for one is written `bbyu:allow <rule> fp: <reason>`;
+both record a `rule-false-positive` gap. Anything else bbyu missed or could not
+do goes in with `bbyu_gap_add` (`bbyu gap add <kind> [--rule R] [--lang L]
+"<what>"`); `bbyu_gaps` lists what is recorded. A plain ack is not a gap.
+
 ## Tools
 
-`bbyu_prime`, `bbyu_status`, `bbyu_findings`, `bbyu_explain`, `bbyu_ack`,
+`bbyu_prime`, `bbyu_status`, `bbyu_findings`, `bbyu_explain`, `bbyu_ack`, `bbyu_gaps`, `bbyu_gap_add`,
 `bbyu_ledger`, `bbyu_flakes`, `bbyu_flake_hunt`, `bbyu_flake_repro`, `bbyu_flake_verify`,
 `bbyu_flake_nominate`, `bbyu_diff`, `bbyu_ab_last`, `bbyu_advise`, `bbyu_claims_pending`, `bbyu_claims_set`,
 `bbyu_claims_pairs`, `bbyu_claims_judge`, `bbyu_weak_oracle`. Tests stay idiomatic to their stack
