@@ -334,8 +334,8 @@ and reports are in [experiments/harness-e2e](experiments/harness-e2e/).
 The two were measured apart, not together. Experiment 2 alone takes 31 s off
 a 144 s wall (21%), and test time falls by 24%. The ticket's ceiling of 1.2 to
 1.5 minutes for both reductions together was not reached and not measured: the
-rest of the suite is neither contrast nor layout, and experiment 3 did not
-clear the bar on its own.
+rest of the suite is neither contrast nor layout, and experiment 3
+gains 9% on its own.
 
 **How the pairs were counted.** An instrumented copy of arm A wrote every node
 axe checked, with its colours, for each of the 312 tests
