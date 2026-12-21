@@ -11,9 +11,15 @@
   "id": "byu-2ef.32",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Decisions (byu-2ef.32):\n1. Stressors (cpu_stress, gpu busy) run beside the suite in their own process group, so the sampler counts their load as foreign; that is what makes gpu_busy_min confirmable. cpu_stress added as a profile field so 'stress' is a profile too.\n2. An unreached busy-GPU run is stored status error, no results, reportError 'condition not reached: ...'. In a hunt it loses that perturbation (skipped, with reason); in a sweep the run is discarded; a level with no counted run stops descent.\n3. No 'info' severity exists: a provoked (below-CI) sweep failure is not a finding at all, only shown in the sweep and in headroom. At/above CI = flaky finding, severity medium, stored as a hunt-shaped result (source 'sweep') so flake repro reruns the whole suite under the profile and bbyu flakes keeps it open without a flip.\n4. Without ci_profile every sweep failure is provoked (we do not know CI hardware); the output says to set it.\n5. 'At or above' and 'below' use dominance over [CPU share, memory, GPU]: profiles trade resources (a busy GPU keeps every core). Sweep stop skips only levels dominated by the stopped one; headroom = weakest green level whose every dominating level is green.\n6. Tests that fail on full hardware are not about hardware: shown, never classed, never counted below or against headroom.\n7. ab --profile and the sweep refuse a profile with any skipped part (a verdict naming hardware it did not run on would be false); run --profile applies what it can and prints the skips. ab applies the profile to repetitions (speed, F, O); K and R runs stay on full hardware.\n8. gpu-busy is not in MAKES_LOAD: a loaded CPU host confounds a GPU result.\n9. Rank memory uses MAX_SAFE_INTEGER, not Infinity, so a stored rank survives JSON.\n10. Repro command for a stressor uses '(beside) \u0026 s=$!; ...; pkill -P $s; kill $s' (sh refuses set -m without a tty; setsid races).\n11. New idioms 'ticks' (assert_receive / simulate_frames / page.clock) and 'memory' (start_supervised! / auto_free() / context.close()), rows added to PLAN 13.7.\n12. BBYU_CGROUP_CONTROLLERS env stands in for the controllers file; tests use stand-ins for taskset/systemd-run/stress-ng in test/fixtures/profile/bin.\nVerification: full suite 782/782, elixir 3/3, typecheck clean; real-host smoke: taskset and systemd-run MemoryMax applied.",
+      "timestamp": "2026-12-21T11:47:33Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Reduced-hardware profiles: run suites under fewer cores, a memory cap or a busy GPU, and sweep to the failure threshold",
   "type": "feature",
-  "updated_at": "2026-12-21T11:16:18Z"
+  "updated_at": "2026-12-21T11:47:33Z"
 }
