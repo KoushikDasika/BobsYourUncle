@@ -1,6 +1,7 @@
 import type { Node } from '../lang/treesitter.js'
 import { asserts, callsIn, copiedConstants, copiedMessage, countingReadings, fileCalls, floatMessage, fractionalFloat, halving, bindablePort, layerViolations, literalCount, localPort, mentions, num, report, strings, taintedNames, tightMessage } from './common.js'
 import { calls, descendants, functions, hooks, stringValue, testCases, type Call } from './syntax.js'
+import { exact, resolver } from './exact.js'
 import type { Report, RuleContext, RuleImpl } from './types.js'
 
 /** GdUnit4 rules. Files are GDScript test suites (`extends GdUnitTestSuite`) and their helpers. */
@@ -130,21 +131,61 @@ function insideId(node: Node, id: number): boolean {
   return false
 }
 
+/** The statement that runs after this one: its next sibling, or, at the end of an `if` branch, the statement after the `if`. */
+function nextStatement(stmt: Node): Node | null {
+  for (let s: Node | null = stmt; s; ) {
+    let next = s.nextNamedSibling
+    while (next?.type === 'comment') next = next.nextNamedSibling
+    if (next) return next.type === 'elif_clause' || next.type === 'else_clause' ? null : next
+    const body: Node | null = s.parent
+    const branch: Node | null = body?.type === 'body' ? body.parent : null
+    if (!branch || !['if_statement', 'elif_clause', 'else_clause'].includes(branch.type)) return null
+    s = branch.type === 'if_statement' ? branch : branch.parent
+  }
+  return null
+}
+
+/**
+ * `OS.delay_msec(250)` then `await get_tree().process_frame`: a frame stalled
+ * on purpose (to test that a slow frame still runs the right game time), and
+ * the wait after it is for the frame, not for time.
+ */
+function deliberateStall(call: Node): boolean {
+  const stmt = call.parent?.type === 'expression_statement' ? call.parent : call.parent?.parent?.type === 'expression_statement' ? call.parent.parent : null
+  const next = stmt && nextStatement(stmt)
+  const awaited = next?.type === 'expression_statement' ? next.namedChildren[0] : null
+  return awaited?.type === 'await_expression' && !/\bcreate_timer\b|\bawait_millis\b/.test(awaited.text)
+}
+
 const sleep = rule(
   'sleep',
   ({ file }) =>
-    has(file, set('*.create_timer', 'create_timer', 'await_millis', 'OS.delay_msec', 'OS.delay_usec')).map((c) =>
-      report(c.node, `\`${c.callee}\` waits a fixed time instead of for the event.`, 'Wait for the signal with `await_signal_on`, or advance a fixed number of frames with `simulate_frames` on the scene runner.'),
-    ),
+    has(file, set('*.create_timer', 'create_timer', 'await_millis', 'OS.delay_msec', 'OS.delay_usec'))
+      .filter((c) => !(c.receiver === 'OS' && deliberateStall(c.node)))
+      .map((c) =>
+        report(c.node, `\`${c.callee}\` waits a fixed time instead of for the event.`, 'Wait for the signal with `await_signal_on`, or advance a fixed number of frames with `simulate_frames` on the scene runner.'),
+      ),
   [
     {
       code: 'extends GdUnitTestSuite\n\n\nfunc test_door_opens() -> void:\n\tvar runner := scene_runner("res://scenes/door.tscn")\n\trunner.invoke("open")\n\tawait runner.await_signal("opened")\n\tassert_bool(runner.get_property("is_open")).is_true()\n',
+    },
+    {
+      code: 'extends GdUnitTestSuite\n\n\nfunc test_a_slow_frame_runs_four_ticks() -> void:\n\tvar main = auto_free(Main.new())\n\tfor frame in range(3):\n\t\tif frame == 1:\n\t\t\t# Stall one frame on purpose.\n\t\t\tOS.delay_msec(250)\n\t\tawait get_tree().process_frame\n\tOS.delay_usec(500)\n\tawait main.ticked\n\tassert_int(main.tick_count).is_equal(12)\n',
     },
   ],
   [
     {
       code: 'extends GdUnitTestSuite\n\n\nfunc test_door_opens() -> void:\n\tvar door = auto_free(Door.new())\n\tdoor.open()\n\tawait get_tree().create_timer(0.5).timeout\n\tassert_bool(door.is_open).is_true()\n',
       errors: [{ line: 7, message: '`get_tree().create_timer` waits a fixed time instead of for the event.' }],
+    },
+    {
+      code: 'extends GdUnitTestSuite\n\n\nfunc test_door_opens() -> void:\n\tvar door = auto_free(Door.new())\n\tdoor.open()\n\tOS.delay_msec(500)\n\tassert_bool(door.is_open).is_true()\n\tif door.locked:\n\t\tOS.delay_msec(100)\n\telse:\n\t\tawait door.unlocked\n\tOS.delay_msec(100)\n\tawait get_tree().create_timer(0.1).timeout\n',
+      errors: [
+        { line: 7, message: '`OS.delay_msec` waits a fixed time instead of for the event.' },
+        { line: 10, message: '`OS.delay_msec` waits a fixed time instead of for the event.' },
+        { line: 13, message: '`OS.delay_msec` waits a fixed time instead of for the event.' },
+        { line: 14, message: '`get_tree().create_timer` waits a fixed time instead of for the event.' },
+      ],
     },
   ],
 )
@@ -641,19 +682,35 @@ function floatArithmetic(n: Node | null | undefined): boolean {
 
 const floatEquality = rule(
   'float-equality',
-  ({ file }) =>
-    chains(file.root).flatMap((c) => {
+  ({ file, index }) => {
+    const r = resolver(file, index)
+    // Arithmetic that rounds nowhere (`Lob.HP * 1.5` with `HP := 30.0 * 110.0 / 24.0`) gives the same bits in any order.
+    const inexact = (n: Node | null) => floatArithmetic(n) && !exact(n, 'gdscript', r)
+    return chains(file.root).flatMap((c) => {
       if (c.fn !== 'assert_float' && c.fn !== 'assert_that') return []
-      const m = c.matchers.find((x) => (x.name === 'is_equal' || x.name === 'is_not_equal') && (floatArithmetic(x.args[0]) || floatArithmetic(c.subject)))
+      const m = c.matchers.find((x) => (x.name === 'is_equal' || x.name === 'is_not_equal') && (inexact(x.args[0] ?? null) || inexact(c.subject)))
       return m ? [report(c.node, floatMessage(firstLine(c.node)), 'Compare within a tolerance with `is_equal_approx(expected, approx)` on `assert_float`.')] : []
-    }),
+    })
+  },
   [
     { code: 'extends GdUnitTestSuite\n\n\nfunc test_speed() -> void:\n\tvar car := Car.new()\n\tcar.accelerate(0.1)\n\tassert_float(car.speed).is_equal_approx(car.base * 1.2, 0.001)\n\tassert_float(car.x).is_equal(car.start_x - 16.0)\n\tassert_float(car.drag).is_equal(0.45)\n\tassert_int(car.gear).is_equal(2)\n' },
+    {
+      code: 'extends GdUnitTestSuite\n\nconst BONUS := 3.0 / 4.0\n\n\nfunc test_elite_hull() -> void:\n\tvar pod := auto_free(Pod.new())\n\tassert_float(pod.elite_hull(Lob.HP)).is_equal(Lob.HP * 1.5)\n\tassert_float(pod.bonus()).is_equal(BONUS * 1.25 + 0.5)\n',
+      files: { 'scripts/core/lob.gd': 'class_name Lob\nextends Node\n\nconst HP := 30.0 * 110.0 / 24.0\n' },
+    },
   ],
   [
     {
       code: 'extends GdUnitTestSuite\n\n\nfunc test_speed() -> void:\n\tvar car := Car.new()\n\tcar.accelerate(0.1)\n\tassert_float(car.speed).is_equal(car.base * 1.2)\n',
       errors: [{ line: 7, message: floatMessage('assert_float(car.speed).is_equal(car.base * 1.2)') }],
+    },
+    {
+      code: 'extends GdUnitTestSuite\n\n\nfunc test_elite_hull() -> void:\n\tvar pod := auto_free(Pod.new())\n\tassert_float(pod.elite_hull(Lob.HP)).is_equal(Lob.HP * 1.1)\n\tassert_float(pod.elite_hull(Darter.HP)).is_equal(Darter.HP * 1.5)\n',
+      files: { 'scripts/core/lob.gd': 'class_name Lob\nextends Node\n\nconst HP := 30.0 * 110.0 / 24.0\n', 'scripts/core/darter.gd': 'class_name Darter\nextends Node\n\nconst HP := 14.0 * 150.0 / 18.0\n' },
+      errors: [
+        { line: 6, message: floatMessage('assert_float(pod.elite_hull(Lob.HP)).is_equal(Lob.HP * 1.1)') },
+        { line: 7, message: floatMessage('assert_float(pod.elite_hull(Darter.HP)).is_equal(Darter.HP * 1.5)') },
+      ],
     },
   ],
 )

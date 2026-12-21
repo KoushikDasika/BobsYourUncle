@@ -361,7 +361,7 @@ export function balanced(text: string, open: number): string | null {
 export const tightMessage = (what: string, ms: number): string => `\`${what}\` allows only ${ms} ms: a deadline is not a wait, and a loaded machine misses one this short.`
 
 /** The message every stack's `float-equality` uses. */
-export const floatMessage = (source: string): string => `\`${source}\` compares the result of float arithmetic exactly: computing it in another order changes the last bit and fails the test.`
+export const floatMessage = (source: string): string => `\`${source}\` compares the result of float arithmetic exactly: it passes on every rerun, but a reordering of the arithmetic (a refactor, or a build or CPU that fuses a multiply and an add) changes the last bit and fails it.`
 
 // ---------------------------------------------------------------- clock readings
 

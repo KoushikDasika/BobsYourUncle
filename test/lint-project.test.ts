@@ -45,6 +45,19 @@ describe('bbyu lint on a Godot project', () => {
     expect(r.code).toBe(1)
   })
 
+  it('reads a preloaded script\'s constants: exact arithmetic on them is not float-equality, inexact arithmetic is', async () => {
+    const root = godotProject()
+    write(root, {
+      'game/scripts/core/lob.gd': 'extends Node\n\nconst KIND := "lob"\nconst HP := 30.0 * 110.0 / 24.0\nconst SPLIT := HP / 3.0\n',
+      'game/tests/unit/hull_test.gd':
+        'extends GdUnitTestSuite\n\nconst Lob = preload("res://scripts/core/lob.gd")\n\n\nfunc test_elite_hull() -> void:\n\tvar hull = auto_free(Hull.new())\n\tassert_float(hull.elite(Lob.HP)).is_equal(Lob.HP * 1.5)\n\tassert_float(hull.elite(Lob.HP)).is_equal(Lob.HP * 1.1)\n\tassert_float(hull.third(Lob.HP)).is_equal(Lob.SPLIT * 1.5)\n',
+    })
+    const r = await bbyu(root, 'lint', '--format', 'json', 'game/tests/unit/hull_test.gd')
+    const diags = (JSON.parse(r.stdout) as { diagnostics: Diag[] }).diagnostics.filter((d) => d.rule === 'float-equality').map((d) => d.start.line)
+    // 137.5 * 1.5 is exact; 1.1 is rounded when read, and SPLIT (137.5 / 3) rounds, so it is not folded.
+    expect(diags).toEqual([9, 10])
+  })
+
   it('prints SARIF and GitHub lines for the same diagnostics, including suppression rules', async () => {
     const root = godotProject()
     write(root, { 'game/tests/unit/wait_test.gd': 'extends GdUnitTestSuite\n\n\nfunc test_door_opens() -> void:\n\t# bbyu:allow sleep\n\tawait get_tree().create_timer(0.5).timeout\n\tassert_bool(Door.is_open()).is_true()\n' })

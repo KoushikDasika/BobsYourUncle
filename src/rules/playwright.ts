@@ -1,6 +1,7 @@
 import type { Node } from '../lang/treesitter.js'
 import { asserts, callsIn, copiedConstants, copiedMessage, countingReadings, expandNames, fileCalls, floatMessage, fractionalFloat, halving, bindablePort, layerViolations, literalCount, localPort, mentions, num, report, resolveSpecifier, strings, taintedNames, tightMessage } from './common.js'
 import { quarantineReports } from './quarantine.js'
+import { exact, resolver } from './exact.js'
 import { calls, comments, descendants, hooks, imports, stringValue, testCases, type Call } from './syntax.js'
 import type { ParsedFile, Report, RuleContext, RuleImpl } from './types.js'
 
@@ -660,12 +661,17 @@ function floatArithmetic(n: Node | null | undefined): boolean {
 
 const floatEquality = rule(
   'float-equality',
-  ({ file }) =>
-    expectChains(file)
-      .filter((e) => ['toBe', 'toEqual', 'toStrictEqual'].includes(e.name) && (floatArithmetic(e.args[0]) || floatArithmetic(e.head.args[0])))
-      .map((e) => report(e.node, floatMessage(firstLine(e.node)), 'Compare within a tolerance with `toBeCloseTo(expected, digits)`.')),
+  ({ file, index }) => {
+    const r = resolver(file, index)
+    // Arithmetic that rounds nowhere (`FULL * 1.5` with `const FULL = (30 * 110) / 24`) gives the same bits in any order.
+    const inexact = (n: Node | null | undefined) => floatArithmetic(n) && !exact(n, 'javascript', r)
+    return expectChains(file)
+      .filter((e) => ['toBe', 'toEqual', 'toStrictEqual'].includes(e.name) && (inexact(e.args[0]) || inexact(e.head.args[0])))
+      .map((e) => report(e.node, floatMessage(firstLine(e.node)), 'Compare within a tolerance with `toBeCloseTo(expected, digits)`.'))
+  },
   [
     { code: "const { test, expect } = require('@playwright/test');\n\ntest('shows the ratio', async ({ page }) => {\n  await page.goto('/stats');\n  const stats = await page.evaluate(() => window.stats);\n  expect(stats.ratio).toBeCloseTo(stats.hits / stats.shots, 2);\n  expect(stats.rate).toBe(0.33);\n  expect(stats.count).toBe(3);\n});\n" },
+    { code: "const { test, expect } = require('@playwright/test');\n\nconst FULL = (30 * 110) / 24;\n\ntest('shows the elite hull', async ({ page }) => {\n  await page.goto('/hull');\n  const hull = await page.evaluate(() => window.hull);\n  expect(hull.elite).toBe(FULL * 1.5);\n  expect(hull.quarter).toBe(FULL / 4);\n});\n" },
   ],
   [
     {

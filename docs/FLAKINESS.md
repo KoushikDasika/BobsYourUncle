@@ -275,6 +275,21 @@ by hand. None of them explained a failure in the history:
   nothing, and a search of both repos for the patterns behind them found
   nothing they missed.
 
+**As built (byu-2ef.29).** `float-equality` folds the expected expression
+when every operand is a numeric literal or a constant with a known value. A
+constant can come from the same file, from a GDScript `class_name`, or from a
+script the file preloads (`Lob.HP`). Each step must stay exact: every literal
+and every intermediate is a binary64 value with no rounding, and a GDScript
+division of two integers does not fold. An expression that folds is not
+reported. The message now says a reordering of the arithmetic breaks the
+comparison, not a rerun. On the Overdrive pilot this removed 3 of the 5 false
+diagnostics. The other 2 multiply a value only known at run time by 1.25
+(`hull * 1.25`), so they cannot be folded and are still reported. The GDScript
+`sleep` rule no longer reports `OS.delay_msec` or `OS.delay_usec` when the next
+statement awaits a frame or a signal. The next statement can follow the end of
+an `if` branch. A timer await does not count. This removed the one false
+`sleep` diagnostic.
+
 ## 9. Measures
 
 Added to the suite card and to `bbyu flakes`:

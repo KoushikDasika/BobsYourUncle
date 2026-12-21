@@ -1582,11 +1582,13 @@ test('saves a note', async ({ page, isMobile }) => {
 
 An exact comparison of floats fails on a difference in the last bit that no user would see.
 
+Reads the project index: the import and `preload` graph, helpers that assert, Godot autoloads, and the constants code files define.
+
 ### ExUnit
 
 Idiom: `assert_in_delta actual, expected, delta`. [Docs](https://hexdocs.pm/ex_unit/ExUnit.Assertions.html#assert_in_delta/4)
 
-Reported: line 5, "`assert Price.with_tax(10) == 10 * 1.2` compares the result of float arithmetic exactly: computing it in another order changes the last bit and fails the test."; line 6, "`assert Price.ratio(1, 3) == 1 / 3` compares the result of float arithmetic exactly: computing it in another order changes the last bit and fails the test."
+Reported: line 5, "`assert Price.with_tax(10) == 10 * 1.2` compares the result of float arithmetic exactly: it passes on every rerun, but a reordering of the arithmetic (a refactor, or a build or CPU that fuses a multiply and an add) changes the last bit and fails it."; line 6, "`assert Price.ratio(1, 3) == 1 / 3` compares the result of float arithmetic exactly: it passes on every rerun, but a reordering of the arithmetic (a refactor, or a build or CPU that fuses a multiply and an add) changes the last bit and fails it."
 
 ```elixir
 defmodule MyApp.PriceTest do
@@ -1617,7 +1619,7 @@ end
 
 Idiom: `assert_float(x).is_equal_approx(expected, approx)`. [Docs](https://godot-gdunit-labs.github.io/gdUnit4/latest/testing/assert-float/)
 
-Reported: line 7, "`assert_float(car.speed).is_equal(car.base * 1.2)` compares the result of float arithmetic exactly: computing it in another order changes the last bit and fails the test."
+Reported: line 7, "`assert_float(car.speed).is_equal(car.base * 1.2)` compares the result of float arithmetic exactly: it passes on every rerun, but a reordering of the arithmetic (a refactor, or a build or CPU that fuses a multiply and an add) changes the last bit and fails it."
 
 ```gdscript
 extends GdUnitTestSuite
@@ -1648,7 +1650,7 @@ func test_speed() -> void:
 
 Idiom: `expect(x).toBeCloseTo(expected, digits)`. [Docs](https://playwright.dev/docs/api/class-genericassertions#generic-assertions-to-be-close-to)
 
-Reported: line 6, "`expect(stats.ratio).toBe(stats.hits / stats.shots)` compares the result of float arithmetic exactly: computing it in another order changes the last bit and fails the test."
+Reported: line 6, "`expect(stats.ratio).toBe(stats.hits / stats.shots)` compares the result of float arithmetic exactly: it passes on every rerun, but a reordering of the arithmetic (a refactor, or a build or CPU that fuses a multiply and an add) changes the last bit and fails it."
 
 ```js
 const { test, expect } = require('@playwright/test');

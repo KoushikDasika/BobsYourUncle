@@ -273,7 +273,7 @@ recorded in [FLAKINESS.md](FLAKINESS.md).
   root made the app's egress listener under `$XDG_RUNTIME_DIR` fail with
   `:erofs`, so the perturbation tested the probe and not the suite.
 
-**Rules (byu-2ef.29)**
+**Rules (byu-2ef.29, fixed: 3 of the 5 `float-equality` and the `sleep` one; see FLAKINESS section 8)**
 
 - `float-equality` flags exact arithmetic, and its message promises a flip
   that a rerun cannot produce. `sleep` flags a deliberate frame stall

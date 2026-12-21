@@ -5,7 +5,8 @@ import { gdscriptDefines, gdscriptIsAssert } from '../rules/gdscript.js'
 import { playwrightIsAssert } from '../rules/playwright.js'
 import { descendants, functions, imports } from '../rules/syntax.js'
 import type { Node } from './treesitter.js'
-import type { Constant, Lang, ParsedFile, ProjectIndex } from '../rules/types.js'
+import type { Constant, ExactValue, Lang, ParsedFile, ProjectIndex } from '../rules/types.js'
+import { exactConstants } from '../rules/exact.js'
 
 const IS_ASSERT = { elixir: elixirIsAssert, gdscript: gdscriptIsAssert, javascript: playwrightIsAssert }
 
@@ -52,6 +53,7 @@ export function buildIndex(files: ParsedFile[], godot: GodotProject[] = [], code
   const importsOf = new Map<string, string[]>()
   const defines = new Map<string, string>()
   const constants = new Map<string, Constant[]>()
+  const exact = new Map<string, Map<string, ExactValue>>()
   const define = (n: string, file: string) => {
     if (!defines.has(n)) defines.set(n, file)
   }
@@ -67,8 +69,14 @@ export function buildIndex(files: ParsedFile[], godot: GodotProject[] = [], code
     for (const n of definitions(f, godot)) define(n, f.path)
     const consts = constantsOf(f)
     if (consts.length) constants.set(f.path, consts)
+    const values = new Map<string, Node>()
+    CONSTANTS[f.lang](f.root, (name, value) => {
+      if (name && value && !values.has(name)) values.set(name, value)
+    })
+    const ex = exactConstants(f.lang, values)
+    if (ex.size) exact.set(f.path, ex)
   }
-  return { asserting, imports: importsOf, defines, autoloads: new Set(godot.flatMap((g) => g.autoloads)), constants }
+  return { asserting, imports: importsOf, defines, autoloads: new Set(godot.flatMap((g) => g.autoloads)), constants, exact }
 }
 
 function definitions(f: ParsedFile, godot: GodotProject[]): string[] {

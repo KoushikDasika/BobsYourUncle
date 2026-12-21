@@ -41,6 +41,14 @@ export interface ProjectIndex {
   autoloads: ReadonlySet<string>
   /** Literal constants each indexed code file defines: GDScript `const`, Elixir module attributes, top-level JS `const`. */
   constants: ReadonlyMap<string, readonly Constant[]>
+  /** Per file, constants whose value is exact float arithmetic (`HP := 30.0 * 110.0 / 24.0`), by name (`HP`, `@hp`). */
+  exact: ReadonlyMap<string, ReadonlyMap<string, ExactValue>>
+}
+
+/** A number a binary64 float holds exactly; `int` when it came from integer literals alone. */
+export interface ExactValue {
+  value: number
+  int: boolean
 }
 
 /** A named constant whose value is a literal. */
@@ -135,4 +143,5 @@ export const EMPTY_INDEX: ProjectIndex = {
   defines: new Map(),
   autoloads: new Set(),
   constants: new Map(),
+  exact: new Map(),
 }

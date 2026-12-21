@@ -281,6 +281,6 @@ describe('the static rule contract', () => {
   })
 
   it('declares needsIndex for the rules that read the project index', () => {
-    expect(RULES.filter((r) => r.needsIndex).map((r) => r.id)).toEqual(['global-state', 'no-assert', 'layer-import', 'change-detector'])
+    expect(RULES.filter((r) => r.needsIndex).map((r) => r.id)).toEqual(['global-state', 'no-assert', 'layer-import', 'change-detector', 'float-equality'])
   })
 })

@@ -1,6 +1,7 @@
 import type { Node } from '../lang/treesitter.js'
 import { asserts, balanced, bindablePort, callsIn, copiedConstants, copiedMessage, countingReadings, expandNames, fileCalls, floatMessage, fractionalFloat, halving, keyword, layerViolations, literalCount, localPort, matching, mentions, num, report, strings, taintedNames, tightMessage } from './common.js'
 import { quarantineReports } from './quarantine.js'
+import { exact, resolver } from './exact.js'
 import { calls, descendants, hooks, stringValue, testCases, type Call } from './syntax.js'
 import type { Report, RuleContext, RuleImpl } from './types.js'
 
@@ -589,7 +590,10 @@ const rounded = (n: Node) => /^(Float\.(round|floor|ceil)\(|.*\|>\s*Float\.(roun
 
 const floatEquality = rule(
   'float-equality',
-  ({ file }) => {
+  ({ file, index }) => {
+    const r = resolver(file, index)
+    // Arithmetic that rounds nowhere (`@hp * 1.5` with `@hp 30.0 * 110.0 / 24.0`) gives the same bits in any order.
+    const inexact = (n: Node) => floatArithmetic(n) && !exact(n, 'elixir', r)
     const out: Report[] = []
     for (const c of fileCalls(file)) {
       if ((c.callee !== 'assert' && c.callee !== 'refute') || !c.args[0]) continue
@@ -597,13 +601,14 @@ const floatEquality = rule(
       const left = arg.childForFieldName('left')
       const right = arg.childForFieldName('right')
       if (!left || !right || !['==', '===', '!=', '!=='].includes(op(arg)) || rounded(left) || rounded(right)) continue
-      if (floatArithmetic(left) || floatArithmetic(right)) out.push(report(c.node, floatMessage(firstLine(c.node)), 'Compare within a tolerance with `assert_in_delta actual, expected, delta` from ExUnit.Assertions.'))
+      if (inexact(left) || inexact(right)) out.push(report(c.node, floatMessage(firstLine(c.node)), 'Compare within a tolerance with `assert_in_delta actual, expected, delta` from ExUnit.Assertions.'))
     }
     return out
   },
   [
     { code: 'defmodule MyApp.PriceTest do\n  use ExUnit.Case, async: true\n\n  test "splits the bill" do\n    assert_in_delta Price.share(10, 3), 10 / 3, 0.01\n    assert Price.count(10, 3) == 4\n    assert Float.round(Price.share(1, 3), 2) == 0.33\n  end\nend\n' },
     { code: 'defmodule MyApp.PriceTest do\n  use ExUnit.Case, async: true\n\n  test "reads the tax rate" do\n    assert Price.tax_rate() == 0.2\n    assert Price.double(1.5) == 3.0\n    assert Price.half(7) == 7 * 0.5\n  end\nend\n' },
+    { code: 'defmodule MyApp.HullTest do\n  use ExUnit.Case, async: true\n\n  @hp 30.0 * 110.0 / 24.0\n\n  test "an elite hull is half again" do\n    assert Hull.elite(@hp) == @hp * 1.5\n    assert Hull.split(10) == 10 / 4\n  end\nend\n' },
   ],
   [
     {
