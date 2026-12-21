@@ -6,39 +6,76 @@ experiments that show a faster suite kept the same quality, and gives coding
 agents guards against slow, shared or weakened tests. It pairs with
 [BobsMyUncle](https://github.com/johnkabler/BobsMyUncle).
 
-- [docs/PLAN.md](docs/PLAN.md): research, design, decisions and phases.
-- [docs/READING.md](docs/READING.md): the reading list behind the design.
-- [docs/PILOT.md](docs/PILOT.md): the first run on the two pilot repos: ledgers, findings read by hand, false positives, proposed experiments. Their configs are in `examples/`.
-- [docs/PILOT-FLAKES.md](docs/PILOT-FLAKES.md): the pilots' flake baseline: flaky run rates, the causes ranked by seconds lost, the first three fixes, and where the flake tools were wrong.
-- `test/fixtures/pilot/`: sample report files from the two pilot repos.
-- Tickets: beadwork. Run `bw ready`.
+- **Measure.** Wall and CPU time per suite and per test, with the host's load
+  recorded, so a slow run is told from a busy machine.
+- **Prove.** `bbyu ab` says a faster suite kept the same quality only when it
+  measured that: the bugs it still catches (mutants), past fixes it still
+  catches, outcomes, flakiness and lint. Anything unmeasured makes the verdict
+  inconclusive, never a pass.
+- **Guard.** Static rules for ExUnit, GdUnit4 and Playwright tests, run in an
+  agent's hooks and in CI gates.
+- **Explain flakes.** Provoke each cause class, keep a command that reproduces
+  the failure, and verify the fix.
 
-## Install and run
+It runs ExUnit, GdUnit4 and Playwright suites, and stores runs from any runner
+that writes JUnit XML (`bbyu suite ingest`).
+
+## Quick start
 
 Node 22.5 or later (for `node:sqlite`) and pnpm.
 
 ```sh
-pnpm install      # also builds dist/
-node bin/bbyu.js --help
+pnpm install                                  # also builds dist/
+alias bbyu="node $PWD/bin/bbyu.js"
+
+cd ~/code/your-repo
+bbyu triage                                   # first look: suites, cost, risk, what to run next
+bbyu repo init                                # write bbyu.config.yaml from what triage found
+bbyu suite run unit                           # measure a suite
+bbyu lint                                     # findings in the test code
+bbyu ab --suite unit --a HEAD --b WORKTREE    # is my change faster at the same quality?
+bbyu check --new                              # the gate: exit 1 on new high or medium findings
 ```
 
-State lives in `.bbyu/` (git-ignored; `bbyu repo init` and `bbyu triage` add it to `.git/info/exclude`).
+`bbyu triage` needs no config and starts no test. State lives in `.bbyu/`
+(git-ignored; `bbyu repo init` and `bbyu triage` add it to `.git/info/exclude`).
 
-In a repository bbyu has never seen, start with `bbyu triage`: what bbyu finds
-there, what it can do per suite, where the time and the risk probably are, what
-to run next, and what it could not do. It needs no config and starts no test.
+## Docs
+
+| Doc | What is in it |
+|---|---|
+| [PLAN](docs/PLAN.md) | Research, design, decisions and phases |
+| [RULES](docs/RULES.md) | Every static rule: what it flags, why, and the native fix per stack |
+| [FLAKINESS](docs/FLAKINESS.md) | Finding, reproducing and removing flaky tests |
+| [PROBES](docs/PROBES.md) | Runtime probes: hermeticity, order, pollution, display, hardware |
+| [HARNESSES](docs/HARNESSES.md) | Hook payloads and envelopes for each agent harness |
+| [EVALS](docs/EVALS.md) | How bbyu measures its own precision and recall |
+| [FEEDBACK](docs/FEEDBACK.md) | Gaps, `bbyu gap report` and what is sent (nothing, unless you send it) |
+| [PILOT](docs/PILOT.md), [PILOT-FLAKES](docs/PILOT-FLAKES.md) | The first runs on two real repositories: ledgers, findings read by hand, false positives, experiments |
+| [READING](docs/READING.md) | The reading list behind the design |
 
 ## Commands
 
-bbyu groups its commands under nine nouns, each answering one question, and
-keeps four shortcuts for the commands typed every day: `bbyu triage`,
-`bbyu check`, `bbyu ab` and `bbyu lint`. `bbyu help` prints the groups,
-`bbyu help <group>` (or `bbyu <group> --help`) one group with each command's
-usage, and `bbyu help --all` everything. `bbyu <group>` alone runs `list` where
-the group has one. This table is generated from the command table in
-`src/cli/commands.ts` (`bbyu help --markdown`).
+Nine groups, each answering one question, and four shortcuts for the commands
+typed every day. `bbyu help` prints the groups, `bbyu help <group>` one group
+with its usage, `bbyu help --all` everything. (Generated from
+`src/cli/commands.ts` by `bbyu help --markdown`.)
 
 <!-- bbyu:commands:begin -->
+| Group | Subcommands | Answers |
+|---|---|---|
+| **repo** | triage, init, doctor, status | What is here, and is bbyu set up? |
+| **change** | check, diff, ab | Is this change good? |
+| **suite** | run, ingest, sample, ledger, advise | What does the suite cost, and what next? |
+| **quality** | mutate, replay, claims | What do the tests catch? |
+| **flake** | list, hunt, repro, verify, nominate | Which tests flip, and why? |
+| **probe** | hardware, hermetic, order, pollution, display, memo | What does the suite depend on? |
+| **finding** | lint, scan, list, explain, ack, baseline | What is wrong in the test code? |
+| **gap** | list, add, dismiss, report, selftest | Where does bbyu fall short here? |
+| **harness** | prime, hook, install, uninstall, mcp | How do agents reach bbyu? |
+
+Shortcuts: `bbyu triage`, `bbyu check`, `bbyu ab`, `bbyu lint`.
+
 | Command | What it does |
 |---|---|
 | **repo** | What is here, and is bbyu set up? |
@@ -92,44 +129,13 @@ the group has one. This table is generated from the command table in
 | `bbyu harness install <harness> [--shared] [--write]` | wire bbyu into a harness |
 | `bbyu harness uninstall <harness>` | take out what install wrote |
 | `bbyu harness mcp` | MCP server over stdio |
-
-Old spellings keep working until 1.0 at the earliest; each prints one line on stderr naming the new one (never with `--json`, and never for `hook` and `mcp`).
-
-| Old | New |
-|---|---|
-| `bbyu init` | `bbyu repo init` |
-| `bbyu doctor` | `bbyu repo doctor` |
-| `bbyu status` | `bbyu repo status` |
-| `bbyu diff` | `bbyu change diff` |
-| `bbyu run` | `bbyu suite run` |
-| `bbyu ingest` | `bbyu suite ingest` |
-| `bbyu sample` | `bbyu suite sample` |
-| `bbyu ledger` | `bbyu suite ledger` |
-| `bbyu advise` | `bbyu suite advise` |
-| `bbyu mutate` | `bbyu quality mutate` |
-| `bbyu replay` | `bbyu quality replay` |
-| `bbyu claims` | `bbyu quality claims` |
-| `bbyu flakes` | `bbyu flake list` |
-| `bbyu scan` | `bbyu finding scan` |
-| `bbyu findings` | `bbyu finding list` |
-| `bbyu explain` | `bbyu finding explain` |
-| `bbyu ack` | `bbyu finding ack` |
-| `bbyu baseline` | `bbyu finding baseline` |
-| `bbyu gaps` | `bbyu gap list` |
-| `bbyu report` | `bbyu gap report` |
-| `bbyu selftest` | `bbyu gap selftest` |
-| `bbyu prime` | `bbyu harness prime` |
-| `bbyu hook` | `bbyu harness hook` |
-| `bbyu install` | `bbyu harness install` |
-| `bbyu uninstall` | `bbyu harness uninstall` |
-| `bbyu mcp` | `bbyu harness mcp` |
 <!-- bbyu:commands:end -->
 
 More on some of them:
 
 - `bbyu triage` reports in five parts: what bbyu found (stacks, frameworks bbyu runs and cannot run with their evidence, suites with test files and cases, how tests are started today, reports on disk, native linters and mutation tools); a run/ingest/rules/lint/mutation/flakes/ab matrix per suite; where the time and the risk probably are (the ledger headline from reports on disk, advice from stored runs, the recommended rules' findings); a ladder of commands with rough costs; and the gaps met. Every line about the suite is marked `static`, `measured` or `not measured`. It writes only `.bbyu/`; `--run` runs each suite once under `ab.max_load`; `--selftest` adds precision and recall per rule. See [PLAN 14.1](docs/PLAN.md).
 - `bbyu repo init` writes `bbyu.config.yaml` (or `.bbyu/config.yaml` with `--local`) with the detected ExUnit, GdUnit4 and Playwright suites (the same detection as `triage`, five directories down, fixtures and templates left out).
-- `bbyu repo doctor` also lists open gaps by kind, the container backend's engine, limits and image when it is on, and each installed file or `hooray.json` gate line that still holds an old spelling, with the command that rewrites it.
+- `bbyu repo doctor` also lists open gaps by kind, and the container backend's engine, limits and image when it is on.
 - `bbyu suite ingest` stores one run from a report, or from several (one per shard: results concatenated, a test in two reports kept as two attempts); `--commit` joins a CI report to the history of that commit's tree (see [`bbyu flake list`](#bbyu-flake-list)). Formats: `junit`, `playwright-json` (files resolved against the report's `rootDir`, relative to the suite's `cwd`), `playwright-list` (each failure block's error kept), `shard-times`; `stryker` and `muex` store a mutant set with its kills.
 - `bbyu suite run` records wall and CPU time, load, cores, commit and code tree, and samples the host's load while the suite runs (see [Load](#load)). `--profile` records the profile on the run and scales the timeout.
 - `bbyu flake hunt` provokes each cause class (twice in one process, order, one core, CPU quota, stress, parallel copies, zone, clock, seed, sandbox) and keeps a command that reproduces the failure. See [docs/PROBES.md](docs/PROBES.md#flake-hunt-name-the-cause-keep-a-repro).

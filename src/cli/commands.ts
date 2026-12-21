@@ -488,14 +488,14 @@ export function allHelp(): string {
 /** A Markdown table cell: one line, its pipes escaped. */
 const cell = (s: string) => s.replace(/\s+/g, ' ').replace(/\|/g, '\\|')
 
-/** README's command section: the groups and their commands, and the old spellings (`bbyu help --markdown`). */
+/** README's command section: the groups and their commands (`bbyu help --markdown`). */
 export function commandsMarkdown(): string {
-  const L = ['| Command | What it does |', '|---|---|']
+  const L = ['| Group | Subcommands | Answers |', '|---|---|---|']
+  for (const g of GROUPS) L.push(`| **${g.name}** | ${inGroup(g.name).map((x) => x.name).join(', ')} | ${g.question} |`)
+  L.push('', `Shortcuts: ${TABLE.filter((x) => x.shortcut).map((x) => `\`bbyu ${x.name}\``).join(', ')}.`, '', '| Command | What it does |', '|---|---|')
   for (const g of GROUPS) {
     L.push(`| **${g.name}** | ${g.question} |`)
     for (const x of inGroup(g.name)) L.push(`| \`${cell(`${spelling(x)} ${x.usage[0]![0]}`.trim())}\`${x.shortcut ? ` (shortcut \`bbyu ${x.name}\`)` : ''} | ${cell(x.summary)} |`)
   }
-  L.push('', 'Old spellings keep working until 1.0 at the earliest; each prints one line on stderr naming the new one (never with `--json`, and never for `hook` and `mcp`).', '', '| Old | New |', '|---|---|')
-  for (const x of TABLE) for (const o of x.old) L.push(`| \`bbyu ${o}\` | \`${spelling(x)}\` |`)
   return L.join('\n') + '\n'
 }
