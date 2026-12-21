@@ -807,6 +807,7 @@ Epic `byu-2ef`. `bw show byu-2ef` lists the children and what blocks what.
 | Gap record: what bbyu could not handle (section 14) | `byu-2ef.34` |
 | `bbyu triage`: first contact with a new repository | `byu-2ef.35` |
 | `bbyu report`: standard issue and issue forms | `byu-2ef.36` |
+| Group the CLI under nine nouns (section 15) | `byu-2ef.37` |
 
 Two tracks can run side by side after `.1`: the experiment track
 (`.2` → `.3` → `.4` → `.5`) and the guard track (`.8` → `.9`, `.10`).
@@ -1089,3 +1090,38 @@ gets the issue without labels, and the command says so. `--open` and `--send`
 refuse without a terminal unless `--yes`, before reading anything. The
 session-start line remembers when it last spoke in the hook state, across
 sessions. `bbyu_report_draft` runs `report --print --json` only.
+
+## 15. Command surface
+
+Ticket `byu-2ef.37`. bbyu grew to 33 top-level commands. Each capability is
+needed: they differ in cost from milliseconds to hours, and hooks and gates
+need narrow commands with stable exit codes. The flat list is what costs:
+daily commands sit beside plumbing, near-duplicates exist (`flake` and
+`flakes`, `gap` and `gaps`), and an agent reads the whole help text each
+time.
+
+| Group | Subcommands | Question it answers |
+|---|---|---|
+| `repo` | `triage`, `init`, `doctor`, `status` | What is here, and is bbyu set up? |
+| `change` | `check`, `diff`, `ab` | Is this change good? |
+| `suite` | `run`, `ingest`, `sample`, `ledger`, `advise` | What does the suite cost, and what next? |
+| `quality` | `mutate`, `replay`, `claims` | What do the tests catch? |
+| `flake` | `list`, `hunt`, `repro`, `verify`, `nominate` | Which tests flip, and why? |
+| `probe` | `hermetic`, `order`, `pollution`, `display`, `memo`, `hardware` | What does the suite depend on? |
+| `finding` | `lint`, `scan`, `list`, `explain`, `ack`, `baseline` | What is wrong in the test code? |
+| `gap` | `list`, `add`, `dismiss`, `report`, `selftest` | Where does bbyu fall short here? |
+| `harness` | `prime`, `hook`, `install`, `uninstall`, `mcp` | How do agents reach bbyu? |
+
+- Shortcuts kept for good: `bbyu triage`, `bbyu check`, `bbyu ab`,
+  `bbyu lint`.
+- Every old spelling keeps working until 1.0 at the earliest, because
+  installed hooks, gates and stored repro commands use them.
+- Help comes in three sizes: groups only, one group, everything.
+- One table declares every command. Help, dispatch and the README table are
+  generated from it.
+- MCP tool names do not change.
+
+Alternatives not taken: leave the list flat and only tier the help (keeps the
+near-duplicates); one do-everything command (would hide an hour of mutation
+behind a call that looks cheap); separate binaries for plumbing (two things
+to install and keep in step).
