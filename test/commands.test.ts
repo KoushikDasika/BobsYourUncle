@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
-import { allHelp, commandsMarkdown, currentSpelling, GROUPS, groupHelp, inGroup, isCurrent, mainHelp, nearest, resolve, spelling, staleSpellings, TABLE, type Command } from '../src/cli/commands.js'
+import { allHelp, commandsMarkdown, groupsMarkdown, currentSpelling, GROUPS, groupHelp, inGroup, isCurrent, mainHelp, nearest, resolve, spelling, staleSpellings, TABLE, type Command } from '../src/cli/commands.js'
 import type { Ctx, Handler } from '../src/cli/ctx.js'
 import { TOOLS } from '../src/mcp/server.js'
 import { bbyu } from './helpers/cli.js'
@@ -151,13 +151,17 @@ describe('help in three sizes', () => {
     for (const x of TABLE) for (const o of x.old) expect(all).toContain(`bbyu ${o} is ${spelling(x)}`)
   })
 
-  it('README holds the command table generated from the table', async () => {
+  it('README holds the group overview and the command table, both generated from the table', async () => {
     const md = (await bbyu(tempDir(), 'help', '--markdown')).stdout
     expect(md).toBe(commandsMarkdown())
-    // README names current spellings only.
-    for (const o of TABLE.flatMap((x) => x.old)) expect(md).not.toContain(`\`bbyu ${o}\``)
-    expect(readFileSync(path.join(REPO, 'README.md'), 'utf8'), 'README.md is stale: paste `node bin/bbyu.js help --markdown` between the bbyu:commands markers').toContain(`<!-- bbyu:commands:begin -->\n${md}<!-- bbyu:commands:end -->`)
+    const readme = readFileSync(path.join(REPO, 'README.md'), 'utf8')
+    const reference = readFileSync(path.join(REPO, 'docs/COMMANDS.md'), 'utf8')
+    expect(readme, 'README.md is stale: paste groupsMarkdown() between the bbyu:groups markers').toContain(`<!-- bbyu:groups:begin -->\n${groupsMarkdown()}<!-- bbyu:groups:end -->`)
+    expect(readme, 'README.md is stale: paste `node bin/bbyu.js help --markdown` between the bbyu:commands markers').toContain(`<!-- bbyu:commands:begin -->\n${md}<!-- bbyu:commands:end -->`)
+    // Both name current spellings only.
+    for (const o of TABLE.flatMap((x) => x.old)) for (const text of [readme, reference]) expect(text).not.toMatch(new RegExp(`\`bbyu ${o}[\` ]`))
   })
+
 })
 
 describe('unknown commands', () => {

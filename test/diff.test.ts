@@ -190,13 +190,13 @@ function junit(cases: { name: string; file: string; seconds: number }[]): string
 }
 
 function schema(): object {
-  const readme = readFileSync(path.join(REPO, 'README.md'), 'utf8')
-  const section = readme.slice(readme.indexOf('### `bbyu change diff`'))
+  const reference = readFileSync(path.join(REPO, 'docs/COMMANDS.md'), 'utf8')
+  const section = reference.slice(reference.indexOf('## `bbyu change diff`'))
   return JSON.parse(/```json\n([\s\S]*?)```/.exec(section)![1]!)
 }
 
 describe('bbyu diff', () => {
-  it('lists the seconds a new test adds once the ledger has it, and validates against the README shape', async () => {
+  it('lists the seconds a new test adds once the ledger has it, and validates against the shape in docs/COMMANDS.md', async () => {
     const { root, base } = project()
     const added = fixture('elixir', 'base').replace('\n  test "rejects', '\n  test "counts the items" do\n    assert Cart.count(Cart.new()) == 0\n  end\n\n  test "rejects')
     write(root, { 'test/my_app/cart_test.exs': added, 'report.xml': junit([
