@@ -1,0 +1,7 @@
+# The BobsYourUncle toolchain: `mise trust && mise install` at the repo root.
+# Keep pnpm in step with "packageManager" in package.json, node within
+# "engines". worktrunk (`wt`) makes the work loop's worktrees.
+[tools]
+node = "26.14.0"
+pnpm = "12.26.0"
+worktrunk = "0.85.1"
