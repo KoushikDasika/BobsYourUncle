@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T21:58:59Z",
+  "description": "### Why\nbbyu lint told the user to hard-code an RNG seed (`:rand.seed(:exsss, 42)`, `rng.seed = 42`), reported 2026-12-21. A fixed seed tests the same values forever. And ExUnit already seeds :rand per test from the run's --seed (checked on a real run: the same seed gives the same values), so flagging :rand and Enum.random there is a false positive.\n\n### What\n- Elixir: :rand, Enum.random, Enum.shuffle and Enum.take_random are not flagged. Randomness ExUnit cannot seed (:crypto.strong_rand_bytes) is, and the fix names :rand and --seed.\n- GDScript: the fix is a RandomNumberGenerator whose seed comes from the run and is shown on failure; the call that draws that seed is not flagged.\n- No rule text, idiom or doc suggests a fixed seed.\n\n### Acceptance\nRule cases and docs/RULES.md updated; grep finds no advice to fix a seed.",
+  "id": "byu-gvf",
+  "labels": [],
+  "priority": 1,
+  "status": "open",
+  "title": "unseeded-random never suggests a hard-coded seed; ExUnit's own seeding is not flagged",
+  "type": "bug",
+  "updated_at": "2026-12-21T21:58:59Z"
+}
