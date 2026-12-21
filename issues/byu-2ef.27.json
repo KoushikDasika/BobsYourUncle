@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T07:55:37Z",
+  "description": "### Why\nOn the hooray-harness pilot (byu-2ef.23, docs/PILOT-FLAKES.md) a 2,400 s hunt over five files ran 28 whole-suite runs (alone and shuffle, about 65 s each). Two of them failed tests: one was a hunt target in a later file (dispatcher_test.exs), and the other (tui/app_test.exs) was not a target. The hunt dropped both. It reported the dispatcher target as \"unknown, no flake reproduced; over 0 runs\", even though one of its own runs had seen it fail. `bbyu flakes` leaves hunt runs out too, so neither failure reached the flake record. The budget also ran out before three of the five files got a baseline, because each file repeated its own whole-suite runs.\n\n### Files\n- src/probes/flake.ts, src/engine/flakes.ts, test/flake-hunt.test.ts (or the existing hunt test file), docs/FLAKINESS.md, docs/PROBES.md\n\n### Action items\n1. A hunt run records a result for every target it reports, whichever file is being hunted. A whole-suite condition (alone, shuffle, workers-1) counts toward every target under that condition. One whole-suite run per rep serves all files.\n2. A test that fails in a hunt run and is not a target is listed once in the hunt output as \"also failed\" with its run and message, and kept in the probe record.\n3. Hunt runs under the baseline condition (no perturbation) on a recorded tree count as history in `bbyu flakes`. Perturbed runs do not, because they are provoked.\n4. A target with 0 observations says \"not run (budget)\" rather than \"no flake reproduced\".\n\n### Verification\n- `pnpm test`\n\n### Acceptance\n- [ ] A failure of target B seen in a whole-suite run made while hunting file A appears in B's tally.\n- [ ] A non-target failure in a hunt run is printed and stored.\n- [ ] Baseline hunt runs appear in `bbyu flakes`. Perturbed ones do not.\n- [ ] A target never run is not reported as \"no flake reproduced\".",
+  "id": "byu-2ef.27",
+  "labels": [],
+  "parent": "byu-2ef",
+  "priority": 2,
+  "status": "open",
+  "title": "flake hunt: keep what every run saw, share whole-suite runs across files",
+  "type": "bug",
+  "updated_at": "2026-12-21T07:55:37Z"
+}
