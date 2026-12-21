@@ -2,6 +2,7 @@
   "assignee": "Koushik Dasika",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-21T10:39:55Z",
   "created": "2026-12-21T07:55:54Z",
   "description": "### Why\nIn the pilot flake baseline (byu-2ef.23, docs/PILOT-FLAKES.md section 3), 5 of the 15 `float-equality` diagnostics were false. Each multiplies a whole number by 1.25, 1.5 or 2.0 (`Lob.HP * 1.5` with `const HP := 30.0 * 110.0 / 24.0`, which is 137.5). Every step is exact, so no order changes a bit. The message also promises a flip (\"fails the test\"), but the true ones fail only on a refactor or on another CPU. The one `sleep` diagnostic (`OS.delay_msec(250)` followed by `await get_tree().process_frame`) stalls a frame on purpose and waits for nothing.\n\n### Files\n- src/rules/gdscript.ts, src/rules/elixir.ts, src/rules/playwright.ts (float-equality, wherever it lives), src/rules/gdscript.ts (sleep), docs/RULES.md (regenerated)\n\n### Action items\n1. float-equality: when every operand of the expected expression is a numeric literal or a same-file constant whose value folds to a literal, and folding keeps every intermediate exact (integers times or over powers of two, in binary64 range), report nothing. Values that cannot be folded keep today's behaviour.\n2. The float-equality message says what breaks: a reordering of the arithmetic, or another CPU. It does not promise a failure on a rerun.\n3. GDScript sleep: `OS.delay_msec`/`delay_usec` directly followed by an `await` of a frame or signal is a deliberate stall and is not reported.\n4. New valid and invalid cases for each change.\n\n### Verification\n- `pnpm test`\n\n### Acceptance\n- [ ] `assert_float(x).is_equal(Lob.HP * 1.5)` with a foldable exact HP gives no diagnostic, while `* 1.1` still does.\n- [ ] The stall-then-await pattern gives no `sleep` diagnostic. A bare delay before an assertion still does.",
   "id": "byu-2ef.29",
@@ -14,7 +15,7 @@
     }
   ],
   "priority": 3,
-  "status": "in_progress",
+  "status": "closed",
   "title": "float-equality and sleep: no diagnostic for exact arithmetic or a deliberate stall",
   "type": "bug",
   "updated_at": "2026-12-21T10:39:55Z"
