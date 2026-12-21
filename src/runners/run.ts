@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, openSync, closeSync, readFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -179,10 +179,19 @@ export function execCommand(command: string, opts: { cwd: string; env: Record<st
     const child = spawn(argv[0], argv.slice(1), { cwd: opts.cwd, env: { ...process.env, ...opts.env }, stdio: ['ignore', fd, fd], detached: true })
     if (child.pid !== undefined) opts.onSpawn?.(child.pid)
     let timedOut = false
+    // Every process the run started, taken while they still hang under it: a
+    // runner's servers may sit in process groups of their own, and once the
+    // runner dies they belong to init and cannot be found from the run.
+    const tree = new Set<number>()
+    const stopTree = (sig: NodeJS.Signals) => {
+      if (child.pid) for (const p of descendants(child.pid)) tree.add(p)
+      killGroup(child.pid, sig)
+      for (const p of tree) signal(p, sig)
+    }
     const timer = setTimeout(() => {
       timedOut = true
-      killGroup(child.pid, 'SIGTERM')
-      setTimeout(() => killGroup(child.pid, 'SIGKILL'), 2000).unref()
+      stopTree('SIGTERM')
+      setTimeout(() => stopTree('SIGKILL'), 2000).unref()
     }, opts.timeoutSeconds * 1000)
     child.on('error', (e) => {
       clearTimeout(timer)
@@ -191,12 +200,47 @@ export function execCommand(command: string, opts: { cwd: string; env: Record<st
     })
     child.on('close', (code, signal) => {
       clearTimeout(timer)
-      if (timedOut) killGroup(child.pid, 'SIGKILL')
+      if (timedOut) stopTree('SIGKILL')
       closeSync(fd)
       const wallSeconds = Number(process.hrtime.bigint() - started) / 1e9
       resolve({ exitCode: code, signal, timedOut, wallSeconds, cpuSeconds: useTime && !timedOut ? readCpu(timeFile) : null })
     })
   })
+}
+
+function signal(pid: number, sig: NodeJS.Signals) {
+  try {
+    process.kill(pid, sig)
+  } catch {
+    /* already gone */
+  }
+}
+
+/** The processes under `pid`, whatever their process group or session, from a `ps` listing (pid, parent pid). */
+export function descendants(pid: number, table: readonly [number, number][] = processTable()): number[] {
+  const kids = new Map<number, number[]>()
+  for (const [p, parent] of table) kids.set(parent, [...(kids.get(parent) ?? []), p])
+  const out: number[] = []
+  const stack = [pid]
+  while (stack.length) {
+    for (const c of kids.get(stack.pop()!) ?? []) {
+      out.push(c)
+      stack.push(c)
+    }
+  }
+  return out
+}
+
+function processTable(): [number, number][] {
+  try {
+    return execFileSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+      .trim()
+      .split('\n')
+      .map((l) => l.trim().split(/\s+/).map(Number) as [number, number])
+      .filter(([p, parent]) => Number.isInteger(p) && Number.isInteger(parent))
+  } catch {
+    return []
+  }
 }
 
 function killGroup(pid: number | undefined, sig: NodeJS.Signals) {

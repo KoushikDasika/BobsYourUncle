@@ -71,16 +71,34 @@ async function baseline(root: string, store: Store, o: KillRunOptions, tree: str
   const run = await runSuite(root, o.config, o.suite, store, { tree, variant: o.variant ?? undefined, purpose: 'baseline', ...(o.except ? { except: o.except } : {}) })
   if (unfinished(run.status)) throw new MutateError(`the unmutated suite run ${unfinishedText(run)}; cannot measure kills`)
   const rows = store.db
-    .prepare('SELECT t.file, r.test_id, r.status, r.seconds FROM results r JOIN tests t ON t.id = r.test_id WHERE r.run_id=?')
-    .all(run.runId) as { file: string; test_id: number; status: TestStatus; seconds: number }[]
+    .prepare('SELECT t.file, r.test_id, r.status, r.seconds, r.start_ms FROM results r JOIN tests t ON t.id = r.test_id WHERE r.run_id=?')
+    .all(run.runId) as { file: string; test_id: number; status: TestStatus; seconds: number; start_ms: number | null }[]
   const fileSeconds = new Map<string, number>()
-  let sum = 0
-  for (const r of rows) {
-    fileSeconds.set(r.file, (fileSeconds.get(r.file) ?? 0) + r.seconds)
-    sum += r.seconds
-  }
+  for (const r of rows) fileSeconds.set(r.file, (fileSeconds.get(r.file) ?? 0) + r.seconds)
   const passing = new Set([...statuses(store, run.runId)].filter(([, s]) => s === 'passed').map(([id]) => id))
-  return { passing, fileSeconds, overhead: Math.max(0, run.wallSeconds - sum) }
+  return { passing, fileSeconds, overhead: runOverhead(run.wallSeconds, rows, o.config.suites[o.suite].workers) }
+}
+
+/**
+ * The part of a run's wall time its tests do not account for: start-up (an app
+ * to boot, a build) and teardown. The tests' busy time is the span they ran
+ * over, from their recorded start times; without those, their summed seconds
+ * over the suite's workers. Summed seconds alone would exceed the wall time of
+ * a parallel run and leave no time for start-up at all.
+ */
+export function runOverhead(wallSeconds: number, rows: readonly { seconds: number; start_ms: number | null }[], workers: number): number {
+  if (!rows.length) return wallSeconds
+  let busy: number
+  if (rows.every((r) => r.start_ms !== null)) {
+    let first = Infinity
+    let last = -Infinity
+    for (const r of rows) {
+      first = Math.min(first, r.start_ms!)
+      last = Math.max(last, r.start_ms! + r.seconds * 1000)
+    }
+    busy = (last - first) / 1000
+  } else busy = rows.reduce((s, r) => s + r.seconds, 0) / Math.max(1, workers)
+  return Math.max(0, wallSeconds - busy)
 }
 
 /** The file's text with the mutant applied, or why the mutant is invalid: the file is gone, the original text moved, or it no longer parses. */

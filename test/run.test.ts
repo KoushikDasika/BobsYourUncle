@@ -5,7 +5,7 @@ import { bbyu } from './helpers/cli.js'
 import { tempDir } from './helpers/tmp.js'
 import { toyProject } from './helpers/toy.js'
 import { Store } from '../src/store/db.js'
-import { EXUNIT_SHIM, execCommand, resolveCommand, runSuite } from '../src/runners/run.js'
+import { descendants, EXUNIT_SHIM, execCommand, resolveCommand, runSuite } from '../src/runners/run.js'
 import { loadConfig, parseConfig } from '../src/core/config.js'
 
 function runs(root: string) {
@@ -180,6 +180,22 @@ describe('execCommand', () => {
     expect(pid).toBeGreaterThan(0)
     // The shell is the child itself, or /usr/bin/time's child, inside the group onSpawn named.
     expect(Number(readFileSync(path.join(dir, 'leader'), 'utf8'))).toBeGreaterThanOrEqual(pid)
+  })
+
+  it('stops every process a timed-out run started, even one in a session of its own', async () => {
+    const dir = tempDir()
+    const r = await execCommand("setsid sh -c 'echo $$ > server; exec sleep 60' & sleep 60", { cwd: dir, env: {}, timeoutSeconds: 1, logFile: path.join(dir, 'out.log') })
+    expect(r.timedOut).toBe(true)
+    const server = Number(readFileSync(path.join(dir, 'server'), 'utf8'))
+    expect(server).toBeGreaterThan(0)
+    // SIGTERM reaches it at the timeout; SIGKILL follows what is left.
+    await new Promise((done) => setTimeout(done, 2500))
+    expect(() => process.kill(server, 0)).toThrow()
+  })
+
+  it('finds a process’s descendants from a ps listing, whatever their group', () => {
+    expect(descendants(10, [[10, 1], [11, 10], [12, 11], [13, 1], [14, 12]]).sort()).toEqual([11, 12, 14])
+    expect(descendants(99, [[10, 1]])).toEqual([])
   })
 
   it('samples a run with fixture readers and stores the samples and the summary', async () => {

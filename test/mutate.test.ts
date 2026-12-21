@@ -6,6 +6,7 @@ import { gdscriptMutants, gdscriptParses, isMutable } from '../src/mutate/gdscri
 import { applyMutant, offsetOf } from '../src/mutate/model.js'
 import { freezeSet, sampleMutants, listMutants } from '../src/mutate/generate.js'
 import { gdscriptTestMap, buildTestMap } from '../src/mutate/map.js'
+import { runOverhead } from '../src/mutate/run.js'
 import { substituteFiles } from '../src/runners/run.js'
 import { parseConfig } from '../src/core/config.js'
 import { Store } from '../src/store/db.js'
@@ -136,6 +137,21 @@ describe('static GDScript test map', () => {
     expect(map('scripts/lonely.gd')).toEqual(['tests/unit/score_test.gd'])
     expect(map('scripts/speed.gd')).toEqual(['tests/unit/speed_test.gd'])
     expect(map('data/table.json')).toBeNull()
+  })
+})
+
+describe('a mutant run’s timeout', () => {
+  it('leaves the start-up of a parallel run as overhead, not the summed test seconds', () => {
+    // Four workers: 120 s of tests between 60 s and 90 s into a 100 s run.
+    const timed = [0, 1, 2, 3].map((w) => ({ seconds: 30, start_ms: 1_000_000 + 60_000 + w }))
+    expect(runOverhead(100, timed, 4)).toBeCloseTo(70, 1)
+    // Without start times, the summed seconds over the workers.
+    expect(runOverhead(100, timed.map((r) => ({ ...r, start_ms: null })), 4)).toBe(70)
+    // A serial run, and a run with no results: all of its wall time is overhead.
+    expect(runOverhead(100, [{ seconds: 40, start_ms: null }], 1)).toBe(60)
+    expect(runOverhead(100, [], 4)).toBe(100)
+    // Never below zero.
+    expect(runOverhead(10, [{ seconds: 40, start_ms: null }], 1)).toBe(0)
   })
 })
 
