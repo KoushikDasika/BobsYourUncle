@@ -274,12 +274,12 @@ const COMMANDS: Record<string, Command> = {
     return 0
   },
 
-  prime({ args, root, io }) {
+  async prime({ args, root, io }) {
     const withFiles = args.flag('--files')
     const files = args.positionals()
     if (files.length && !withFiles) throw new UsageError('name the files after --files')
     const { config } = loadConfig(root)
-    io.out(prime(root, config, { files }))
+    io.out(await prime(root, config, { files }))
     return 0
   },
 
@@ -291,7 +291,7 @@ const COMMANDS: Record<string, Command> = {
       if (!HARNESSES.includes(harness)) return 0
       // Grok also runs Claude-format hooks; when grok has its own bbyu hooks, the Claude copy stands down.
       if (harness === 'claude' && process.env.GROK_HOOK_EVENT && existsSync(path.join(root, '.grok', 'hooks', 'bbyu.json'))) return 0
-      const raw = event === 'guard' ? '' : await stdin().catch(() => '')
+      const raw = event === 'guard' || event === 'hunt' ? '' : await stdin().catch(() => '')
       io.out(await runHook(root, event, harness, raw))
     } catch {
       /* never block the agent */

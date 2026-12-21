@@ -61,6 +61,38 @@ export const TOOLS: Tool[] = [
     argv: (a) => ['flakes', ...opt('--suite', a.suite)],
   },
   {
+    name: 'bbyu_flake_hunt',
+    description:
+      'Rerun flaky tests under the conditions that provoke each cause class (twice in one process, order, CPU, parallel copies, zone and clock, seed, sandbox), name the class and keep a repro plus a failing and a passing log. Targets: the tests you name, the changed test files, or the open flaky findings.',
+    inputSchema: schema({
+      suite: str('The suite; needed when there are several.'),
+      tests: { type: 'array', items: { type: 'string' }, description: 'Test files or file:name, relative to the suite directory.' },
+      changed: { type: 'boolean', description: 'Hunt the test files changed against the default branch.' },
+      budget: { type: 'number', exclusiveMinimum: 0, description: 'Seconds of test runs the hunt may spend.' },
+    }),
+    argv: (a) => ['flake', 'hunt', ...opt('--suite', a.suite), ...(Array.isArray(a.tests) && a.tests.length ? ['--tests', ...a.tests.filter((t): t is string => typeof t === 'string')] : a.changed === true ? ['--changed'] : []), ...opt('--budget', a.budget)],
+  },
+  {
+    name: 'bbyu_flake_repro',
+    description: 'Rerun the condition a hunt found for a flaky finding and print the shell command that reproduces it, with the fail rate.',
+    inputSchema: schema({ id: str('The flaky finding id (bbyu-xxxxx).'), reps: { type: 'integer', minimum: 1, description: 'How many runs.' } }, ['id']),
+    argv: (a) => ['flake', 'repro', String(a.id ?? ''), ...opt('--reps', a.reps)],
+  },
+  {
+    name: 'bbyu_flake_verify',
+    description:
+      'After your fix: rerun the repro on the working tree until it rules out the recorded fail rate, and close the finding. Refuses a change that only hides the flake (retry, longer timeout, sleep, skip, looser assertion, serial module). Error when the flake is not confirmed fixed.',
+    inputSchema: schema({ id: str('The flaky finding id.') }, ['id']),
+    argv: (a) => ['flake', 'verify', String(a.id ?? '')],
+  },
+  {
+    name: 'bbyu_flake_nominate',
+    description:
+      'For a flaky finding no hunt could class (needs inference: on): name the cause class you read in the failure text and the test (self-pollution, order, async-wait, concurrency, time, random, external). bbyu runs that class\'s perturbations; the class is shown only if they reproduce the failure, else the nomination stays hidden.',
+    inputSchema: schema({ id: str('The flaky finding id.'), class: str('The cause class.'), model: str('The model that made the call.'), critique: str('Why: the line in the failure or the test that points to the class.') }, ['id', 'class', 'model']),
+    argv: (a) => ['flake', 'nominate', String(a.id ?? ''), '--class', String(a.class ?? ''), '--model', String(a.model ?? ''), ...opt('--critique', a.critique)],
+  },
+  {
     name: 'bbyu_diff',
     description: 'Verdict on the change against a ref (default: the merge base): seconds added, new findings, weakened tests, and what new tests kill.',
     inputSchema: schema({ ref: str('The git ref to compare against.') }),
@@ -117,7 +149,7 @@ export const TOOLS: Tool[] = [
 export const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 
 const INSTRUCTIONS =
-  'bbyu measures and guards this repo\'s test suite. Call bbyu_prime with the files you will change at the start of a task. Never weaken or delete a test to get green; bbyu_diff shows weakened tests. Before finishing, `bbyu check --new` must pass.'
+  'bbyu measures and guards this repo\'s test suite. Call bbyu_prime with the files you will change at the start of a task. Never weaken or delete a test to get green; bbyu_diff shows weakened tests. A flaky test is fixed at its cause: bbyu_flake_repro, fix in the idiom, then bbyu_flake_verify. Before finishing, `bbyu check --new` must pass.'
 
 interface Request {
   jsonrpc?: string

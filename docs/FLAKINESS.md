@@ -203,6 +203,15 @@ rule reads yet.
   fixes each, before the agent writes a test.
 - New tests do not block until they have a set number of clean runs (PLAN 13.5).
 
+**As built (byu-2ef.22).** The turn-end hunt targets the test files the turn
+added or changed (since the previous turn end, or the session's baseline),
+named with `--tests`, rather than `--changed` against the default branch: a
+branch's earlier turns were hunted already, and a 60-second budget is better
+spent on this turn's files. A test file no run has reported yet is one
+whole-file target. Runs hold their suite in `.bbyu/holds/` while they run, which
+is how the hook sees another bbyu run. A clean hunt adds no note; `bbyu diff`
+shows it, with the rate it rules out.
+
 ## 9. Measures
 
 Added to the suite card and to `bbyu flakes`:
@@ -241,6 +250,12 @@ and a failing log, and propose a fix. The repro decides, before and after.
 Give the agent the class, the repro command, both logs and the polluted
 resource: repair by a model fails mostly for lack of the right context
 (FlakyGuard 2025), and knowing the fix category improves the repair (FlakyFix).
+
+**As built (byu-2ef.22).** `bbyu flake nominate` (MCP `bbyu_flake_nominate`)
+stores the agent's class for an `unknown` flake as a hidden nomination and runs
+that class's perturbations; the class is shown only when they reproduce the
+failure (docs/PROBES.md). The skill gives the loop: read the class and the kept
+logs, run the repro, fix the cause in the idiom, run verify.
 
 ## 12. Limits
 

@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadConfig, type BbyuConfig } from '../core/config.js'
@@ -7,6 +8,11 @@ import { git, snapshotCommit } from '../core/git.js'
 import { normalizePath } from '../core/glob.js'
 import { guard, GuardTimeout, isSupportFile, type GuardResult } from '../engine/diff.js'
 import { excludeLocally } from '../engine/init.js'
+import { suiteOfFile } from '../engine/quarantine.js'
+import { huntFlakes, type HuntReport } from '../probes/flake.js'
+import { suiteHolder } from '../runners/hold.js'
+import { canRunFiles } from '../runners/run.js'
+import { Store } from '../store/db.js'
 import { prime } from './prime.js'
 
 /**
@@ -19,10 +25,10 @@ import { prime } from './prime.js'
 export const HARNESSES = ['claude', 'codex', 'opencode', 'grok', 'hooray'] as const
 export type Harness = (typeof HARNESSES)[number]
 export const HOOK_EVENTS = ['session-start', 'post-tool', 'prompt-submit', 'turn-end'] as const
-export type HookEvent = (typeof HOOK_EVENTS)[number] | 'guard'
+export type HookEvent = (typeof HOOK_EVENTS)[number] | 'guard' | 'hunt'
 
 /** What the harness calls each event, for the envelope. */
-const EVENT_NAME: Record<HookEvent, string> = { 'session-start': 'SessionStart', 'post-tool': 'PostToolUse', 'prompt-submit': 'UserPromptSubmit', 'turn-end': 'Stop', guard: '' }
+const EVENT_NAME: Record<HookEvent, string> = { 'session-start': 'SessionStart', 'post-tool': 'PostToolUse', 'prompt-submit': 'UserPromptSubmit', 'turn-end': 'Stop', guard: '', hunt: '' }
 
 export const MAX_LINES = 3
 export const BUDGET_MS = 2000
@@ -32,6 +38,16 @@ export interface HookDeps {
   budgetMs?: number
   /** Start `bbyu hook guard` detached; it leaves its notes for the next prompt. */
   background?: (root: string, harness: Harness) => void
+  /** Start `bbyu hook hunt` detached: the turn-end flake hunt of changed tests. */
+  hunt?: (root: string, harness: Harness) => void
+  /** The host's 1-minute load average. */
+  load?: () => number
+}
+
+/** Test files a turn changed in one suite, relative to the suite's cwd: the next background hunt's targets. */
+export interface HuntJob {
+  suite: string
+  files: string[]
 }
 
 interface HookState {
@@ -39,9 +55,10 @@ interface HookState {
   turn: string | null
   reported: string[]
   pending: string[]
+  hunts: HuntJob[]
 }
 
-const EMPTY: HookState = { baseline: null, turn: null, reported: [], pending: [] }
+const EMPTY: HookState = { baseline: null, turn: null, reported: [], pending: [], hunts: [] }
 
 // ---------------------------------------------------------------- payloads
 
@@ -77,7 +94,7 @@ export function toolCall(harness: Harness, payload: Record<string, unknown>): To
 
 /** Print `msg` in the harness's envelope; nothing when there is nothing to say. */
 export function envelope(harness: Harness, event: HookEvent, msg: string): string {
-  if (!msg || event === 'turn-end' || event === 'guard') return ''
+  if (!msg || event === 'turn-end' || event === 'guard' || event === 'hunt') return ''
   if (harness === 'opencode') return msg.endsWith('\n') ? msg : msg + '\n'
   return JSON.stringify({ hookSpecificOutput: { hookEventName: EVENT_NAME[event], additionalContext: msg } }) + '\n'
 }
@@ -106,7 +123,7 @@ const snapshot = (root: string) => {
 
 // ---------------------------------------------------------------- notes
 
-interface Note {
+export interface Note {
   key: string
   rank: number
   line: string
@@ -163,7 +180,7 @@ async function sessionStart(root: string, payload: Record<string, unknown>): Pro
     writeState(root, { ...EMPTY, baseline: snapshot(root) })
   }
   const { config } = loadConfig(root)
-  return prime(root, config, { top: 3 })
+  return await prime(root, config, { top: 3 })
 }
 
 async function postTool(root: string, harness: Harness, payload: Record<string, unknown>, deps: HookDeps): Promise<string> {
@@ -207,9 +224,102 @@ function promptSubmit(root: string): string {
   return capped(state.pending).join('\n')
 }
 
-function turnEnd(root: string): string {
+/** Test files changed between two snapshots, per suite that can run single files. */
+export function huntJobs(root: string, config: BbyuConfig, from: string, to: string): HuntJob[] {
+  const out = git(root, ['diff', '--name-only', '-z', '--diff-filter=AMR', from, to, '--']) ?? ''
+  const bySuite = new Map<string, string[]>()
+  for (const f of out.split('\0').filter((x) => x && !x.startsWith('.bbyu/') && existsSync(path.join(root, x)))) {
+    const suite = suiteOfFile(f, config)
+    const sc = suite ? config.suites[suite] : undefined
+    if (!suite || !sc || !canRunFiles(sc)) continue
+    bySuite.set(suite, [...(bySuite.get(suite) ?? []), normalizePath(path.relative(path.resolve(root, sc.cwd), path.join(root, f)))])
+  }
+  return [...bySuite].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([suite, files]) => ({ suite, files: files.sort() }))
+}
+
+/** Merge hunt jobs, one per suite. */
+function mergeJobs(a: HuntJob[], b: HuntJob[]): HuntJob[] {
+  const m = new Map<string, Set<string>>()
+  for (const j of [...a, ...b]) m.set(j.suite, new Set([...(m.get(j.suite) ?? []), ...j.files]))
+  return [...m].map(([suite, files]) => ({ suite, files: [...files].sort() }))
+}
+
+/**
+ * Snapshot the turn, and when it changed test files, start one background
+ * flake hunt of them (docs/FLAKINESS.md 8). Above `ab.max_load`, or while
+ * another bbyu process holds the suite, no hunt starts and the next prompt
+ * gets one line saying why.
+ */
+function turnEnd(root: string, harness: Harness, deps: HookDeps): string {
   const state = readState(root)
-  writeState(root, { ...state, turn: snapshot(root) })
+  const now = snapshot(root)
+  const from = state.turn ?? state.baseline
+  state.turn = now
+  if (!now || !from) {
+    writeState(root, state)
+    return ''
+  }
+  const { config } = loadConfig(root)
+  const jobs = huntJobs(root, config, from, now)
+  if (!jobs.length) {
+    writeState(root, state)
+    return ''
+  }
+  const load = (deps.load ?? (() => os.loadavg()[0]!))()
+  const held = jobs.flatMap((j) => {
+    const pid = suiteHolder(root, j.suite)
+    return pid === null ? [] : [`${j.suite} (pid ${pid})`]
+  })
+  const files = jobs.reduce((n, j) => n + j.files.length, 0)
+  const what = `${files} changed test file${files === 1 ? '' : 's'}`
+  if (load > config.ab.max_load) state.pending.push(`bbyu flake hunt not started on ${what}: host load ${load.toFixed(1)} is above ab.max_load ${config.ab.max_load}`)
+  else if (held.length) state.pending.push(`bbyu flake hunt not started on ${what}: another bbyu run holds suite ${held.join(', ')}`)
+  else {
+    const queued = state.hunts.length > 0
+    state.hunts = mergeJobs(state.hunts, jobs)
+    writeState(root, state)
+    // A hunt already queued and not yet picked up takes these files too.
+    if (!queued) (deps.hunt ?? spawnHunt)(root, harness)
+    return ''
+  }
+  writeState(root, state)
+  return ''
+}
+
+/** One note per classed result: the class, the repro id and the fix. */
+export function huntNotes(r: HuntReport): Note[] {
+  return r.results
+    .filter((x) => x.class !== 'unknown' && x.condition)
+    .map((x) => ({
+      key: `h|${x.finding}|${x.class}`,
+      rank: x.provoked ? 3 : 1,
+      line: `bbyu flaky ${x.class} ${x.test}: fails ${x.tally!.k}/${x.tally!.n} under ${x.condition!.label}; repro: bbyu flake repro ${x.finding}. Fix: ${x.fix}`,
+    }))
+}
+
+/** The background half of turn-end: hunt the queued files within flake.hook_budget_s and leave the notes for the next prompt. */
+async function backgroundHunt(root: string): Promise<string> {
+  const taken = readState(root)
+  if (!taken.hunts.length) return ''
+  writeState(root, { ...taken, hunts: [] })
+  const { config } = loadConfig(root)
+  const found: Note[] = []
+  const store = new Store(root)
+  try {
+    for (const job of taken.hunts.filter((j) => config.suites[j.suite])) {
+      try {
+        found.push(...huntNotes(await huntFlakes(root, store, config, job.suite, { tests: job.files, budget: config.flake.hook_budget_s })))
+      } catch (e) {
+        logError(root, `hunt ${job.suite}`, e)
+      }
+    }
+  } finally {
+    store.close()
+  }
+  const latest = readState(root)
+  const seen = new Set(latest.reported)
+  const lines = found.sort((a, b) => a.rank - b.rank || (a.line < b.line ? -1 : 1)).filter((n) => !seen.has(n.key))
+  writeState(root, { ...latest, reported: [...latest.reported, ...lines.map((n) => n.key)], pending: [...latest.pending, ...lines.map((n) => n.line)] })
   return ''
 }
 
@@ -217,6 +327,10 @@ const BIN = fileURLToPath(new URL('../../bin/bbyu.js', import.meta.url))
 
 function spawnGuard(root: string, harness: Harness): void {
   spawn(process.execPath, [BIN, 'hook', 'guard', '--harness', harness], { cwd: root, detached: true, stdio: 'ignore' }).unref()
+}
+
+function spawnHunt(root: string, harness: Harness): void {
+  spawn(process.execPath, [BIN, 'hook', 'hunt', '--harness', harness], { cwd: root, detached: true, stdio: 'ignore' }).unref()
 }
 
 function logError(root: string, event: string, e: unknown): void {
@@ -240,8 +354,9 @@ export async function runHook(root: string, event: string, harness: Harness, raw
     if (event === 'session-start') return envelope(harness, event, await sessionStart(root, payload))
     if (event === 'post-tool') return envelope(harness, event, await postTool(root, harness, payload, deps))
     if (event === 'prompt-submit') return envelope(harness, event, promptSubmit(root))
-    if (event === 'turn-end') return envelope(harness, event, turnEnd(root))
+    if (event === 'turn-end') return envelope(harness, event, turnEnd(root, harness, deps))
     if (event === 'guard') return await backgroundGuard(root)
+    if (event === 'hunt') return await backgroundHunt(root)
     return ''
   } catch (e) {
     logError(root, event, e)

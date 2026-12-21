@@ -58,7 +58,7 @@ describe('bbyu mcp', () => {
     expect(init).toMatchObject({ jsonrpc: '2.0', id: 1, result: { protocolVersion: '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'bbyu' } } })
     s.notify({ jsonrpc: '2.0', method: 'notifications/initialized' })
     const list = (await s.call({ jsonrpc: '2.0', id: 2, method: 'tools/list' })) as { result: { tools: { name: string; inputSchema: object }[] } }
-    expect(list.result.tools.map((t) => t.name)).toEqual(['bbyu_prime', 'bbyu_status', 'bbyu_findings', 'bbyu_explain', 'bbyu_ack', 'bbyu_ledger', 'bbyu_flakes', 'bbyu_diff', 'bbyu_ab_last', 'bbyu_advise', 'bbyu_claims_pending', 'bbyu_claims_set', 'bbyu_claims_pairs', 'bbyu_claims_judge', 'bbyu_weak_oracle'])
+    expect(list.result.tools.map((t) => t.name)).toEqual(['bbyu_prime', 'bbyu_status', 'bbyu_findings', 'bbyu_explain', 'bbyu_ack', 'bbyu_ledger', 'bbyu_flakes', 'bbyu_flake_hunt', 'bbyu_flake_repro', 'bbyu_flake_verify', 'bbyu_flake_nominate', 'bbyu_diff', 'bbyu_ab_last', 'bbyu_advise', 'bbyu_claims_pending', 'bbyu_claims_set', 'bbyu_claims_pairs', 'bbyu_claims_judge', 'bbyu_weak_oracle'])
     expect(list.result.tools.every((t) => (t.inputSchema as { type: string }).type === 'object')).toBe(true)
     const status = await s.call({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'bbyu_status', arguments: {} } })
     expect(status).toEqual({ jsonrpc: '2.0', id: 3, result: { content: [{ type: 'text', text: 'bbyu: 1 suite · 0 tests · 0 runs · 0 open findings' }], isError: false } })
@@ -92,6 +92,11 @@ describe('bbyu mcp', () => {
     await call('bbyu_ack', { id: 'bbyu-12345', reason: 'on purpose' })
     await call('bbyu_ledger', { suite: 'unit', top: 3 })
     await call('bbyu_flakes', { suite: 'unit' })
+    await call('bbyu_flake_hunt', { suite: 'unit', tests: ['test/a_test.exs', 'test/b_test.exs:test works'], budget: 60 })
+    await call('bbyu_flake_hunt', { changed: true })
+    await call('bbyu_flake_repro', { id: 'bbyu-12345', reps: 4 })
+    await call('bbyu_flake_verify', { id: 'bbyu-12345' })
+    await call('bbyu_flake_nominate', { id: 'bbyu-12345', class: 'time', model: 'm', critique: 'fails near midnight' })
     await call('bbyu_diff', { ref: 'main' })
     await call('bbyu_ab_last', { suite: 'unit' })
     await call('bbyu_advise', { suite: 'unit', top: 3 })
@@ -110,6 +115,11 @@ describe('bbyu mcp', () => {
       ['ack', 'bbyu-12345', 'on purpose'],
       ['ledger', '--suite', 'unit', '--top', '3'],
       ['flakes', '--suite', 'unit'],
+      ['flake', 'hunt', '--suite', 'unit', '--tests', 'test/a_test.exs', 'test/b_test.exs:test works', '--budget', '60'],
+      ['flake', 'hunt', '--changed'],
+      ['flake', 'repro', 'bbyu-12345', '--reps', '4'],
+      ['flake', 'verify', 'bbyu-12345'],
+      ['flake', 'nominate', 'bbyu-12345', '--class', 'time', '--model', 'm', '--critique', 'fails near midnight'],
       ['diff', 'main'],
       ['ab', '--last', '--suite', 'unit'],
       ['advise', '--suite', 'unit', '--top', '3'],
@@ -119,7 +129,7 @@ describe('bbyu mcp', () => {
       ['claims', 'judge', '--suite', 'unit', '--data', '[{"input_hash":"h","same":"no"}]'],
       ['claims', 'weak-oracle', '--data', '{"test":"t"}'],
     ])
-    expect(TOOLS).toHaveLength(15)
+    expect(TOOLS).toHaveLength(19)
     const init = (await handle({ jsonrpc: '2.0', id: 9, method: 'initialize', params: { protocolVersion: '1999-01-01' } }, run, '0.0.0')) as { result: { protocolVersion: string } }
     expect(init.result.protocolVersion).toBe(PROTOCOL_VERSIONS[0])
     expect(await handle({ jsonrpc: '2.0', method: 'notifications/initialized' }, run, '0.0.0')).toBeNull()

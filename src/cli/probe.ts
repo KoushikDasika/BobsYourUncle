@@ -6,6 +6,7 @@ import { formatMemo, probeMemo } from '../probes/memo.js'
 import { formatOrder, probeOrder } from '../probes/order.js'
 import { formatPollution, probePollution } from '../probes/pollution.js'
 import { formatHunt, formatRepro, huntFlakes, reproFlake } from '../probes/flake.js'
+import { formatNominate, nominateFlake } from '../probes/nominate.js'
 import { formatVerify, verifyFlake } from '../probes/verify.js'
 import { Store } from '../store/db.js'
 import { UsageError, type Args } from './args.js'
@@ -62,6 +63,10 @@ export const FLAKE_USAGE = `  flake hunt [--suite S] [--tests <file[:name]>...] 
                              fail rate (twice for an always-failing repro; flake.verify_max at most);
                              refuses a change that only hides the flake (retry, timeout, sleep, skip,
                              loosened assertion, serial module). Closes the finding on success
+  flake nominate <id> --class C --model M [--critique TEXT] [--json]
+                             (needs \`inference: on\`) nominate a cause class for a flake no hunt classed;
+                             bbyu runs that class's perturbations and shows the class only when they
+                             reproduce the failure. Exit 1 when they do not: the nomination stays hidden
 `
 
 export async function flakeCommand({ args, root, io }: { args: Args; root: string; io: { out: (s: string) => void } }): Promise<number> {
@@ -69,7 +74,8 @@ export async function flakeCommand({ args, root, io }: { args: Args; root: strin
   const json = args.flag('--json')
   const { config } = loadConfig(root)
   const reps = args.int('--reps', config.flake.reps, 1)
-  if (sub !== 'hunt' && sub !== 'repro' && sub !== 'verify') throw new UsageError('flake takes hunt, repro or verify')
+  if (sub !== 'hunt' && sub !== 'repro' && sub !== 'verify' && sub !== 'nominate') throw new UsageError('flake takes hunt, repro, verify or nominate')
+  if (sub === 'nominate') return nominate(args, root, config, json, io)
   const store = new Store(root)
   try {
     if (sub === 'verify') {
@@ -82,6 +88,23 @@ export async function flakeCommand({ args, root, io }: { args: Args; root: strin
     const r = sub === 'repro' ? await repro(args, root, store, config, reps) : await hunt(args, root, store, config, reps)
     io.out(json ? JSON.stringify(r.report, null, 2) + '\n' : r.text)
     return 0
+  } finally {
+    store.close()
+  }
+}
+
+async function nominate(args: Args, root: string, config: BbyuConfig, json: boolean, io: { out: (s: string) => void }): Promise<number> {
+  const cls = args.opt('--class')
+  const model = args.opt('--model')
+  const critique = args.opt('--critique')
+  const [id, ...extra] = args.positionals()
+  if (!id || extra.length) throw new UsageError('flake nominate takes one finding id')
+  if (!cls || !model) throw new UsageError('flake nominate needs --class and --model')
+  const store = new Store(root)
+  try {
+    const r = await nominateFlake(root, store, config, { finding: id, class: cls, model, ...(critique ? { critique } : {}) })
+    io.out(json ? JSON.stringify(r, null, 2) + '\n' : formatNominate(r))
+    return r.status === 'hidden' ? 1 : 0
   } finally {
     store.close()
   }

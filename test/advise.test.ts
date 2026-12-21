@@ -13,6 +13,9 @@ import { advise, assertAdviseReports, formatAdvise, similarRuns, suiteLang, type
 import { buildLedger, type LedgerTest } from '../src/engine/ledger.js'
 import { IDIOMS } from '../src/rules/idioms.js'
 import { Store } from '../src/store/db.js'
+import { findingId } from '../src/core/findings.js'
+import { saveProbe } from '../src/probes/common.js'
+import type { TestStatus } from '../src/core/model.js'
 
 const PILOT = path.join(import.meta.dirname, 'fixtures/pilot')
 
@@ -280,5 +283,54 @@ describe('bbyu advise from the store', () => {
     const quiet = (await advised(toy, '--suite', 'unit'))[0]!
     expect(quiet.items.map((a) => a.strategy)).toEqual(['lean-process'])
     expect(formatAdvise([{ ...quiet, items: [] }])).toContain('  no hot spot matches a strategy')
+  })
+})
+
+describe('bbyu advise: flake groups', () => {
+  /** A store where p, q and r fail together in three runs, s alone in one, and two slow near-equal cases repeat a computation. */
+  function flakyStore(): string {
+    const root = tempDir()
+    writeFileSync(path.join(root, 'bbyu.config.yaml'), 'suites:\n  unit:\n    runner: exunit\n    tests: ["test/**/*_test.exs"]\n')
+    const store = new Store(root)
+    const fails: Record<string, number[]> = { p: [1, 4, 7], q: [1, 4, 7], r: [1, 4, 7], s: [2] }
+    for (let i = 0; i < 10; i++) {
+      const flaky = Object.entries(fails).map(([name, at]) => ({ suite: 'unit', file: 'test/a_test.exs', case: name, status: (at.includes(i) ? 'failed' : 'passed') as TestStatus, seconds: 1, attempt: 1 }))
+      const heavy = ['heavy one', 'heavy two'].map((name) => ({ suite: 'unit', file: 'test/b_test.exs', case: name, status: 'passed' as TestStatus, seconds: 12, attempt: 1 }))
+      store.recordRun({ suite: 'unit', startedAt: 1_000 + i, status: flaky.some((t) => t.status === 'failed') ? 'failed' : 'passed', treeHash: 't', wallSeconds: 10 }, [...flaky, ...heavy])
+    }
+    const p = 'test/a_test.exs › p'
+    saveProbe(store, 'flake', 'unit', { results: [{ test: p, file: 'test/a_test.exs', finding: findingId('flaky', `unit:${p}`), class: 'async-wait', fix: 'Wait for the event itself', provoked: false }] })
+    store.close()
+    return root
+  }
+
+  it('gives one item per flake group, ranked with the rest by seconds lost, with its class, repro and verify commands', async () => {
+    const root = flakyStore()
+    const [r] = await advised(root)
+    expect(r!.items.map((a) => [a.strategy, a.secondsAtStake])).toEqual([
+      ['fix-flake', 30],
+      ['compute-once', 24],
+      ['fix-flake', 10],
+    ])
+    const [cluster, , single] = r!.items
+    const idOf = (name: string) => findingId('flaky', `unit:test/a_test.exs › ${name}`)
+    expect(cluster).toMatchObject({ class: 1, axes: ['F'], notMeasurable: [], command: `bbyu flake verify ${idOf('p')}`, repro: `bbyu flake repro ${idOf('p')}` })
+    expect(cluster!.evidence).toBe('3 tests failing in the same runs (class async-wait), 30.0 s lost to failed attempts and reruns over 3 runs')
+    expect(cluster!.tests.map((t) => t.case).sort()).toEqual(['p', 'q', 'r'])
+    expect(cluster!.instruction).toMatch(/^Wait for the event itself\. Read the class .* does not count\.$/)
+    expect(single).toMatchObject({ command: `bbyu flake verify ${idOf('s')}`, repro: 'bbyu flake hunt --suite unit --tests test/a_test.exs' })
+    expect(single!.evidence).toMatch(/^test\/a_test\.exs › s \(no class named yet\), 10\.0 s lost/)
+    const text = (await bbyu(root, 'advise')).stdout
+    expect(text).toContain(`   repro: bbyu flake repro ${idOf('p')}\n   verify: bbyu flake verify ${idOf('p')}\n   axes: F\n`)
+    noSaving(text)
+  })
+
+  it('leaves out a test verified fixed since its flips', async () => {
+    const root = flakyStore()
+    const store = new Store(root)
+    saveProbe(store, 'flake-verify', 'unit', { test: 'test/a_test.exs › s', confirmed: true })
+    store.close()
+    const [r] = await advised(root)
+    expect(r!.items.map((a) => a.strategy)).toEqual(['fix-flake', 'compute-once'])
   })
 })

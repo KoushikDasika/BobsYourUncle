@@ -111,6 +111,8 @@ export interface FlakeConfig {
   verify_max: number
   /** Open quarantines a suite may hold before `bbyu check` fails. */
   quarantine_max: number
+  /** Seconds of test runs the turn-end hunt of changed tests may spend. */
+  hook_budget_s: number
 }
 
 export const LINT_TOOLS = ['credo', 'eslint', 'biome'] as const
@@ -190,7 +192,7 @@ export function defaultConfig(): BbyuConfig {
     probe: { writable: [], seeds: 3, seed: 1, headless_variant: 'headless', shards: {}, memo: [] },
     claims: { threshold: 0.85, token_threshold: 0.5 },
     advise: { matrix_share: 0.1, shard_factor: 1.25 },
-    flake: { cluster_distance: 0.5, reps: 3, budget: 900, copies: 4, cpu_quota: 25, wrappers: {}, verify_max: 60, quarantine_max: 5 },
+    flake: { cluster_distance: 0.5, reps: 3, budget: 900, copies: 4, cpu_quota: 25, wrappers: {}, verify_max: 60, quarantine_max: 5, hook_budget_s: 60 },
     lint_sources: [],
   }
 }
@@ -373,6 +375,7 @@ function validate(raw: unknown, c: Ctx): BbyuConfig {
     cpu_quota: (k, v) => num(c, k, v, 1, 100),
     verify_max: (k, v) => int(c, k, v, 2),
     quarantine_max: (k, v) => int(c, k, v, 0),
+    hook_budget_s: (k, v) => num(c, k, v, 1),
     wrappers: (k, v) => {
       const o = strMap(c, k, v)
       for (const [name, t] of Object.entries(o)) if (!t.includes('{cmd}')) c.fail(`${k}.${name}`, 'must contain {cmd}')

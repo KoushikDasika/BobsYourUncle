@@ -638,6 +638,13 @@ Output rules, from what works for agents: one line per finding plus the fix,
 deduplicated, never more than a few lines in band. Report only. Blocking is for
 `bbyu check` in a gate.
 
+As built in byu-2ef.22: at turn end the hook hunts the turn's changed test
+files for flakes in the background (`flake.hook_budget_s`, 60 s) rather than
+running affected tests into the ledger; classed flakes arrive with the next
+prompt, at most three lines. `bbyu prime` adds the cause classes seen and the
+open quarantines, `bbyu diff` the hunt result per new or changed test, and
+`bbyu advise` a `fix-flake` item per flake group (docs/PROBES.md).
+
 ## 9. Evals for bbyu itself
 
 1. **Injected smells.** hooray-harness is the clean base. A script injects one

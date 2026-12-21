@@ -27,11 +27,36 @@ Each note is one line: what is wrong, where, and the fix.
   raised, or a test was deleted while its code stays. Restore the check, or make
   the code pass it. Never weaken or delete a test to get green.
 
+## Flaky tests: fix the cause, then verify
+
+At the end of a turn that changed test files, bbyu hunts them for flakes in the
+background; what it finds comes with your next prompt, one line per flaky test:
+`bbyu flaky <class> <test>: ... repro: bbyu flake repro <id>. Fix: ...`.
+`bbyu_flake_hunt` runs a hunt yourself. The loop for each one:
+
+1. Read the class and the kept logs: the hunt keeps one failing and one passing
+   run under `.bbyu/flakes/<id>/fail` and `.../pass`.
+2. Run the repro (`bbyu_flake_repro`) until you have seen it fail.
+3. Fix the cause in the stack's idiom, as the note's fix says: wait for the
+   event, restore state in teardown, give each test its own data, control the
+   clock, seed the randomness, fake the boundary.
+4. Run `bbyu_flake_verify`. It reruns the repro until the recorded fail rate is
+   ruled out and closes the finding.
+
+These do not count as a fix, and verify refuses them: a retry, a longer
+timeout, a sleep, a skip or exclude tag, a looser assertion, or making a module
+serial. A quarantine needs a ticket and an expiry date, and is not a fix
+either. With `inference: on`, when a hunt cannot name the class
+(`unknown`), you may name one with `bbyu_flake_nominate` and the line in the
+failure that points to it; bbyu shows the class only when that class's
+perturbations reproduce the failure.
+
 ## Before you finish
 
 - `bbyu check --new` must exit 0.
 - `bbyu diff` gives the verdict on the change: seconds added per suite, new
-  findings, weakened tests and what the new tests kill.
+  findings, weakened tests, what the new tests kill, and the flake hunt result
+  of each new or changed test (or "not hunted").
 - A claim that the suite got faster at the same quality needs `bbyu ab`, which
   says "same quality" only when the kill axis was measured.
 
@@ -71,6 +96,7 @@ it, at low severity).
 ## Tools
 
 `bbyu_prime`, `bbyu_status`, `bbyu_findings`, `bbyu_explain`, `bbyu_ack`,
-`bbyu_ledger`, `bbyu_flakes`, `bbyu_diff`, `bbyu_ab_last`, `bbyu_advise`, `bbyu_claims_pending`, `bbyu_claims_set`,
+`bbyu_ledger`, `bbyu_flakes`, `bbyu_flake_hunt`, `bbyu_flake_repro`, `bbyu_flake_verify`,
+`bbyu_flake_nominate`, `bbyu_diff`, `bbyu_ab_last`, `bbyu_advise`, `bbyu_claims_pending`, `bbyu_claims_set`,
 `bbyu_claims_pairs`, `bbyu_claims_judge`, `bbyu_weak_oracle`. Tests stay idiomatic to their stack
 (ExUnit, GdUnit4, Playwright); no project test imports bbyu.

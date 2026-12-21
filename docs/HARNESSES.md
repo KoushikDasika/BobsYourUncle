@@ -10,10 +10,10 @@ What each event does:
 
 | Event | bbyu |
 |---|---|
-| session-start | Snapshots the working tree as the baseline (a commit object built through a scratch index; HEAD, the index and refs are untouched) and prints the `bbyu prime` brief. A resumed or compacted session keeps its baseline. |
+| session-start | Snapshots the working tree as the baseline (a commit object built through a scratch index; HEAD, the index and refs are untouched) and prints the `bbyu prime` brief: suite costs, rules, top findings, the flake cause classes seen with the fix for each, the open quarantines with days to expiry, and the detection floor. A resumed or compacted session keeps its baseline. |
 | post-tool | Only when the call changed a test or test-support file (or a shell command left one changed): new tier-0 findings and the weakened guard against the baseline. It prints at most three lines, each one finding plus its fix, and never repeats a note. When the guard passes 2 s it is handed to a detached `bbyu hook guard`, and its notes arrive at the next prompt. |
-| prompt-submit | Prints what the background guard left. |
-| turn-end | Snapshots the working tree; prints nothing. |
+| prompt-submit | Prints what the background guard and the turn-end hunt left, at most three lines. |
+| turn-end | Snapshots the working tree; prints nothing. When the turn (since the previous turn-end, or the baseline) added or changed test files of a suite that can run single files, it queues them and starts one detached `bbyu hook hunt`, which runs `bbyu flake hunt` on them within `flake.hook_budget_s` (60 s). Each classed flake becomes one note for the next prompt: the class, the test, the repro id and the fix; a clean hunt says nothing (`bbyu diff` shows it). A turn that ends while a queued hunt has not started adds its files to it. Above `ab.max_load`, or while another bbyu process holds the suite (a run leaves `.bbyu/holds/<suite>.<pid>.<n>` while it runs), no hunt starts and the next prompt gets one line saying why. Without a session-start baseline nothing is hunted. |
 
 Each entry below records the stdin fields bbyu reads, the envelope it prints and
 where the adapter lives, with the date it was checked against the harness's

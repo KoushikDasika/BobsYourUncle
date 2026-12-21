@@ -92,6 +92,16 @@ describe('bbyu flake hunt', () => {
     expect(text).toContain('polluter: tests/p_polluter.tests › pollutes; leaves no file behind (the shared state is in memory)')
   })
 
+  it('skips a perturbation whose run gives no report, with the reason, and keeps what the others found', async () => {
+    const root = toy({ 'a_self.tests': 'remembers 5 self:seen\nsteady 5\n' }, { wrappers: { hermetic: 'true {cmd}' } })
+    await seen(root)
+    const r = await hunt(root, '--tests', 'tests/a_self.tests')
+    const by = Object.fromEntries(r.results.map((x: { test: string }) => [x.test, x]))
+    expect(by['tests/a_self.tests › remembers']).toMatchObject({ class: 'self-pollution' })
+    expect(by['tests/a_self.tests › steady']).toMatchObject({ class: 'unknown' })
+    expect(r.skipped).toContainEqual({ file: 'tests/a_self.tests', perturbation: 'hermetic', reason: expect.stringMatching(/^a hunt run under "no network, read-only disk" produced no report/) })
+  })
+
   it('classes a test that fails only under the one-core wrapper as async-wait', async () => {
     const root = toy({ 'c_wait.tests': 'waits 5 cpus\n' }, { wrappers: { 'one-core': 'TOY_CPUS=1 {cmd}' } })
     await seen(root)
@@ -244,7 +254,7 @@ describe('perturbations', () => {
 
   it('read the flake section and the repeat, copies and seed templates, and reject bad ones', () => {
     const c = parseConfig('suites:\n  s:\n    runner: command\n    run: x\n    run_copies: "x --copies {n}"\nflake: { reps: 5, budget: 60, copies: 3, cpu_quota: 40, wrappers: { stress: "nice {cmd}" } }\n')
-    expect(c.flake).toEqual({ cluster_distance: 0.5, reps: 5, budget: 60, copies: 3, cpu_quota: 40, wrappers: { stress: 'nice {cmd}' }, verify_max: 60, quarantine_max: 5 })
+    expect(c.flake).toEqual({ cluster_distance: 0.5, reps: 5, budget: 60, copies: 3, cpu_quota: 40, wrappers: { stress: 'nice {cmd}' }, verify_max: 60, quarantine_max: 5, hook_budget_s: 60 })
     expect(c.suites.s!.run_copies).toBe('x --copies {n}')
     expect(() => parseConfig('flake: { wrappers: { stress: "nice" } }\n')).toThrow(/flake.wrappers.stress: must contain \{cmd\}/)
     expect(() => parseConfig('flake: { cpu_quota: 0 }\n')).toThrow(/flake.cpu_quota/)

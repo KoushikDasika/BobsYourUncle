@@ -16,12 +16,14 @@ import os from 'node:os'
 import path from 'node:path'
 import type { BbyuConfig } from '../core/config.js'
 import { findingId } from '../core/findings.js'
+import { fileHash } from '../core/hash.js'
 import { defaultBase, git } from '../core/git.js'
 import { matchGlob } from '../core/glob.js'
 import type { TestStatus } from '../core/model.js'
 import { detectionFloor, wilson } from '../core/stats.js'
 import { analyzeFlakes } from '../engine/flakes.js'
 import type { Need } from '../rules/idioms.js'
+import { holdSuite } from '../runners/hold.js'
 import { resolveCommand, runSuite, shellQuote } from '../runners/run.js'
 import type { Store } from '../store/db.js'
 import { failedStatus, label, probeFix, ProbeError, saveProbe, upsertMeasured, type MeasuredFinding } from './common.js'
@@ -72,6 +74,8 @@ export interface HuntResult {
   observations: number
   floor: number
   evidence: { fail: string | null; pass: string | null }
+  /** The test file's content hash when it was hunted: `bbyu diff` counts the hunt only for that version. */
+  hash?: string | null
 }
 
 export interface HuntReport {
@@ -95,6 +99,8 @@ export interface HuntOptions {
   changed?: boolean
   budget?: number
   reps?: number
+  /** Run only these perturbations (a nominated class's); the rest are reported as not tried. */
+  only?: readonly PerturbName[]
 }
 
 export interface HuntDeps {
@@ -123,6 +129,11 @@ const NEUTRAL_FIX: Record<Exclude<CauseClass, 'unknown'>, string> = {
   time: 'Inject or control the clock and the zone',
   random: 'Seed the randomness and print the seed on failure',
   external: 'Fake the network or disk at the boundary',
+}
+
+/** The fix for a cause class, in the suite's idiom. */
+export function classFix(sc: BbyuConfig['suites'][string], cls: Exclude<CauseClass, 'unknown'>): string {
+  return probeFix(sc, CLASS_NEED[cls], NEUTRAL_FIX[cls])
 }
 
 class BudgetSpent extends Error {}
@@ -196,6 +207,7 @@ interface Ctx {
   report: HuntReport
   maxWall: number
   deps: HuntDeps
+  only?: readonly PerturbName[]
 }
 
 interface RunRec {
@@ -326,6 +338,22 @@ function keepEvidence(root: string, id: string, fail: RunRec | undefined, pass: 
 
 const mean = (xs: number[]) => (xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 100) / 100 : null)
 
+/** The conditions a perturbation runs for this file, or null after noting why it does not run. */
+function conditionsHere(c: Ctx, p: PerturbName, file: string, allFiles: string[], loadGated: boolean): Condition[] | null {
+  if (c.only && !c.only.includes(p)) {
+    c.report.notTried.push({ file, perturbation: p, reason: 'not asked for' })
+    return null
+  }
+  if (loadGated && !MAKES_LOAD.has(p)) {
+    c.report.skipped.push({ file, perturbation: p, reason: `host load ${c.report.load.start.toFixed(1)} is above ab.max_load ${c.report.load.max}` })
+    return null
+  }
+  const conds = conditionsFor(p, { suite: c.config.suites[c.suite]!, config: c.config, allFiles, ...(c.deps.which ? { which: c.deps.which } : {}) })
+  if (Array.isArray(conds)) return conds
+  c.report.skipped.push({ ...conds, file })
+  return null
+}
+
 /** Hunt one file's targets through the perturbations. */
 async function huntFile(c: Ctx, file: string, targets: HuntTarget[], allFiles: string[], loadGated: boolean): Promise<HuntResult[]> {
   const sc = c.config.suites[c.suite]!
@@ -353,35 +381,51 @@ async function huntFile(c: Ctx, file: string, targets: HuntTarget[], allFiles: s
       remaining(i, 'every target already classed')
       break
     }
-    if (loadGated && !MAKES_LOAD.has(p)) {
-      c.report.skipped.push({ file, perturbation: p, reason: `host load ${c.report.load.start.toFixed(1)} is above ab.max_load ${c.report.load.max}` })
-      continue
-    }
-    const conds = conditionsFor(p, { suite: sc, config: c.config, allFiles, ...(c.deps.which ? { which: c.deps.which } : {}) })
-    if (!Array.isArray(conds)) {
-      c.report.skipped.push({ ...conds, file })
-      continue
-    }
+    const conds = conditionsHere(c, p, file, allFiles, loadGated)
+    if (!conds) continue
     try {
-      for (const cond of conds) {
-        const obs = await measure(c, cond, file, pending, seen)
-        for (const t of [...pending]) {
-          const tally = obs.tally.get(t.test) ?? { k: 0, n: 0 }
-          const b = baseObs.tally.get(t.test) ?? { k: 0, n: 0 }
-          const how = separates(DIRECTION[p], tally, b)
-          if (!how) continue
-          pending = pending.filter((x) => x !== t)
-          results.set(t.test, await classify(c, { t, p, cond, how, tally, b, obs, baseObs, allFiles, seen }))
-        }
-        if (!pending.length) break
-      }
+      pending = await perturb(c, { p, conds, file, pending, baseObs, allFiles, seen, results })
     } catch (e) {
+      // A run with no report or past its timeout loses this perturbation, not the hunt.
+      if (e instanceof ProbeError) {
+        c.report.skipped.push({ file, perturbation: p, reason: e.message })
+        continue
+      }
       if (!(e instanceof BudgetSpent)) throw e
       remaining(i, 'budget spent')
       break
     }
   }
   return targets.map((t) => results.get(t.test) ?? unknown(t))
+}
+
+interface Perturb {
+  p: PerturbName
+  conds: Condition[]
+  file: string
+  pending: HuntTarget[]
+  baseObs: Obs
+  allFiles: string[]
+  seen: Map<string, number>
+  results: Map<string, HuntResult>
+}
+
+/** Run one perturbation's conditions on the targets still open; class those it separates. Returns the rest. */
+async function perturb(c: Ctx, x: Perturb): Promise<HuntTarget[]> {
+  let pending = x.pending
+  for (const cond of x.conds) {
+    const obs = await measure(c, cond, x.file, pending, x.seen)
+    for (const t of [...pending]) {
+      const tally = obs.tally.get(t.test) ?? { k: 0, n: 0 }
+      const b = x.baseObs.tally.get(t.test) ?? { k: 0, n: 0 }
+      const how = separates(DIRECTION[x.p], tally, b)
+      if (!how) continue
+      pending = pending.filter((y) => y !== t)
+      x.results.set(t.test, await classify(c, { t, p: x.p, cond, how, tally, b, obs, baseObs: x.baseObs, allFiles: x.allFiles, seen: x.seen }))
+    }
+    if (!pending.length) break
+  }
+  return pending
 }
 
 interface Classify {
@@ -456,7 +500,20 @@ export async function huntFlakes(root: string, store: Store, config: BbyuConfig,
   const targets = resolveTargets(root, store, config, suite, opts)
   const load = (deps.load ?? (() => os.loadavg()[0]!))()
   const report: HuntReport = { suite, budget: opts.budget ?? config.flake.budget, spent: 0, load: { start: Math.round(load * 100) / 100, max: config.ab.max_load }, runs: [], results: [], skipped: [], notTried: [] }
-  const c: Ctx = { root, store, config, suite, reps: opts.reps ?? config.flake.reps, budget: report.budget, report, maxWall: 0, deps }
+  const c: Ctx = { root, store, config, suite, reps: opts.reps ?? config.flake.reps, budget: report.budget, report, maxWall: 0, deps, ...(opts.only ? { only: opts.only } : {}) }
+  const release = holdSuite(root, suite)
+  try {
+    await huntAll(c, targets, load)
+  } finally {
+    release()
+  }
+  storeHunt(store, report)
+  return report
+}
+
+async function huntAll(c: Ctx, targets: HuntTarget[], load: number): Promise<void> {
+  const { root, store, config, suite, report } = c
+  const sc = config.suites[suite]!
   const allFiles = [...new Set(knownTests(store, suite).map((t) => t.file))].sort()
   const history = new Set(analyzeFlakes(store, suite, { clusterDistance: config.flake.cluster_distance }).flaky.map((f) => f.test))
   const byFile = new Map<string, HuntTarget[]>()
@@ -465,12 +522,11 @@ export async function huntFlakes(root: string, store: Store, config: BbyuConfig,
     const files = allFiles.includes(file) ? allFiles : [...allFiles, file].sort()
     for (const r of await huntFile(c, file, ts, files, load > config.ab.max_load)) {
       const inHistory = history.has(r.test) || (r.test === r.file && [...history].some((h) => h.startsWith(`${r.file} › `)))
-      report.results.push({ ...r, provoked: r.class !== 'unknown' && !inHistory })
+      report.results.push({ ...r, provoked: r.class !== 'unknown' && !inHistory, hash: fileHash(path.resolve(root, sc.cwd, r.file)) })
     }
   }
-  storeHunt(store, report)
-  return report
 }
+
 
 /** Keep the hunt as a probe record and as the `flaky` finding of each classed test. */
 function storeHunt(store: Store, r: HuntReport) {

@@ -33,7 +33,7 @@ State lives in `.bbyu/` (git-ignored; `bbyu init` adds it to `.git/info/exclude`
 | `bbyu ledger [--suite S] [--top N] [--last N] [--value] [--json]` | Measured cost per suite; `--value` adds what each test is worth from the last kill matrix |
 | `bbyu run <suite> [--variant V] [--reps N] [--timeout S]` | Run a suite, record wall and CPU time, load, cores, commit and code tree, ingest its report |
 | `bbyu flakes [--suite S] [--json]` | The flake record from stored runs: flip rates with 95% intervals, seconds lost, co-failure clusters, conditions, and the detection floor. See [`bbyu flakes`](#bbyu-flakes) |
-| `bbyu flake hunt [--suite S] [--tests <file[:name]>...] [--changed] [--budget S] [--reps N] [--json]` · `flake repro <id>` · `flake verify <id>` | Run flaky tests under the conditions that provoke each cause class (twice in one process, order, one core, CPU quota, stress, parallel copies, zone, clock, seed, sandbox), name the class, and keep a command that reproduces the failure; `verify` reruns it until the recorded fail rate is ruled out, and refuses a change that only hides the flake. See [docs/PROBES.md](docs/PROBES.md#flake-hunt-name-the-cause-keep-a-repro) |
+| `bbyu flake hunt [--suite S] [--tests <file[:name]>...] [--changed] [--budget S] [--reps N] [--json]` · `flake repro <id>` · `flake verify <id>` · `flake nominate <id> --class C --model M` | Run flaky tests under the conditions that provoke each cause class (twice in one process, order, one core, CPU quota, stress, parallel copies, zone, clock, seed, sandbox), name the class, and keep a command that reproduces the failure; `verify` reruns it until the recorded fail rate is ruled out, and refuses a change that only hides the flake; `nominate` (with `inference: on`) takes an agent's class for a flake no hunt classed and shows it only when that class's perturbations reproduce the failure. See [docs/PROBES.md](docs/PROBES.md#flake-hunt-name-the-cause-keep-a-repro) |
 | `bbyu mutate [--suite S] [--since ref] [--cap N] [--json]` | Freeze a mutant set for the code tree and run it: killed, timed out, survived, invalid |
 | `bbyu mutate --matrix [--suite S] [--sample N] [--cap N] [--json]` | Kill matrix: every mapped test on each sampled mutant, no early stop; unique kills per second, greedy order, budget curve, dead weight |
 | `bbyu ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--flake-reps N] [--json]` | A/B experiment: speed-up with a 95% interval and the quality axes. `--flake-reps` adds untimed repetitions, each with its own order seed, for F and O only |
@@ -57,7 +57,7 @@ State lives in `.bbyu/` (git-ignored; `bbyu init` adds it to `.git/info/exclude`
 | `bbyu probe hermetic\|order\|pollution\|display\|memo [--suite S] [--seeds K] [--json]` | Runtime probes: a sandbox with no network or writable disk, shuffled order with victim and polluter named, state a test leaves behind, which GdUnit4 files pass headless, results GdUnit4 cases recompute (`probe.memo`). Findings are `measured`; see [docs/PROBES.md](docs/PROBES.md) |
 | `bbyu claims pending\|set\|pairs\|judge\|convict\|weak-oracle\|nominations [--suite S] [--json]` | Semantic nominations the host agent makes over MCP, each confirmed or dropped by a run. Needs `inference: on` |
 | `bbyu selftest --target <repo> [--rules a,b] [--max-files N] [--json]` · `selftest judge [--labels file]` | bbyu's own evals: precision and recall per static rule from smells planted in a temp copy of the repo (the repo is only read), and the semantic judge's true-positive and true-negative rates against hand labels. See [docs/EVALS.md](docs/EVALS.md) |
-| `bbyu mcp` | MCP server over stdio: `bbyu_prime`, `bbyu_status`, `bbyu_findings`, `bbyu_explain`, `bbyu_ack`, `bbyu_ledger`, `bbyu_flakes`, `bbyu_diff`, `bbyu_ab_last`, and the claim tools `bbyu_claims_pending`, `bbyu_claims_set`, `bbyu_claims_pairs`, `bbyu_claims_judge`, `bbyu_weak_oracle` |
+| `bbyu mcp` | MCP server over stdio: `bbyu_prime`, `bbyu_status`, `bbyu_findings`, `bbyu_explain`, `bbyu_ack`, `bbyu_ledger`, `bbyu_flakes`, the flake tools `bbyu_flake_hunt`, `bbyu_flake_repro`, `bbyu_flake_verify` and `bbyu_flake_nominate`, `bbyu_diff`, `bbyu_ab_last`, `bbyu_advise`, and the claim tools `bbyu_claims_pending`, `bbyu_claims_set`, `bbyu_claims_pairs`, `bbyu_claims_judge`, `bbyu_weak_oracle` |
 
 Exit codes: 0 ok, 1 a check or gate failed, 2 usage error.
 
@@ -259,7 +259,7 @@ blocking is `bbyu check`'s job.
 ```json
 {
   "type": "object",
-  "required": ["version", "base", "commit", "tests", "code", "seconds", "findings", "weakened", "kills", "lint"],
+  "required": ["version", "base", "commit", "tests", "code", "seconds", "findings", "weakened", "kills", "lint", "flakes"],
   "additionalProperties": false,
   "properties": {
     "version": { "const": 1 },
@@ -370,6 +370,35 @@ blocking is `bbyu check`'s job.
           }
         }
       }
+    },
+    "flakes": {
+      "description": "per new or changed test: the latest flake hunt of its file as it is now, or null when none ran (\"not hunted\")",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["suite", "file", "test", "hunt"],
+        "additionalProperties": false,
+        "properties": {
+          "suite": { "type": "string" },
+          "file": { "type": "string" },
+          "test": { "type": "string" },
+          "hunt": {
+            "type": ["object", "null"],
+            "required": ["class", "finding", "provoked", "tally", "condition", "observations", "floor", "baseline"],
+            "additionalProperties": false,
+            "properties": {
+              "class": { "type": "string", "description": "the cause class, or unknown when no perturbation separated" },
+              "finding": { "type": "string", "description": "the flaky finding id: bbyu flake repro and verify take it" },
+              "provoked": { "type": "boolean" },
+              "tally": { "type": ["object", "null"], "description": "failures under the repro condition" },
+              "condition": { "type": ["string", "null"] },
+              "observations": { "type": "integer", "minimum": 0 },
+              "floor": { "type": "number", "description": "the fail rate a clean hunt rules out" },
+              "baseline": { "type": "object" }
+            }
+          }
+        }
+      }
     }
   },
   "$defs": {
@@ -397,8 +426,8 @@ Every adapter calls the same contract,
 |---|---|
 | session-start | Snapshots the working tree as the baseline and gives the agent the `bbyu prime` brief |
 | post-tool | When the edit touched a test or test-support file: new tier-0 findings and weakened tests against the baseline, at most three lines, each with its fix, never repeated. Past 2 s the guard finishes in the background and its notes come with the next prompt |
-| prompt-submit | Delivers what the background guard found |
-| turn-end | Snapshots the working tree; says nothing |
+| prompt-submit | Delivers what the background guard and the turn-end hunt found |
+| turn-end | Snapshots the working tree. When the turn changed test files of a suite that can run single files, starts one background `bbyu flake hunt` of them within `flake.hook_budget_s` (60 s); classed flakes come with the next prompt, at most three lines, each with the class, the repro id and the fix. Above `ab.max_load`, or while another bbyu run holds the suite, no hunt starts and the next prompt says why in one line |
 
 The hook is report-only and always exits 0. Blocking belongs to `bbyu check --new` in a gate.
 

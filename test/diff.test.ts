@@ -8,6 +8,8 @@ import { parseSource } from '../src/lang/source.js'
 import { defaultLimit, weakened, type CodeMap, type TestFileChange } from '../src/rules/weakened.js'
 import type { Lang } from '../src/rules/types.js'
 import { Store } from '../src/store/db.js'
+import { fileHash } from '../src/core/hash.js'
+import { saveProbe } from '../src/probes/common.js'
 import { bbyu } from './helpers/cli.js'
 import { tempRepo } from './helpers/tmp.js'
 
@@ -216,6 +218,28 @@ describe('bbyu diff', () => {
     expect(report.seconds).toEqual([{ suite: 'unit', seconds: 1.25, new: { tests: 1, measured: 1, seconds: 1.25 }, changed: { tests: 0, measured: 0, seconds: 0 }, deleted: { tests: 0, measured: 0, seconds: 0 } }])
     const validate = new Ajv2020({ strict: false }).compile(schema())
     expect(validate(report), JSON.stringify(validate.errors)).toBe(true)
+  })
+
+  it('gives each new or changed test its hunt result for the file as it is now, or "not hunted"', async () => {
+    const { root } = project()
+    const file = 'test/my_app/cart_test.exs'
+    const added = fixture('elixir', 'base').replace('\n  test "rejects', '\n  test "counts the items" do\n    assert Cart.count(Cart.new()) == 0\n  end\n\n  test "rejects')
+    write(root, { [file]: added })
+    const store = new Store(root)
+    const result = (test: string, over: object) => ({ test, file, finding: `bbyu-${test.length}`, class: 'unknown', provoked: false, tally: null, condition: null, observations: 6, floor: 0.393, baseline: { k: 0, n: 3 }, hash: fileHash(path.join(root, file)), ...over })
+    saveProbe(store, 'flake', 'unit', { results: [result(`${file} › test counts the items`, { class: 'async-wait', tally: { k: 2, n: 2 }, condition: { label: 'one core' }, finding: 'bbyu-abcde' })] })
+    store.close()
+    const r = JSON.parse((await bbyu(root, 'diff', '--json')).stdout)
+    expect(r.flakes).toEqual([{ suite: 'unit', file, test: 'test counts the items', hunt: { class: 'async-wait', finding: 'bbyu-abcde', provoked: false, tally: { k: 2, n: 2 }, condition: 'one core', observations: 6, floor: 0.393, baseline: { k: 0, n: 3 } } }])
+    expect((await bbyu(root, 'diff')).stdout).toContain(`flake hunt: 1 new or changed test\n  ${file} › test counts the items: async-wait, fails 2/2 under one core; bbyu flake repro bbyu-abcde\n`)
+    // A change to the file after the hunt leaves the test not hunted.
+    write(root, { [file]: added.replace('Cart.new()) == 0', 'Cart.new()) === 0') })
+    expect((await bbyu(root, 'diff')).stdout).toContain(`  ${file} › test counts the items: not hunted (bbyu flake hunt --changed)\n`)
+    // A clean hunt of the whole file says how strong it was.
+    const clean = new Store(root)
+    saveProbe(clean, 'flake', 'unit', { results: [result(file, {})] })
+    clean.close()
+    expect((await bbyu(root, 'diff')).stdout).toContain(`  ${file} › test counts the items: hunted, no flake in 6 runs (a fail rate above 39% would have shown)\n`)
   })
 
   it('reports a deleted test whose code remains, not one deleted with its code, and finds the mapping through aliases', async () => {

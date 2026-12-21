@@ -1,9 +1,14 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import type { BbyuConfig } from '../core/config.js'
+import { treeQuarantines } from '../engine/ab.js'
 import { acked, isNew, storedFindings } from '../engine/baseline.js'
 import { testsFor } from '../engine/diff.js'
+import { analyzeFlakes, causeClasses, floorLine } from '../engine/flakes.js'
 import { buildLedger, loadLedgerTests } from '../engine/ledger.js'
+import { isoDay, type Quarantine } from '../engine/quarantine.js'
+import { classFix } from '../probes/flake.js'
+import type { CauseClass } from '../probes/perturb.js'
 import { settingsFor } from '../rules/engine.js'
 import { Store } from '../store/db.js'
 
@@ -54,6 +59,37 @@ function findingLines(store: Store | null, top: number): string[] {
   ]
 }
 
+/** Per suite: the cause classes hunts have named, with the fix for each, and how strong the flake record is. */
+function flakeLines(config: BbyuConfig, store: Store | null): string[] {
+  const names = Object.keys(config.suites).sort()
+  if (!store || !names.length) return ['flakes: no runs recorded yet']
+  const out = ['flakes (cause classes seen here, and the fix for each):']
+  for (const name of names) {
+    const sc = config.suites[name]!
+    const classes = causeClasses(store, name)
+    for (const [cls, n] of classes) out.push(`  ${name}: ${cls} ${n}: ${classFix(sc, cls as Exclude<CauseClass, 'unknown'>)}`)
+    const r = analyzeFlakes(store, name, { clusterDistance: config.flake.cluster_distance })
+    out.push(`  ${name}: ${r.flaky.length ? `${r.flaky.length} flaky in the record; ` : classes.length ? '' : 'no flake seen; '}${floorLine(r)}`)
+  }
+  return out
+}
+
+const DAY_MS = 86_400_000
+
+function quarantineLine(q: Quarantine, today: string): string {
+  const days = q.until && !q.problem ? Math.round((Date.parse(q.until) - Date.parse(today)) / DAY_MS) : null
+  const when = q.problem === 'expired' ? `expired on ${q.until}` : days === null ? `no valid expiry (${q.problem})` : `${days} day${days === 1 ? '' : 's'} to expiry`
+  return `  ${q.suite}: ${q.tests.join(', ') || q.file} (${q.form === 'config' ? q.file : `${q.file}:${q.line}`}) ${q.ticket ?? 'no ticket'}, ${when}`
+}
+
+/** Open quarantines with the days each has left. */
+async function quarantineLines(root: string, config: BbyuConfig, today: string): Promise<string[]> {
+  const list: Quarantine[] = []
+  for (const suite of Object.keys(config.suites).sort()) list.push(...(await treeQuarantines(root, config, suite, today)))
+  if (!list.length) return ['quarantines: none open']
+  return [`quarantines: ${list.length} open (they still run; their failures do not fail the gate)`, ...list.map((q) => quarantineLine(q, today))]
+}
+
 function fileLines(root: string, config: BbyuConfig, files: string[]): string[] {
   if (!files.length) return []
   const rel = files.map((f) => path.relative(root, path.resolve(root, f)).split(path.sep).join('/'))
@@ -70,13 +106,15 @@ function fileLines(root: string, config: BbyuConfig, files: string[]): string[] 
 
 /**
  * The brief an agent reads at the start of a task: suites and their measured
- * cost, budgets, active rules, top findings, and for the named files the tests
+ * cost, budgets, active rules, top findings, the flake classes seen and the
+ * open quarantines, and for the named files the tests
  * that already reach them. Reads the store; never writes it.
  */
-export function prime(root: string, config: BbyuConfig, opts: { files?: string[]; top?: number } = {}): string {
+export async function prime(root: string, config: BbyuConfig, opts: { files?: string[]; top?: number; today?: string } = {}): Promise<string> {
   const store = existsSync(path.join(root, '.bbyu', 'bbyu.db')) ? new Store(root) : null
   try {
     const b = config.budgets
+    const quarantines = await quarantineLines(root, config, opts.today ?? isoDay(Date.now()))
     return [
       'bbyu prime: what the test suite costs and the rules new tests meet',
       'suites:',
@@ -84,6 +122,8 @@ export function prime(root: string, config: BbyuConfig, opts: { files?: string[]
       `budgets: a small test runs in ≤${b.small_ms} ms, a medium one in ≤${b.medium_ms} ms; slower is large`,
       ...ruleLines(config),
       ...findingLines(store, opts.top ?? 5),
+      ...flakeLines(config, store),
+      ...quarantines,
       ...fileLines(root, config, opts.files ?? []),
       'before you finish: `bbyu check --new` must pass; `bbyu diff` gives the verdict on your change, weakened tests included.',
     ].join('\n') + '\n'

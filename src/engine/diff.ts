@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { BbyuConfig, SuiteConfig } from '../core/config.js'
 import { defaultBase, git } from '../core/git.js'
 import { matchAny, normalizePath } from '../core/glob.js'
+import { fileHash } from '../core/hash.js'
 import { isTestPath, languageOf, parseSource } from '../lang/source.js'
 import { listFiles } from '../mutate/generate.js'
 import { godotRoot, gdscriptRefs } from '../mutate/map.js'
@@ -73,6 +74,27 @@ export interface DiffReport {
   kills: NewTestKills[] | null
   /** L: new diagnostics from the configured lint sources on the changed test files. */
   lint: AxisResult
+  /** Per new or changed test: the latest flake hunt of this version of its file, or null when none ran. */
+  flakes: DiffFlake[]
+}
+
+export interface DiffFlake {
+  suite: string
+  file: string
+  test: string
+  hunt: {
+    class: string
+    finding: string
+    provoked: boolean
+    /** Failures under the repro condition, when a class was named. */
+    tally: { k: number; n: number } | null
+    condition: string | null
+    observations: number
+    /** The fail rate a clean hunt rules out. */
+    floor: number
+    /** Failures in the hunt's baseline runs. */
+    baseline: { k: number; n: number }
+  } | null
 }
 
 interface Entry {
@@ -324,6 +346,7 @@ export async function diffReport(root: string, config: BbyuConfig, ref?: string,
       weakened: events,
       kills: store ? newTestKills(root, store, config, commit, views, [...s.changedCode].filter((f) => s.working.has(f))) : null,
       lint: lintAxis(root, config, commit, s, opts.exec),
+      flakes: diffFlakes(root, store, config, views),
     }
   } finally {
     store?.close()
@@ -549,6 +572,50 @@ function newTestKills(root: string, store: Store, config: BbyuConfig, commit: st
   return covered ? out : null
 }
 
+/** A hunt result as the probe record keeps it: only the fields the diff reads. */
+interface HuntRecord {
+  test: string
+  file: string
+  finding: string
+  class: string
+  provoked: boolean
+  tally: { k: number; n: number } | null
+  condition: { label: string } | null
+  observations: number
+  floor: number
+  baseline: { k: number; n: number }
+  hash?: string | null
+}
+
+/** For each new or changed test, the latest hunt of its file as it is now. */
+function diffFlakes(root: string, store: Store | null, config: BbyuConfig, views: CaseViews[]): DiffFlake[] {
+  const out: DiffFlake[] = []
+  const records = new Map<string, HuntRecord[]>()
+  const huntsOf = (suite: string) => {
+    if (!records.has(suite)) {
+      const rows = store ? (store.db.prepare("SELECT record FROM probes WHERE kind='flake' AND suite=? ORDER BY id DESC").all(suite) as { record: string }[]) : []
+      records.set(suite, rows.flatMap((r) => (JSON.parse(r.record) as { results: HuntRecord[] }).results))
+    }
+    return records.get(suite)!
+  }
+  for (const v of views) {
+    const sc = v.suite ? config.suites[v.suite] : undefined
+    const rel = sc ? relToSuite(v.file, sc) : null
+    if (!v.suite || rel === null) continue
+    const hash = fileHash(path.join(root, v.file))
+    for (const a of v.after.filter((c) => v.before.find((b) => b.name === c.name)?.text !== c.text)) {
+      const h = huntsOf(v.suite).find((r) => r.file === rel && r.hash === hash && (r.test === r.file || r.test === `${rel} › ${a.name}` || r.test.startsWith(`${rel} › ${a.name} [`)))
+      out.push({
+        suite: v.suite,
+        file: v.file,
+        test: a.name,
+        hunt: h ? { class: h.class, finding: h.finding, provoked: h.provoked, tally: h.tally, condition: h.condition?.label ?? null, observations: h.observations, floor: h.floor, baseline: h.baseline } : null,
+      })
+    }
+  }
+  return out
+}
+
 // ---------------------------------------------------------------- text
 
 const signed = (x: number) => `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(1)} s`
@@ -569,8 +636,25 @@ export function formatDiff(r: DiffReport): string {
     out.push(`new tests against mutants: ${r.kills.length}`)
     for (const k of r.kills) out.push(`  ${k.file} ${k.test}: ${k.unique ? `kills ${k.unique} mutant${k.unique === 1 ? '' : 's'} on the changed lines that no other test kills` : k.kills ? `kills ${k.kills} mutant${k.kills === 1 ? '' : 's'} on the changed lines, all killed by other tests too` : 'kills no mutant on the changed lines'}`)
   }
-  out.push(...lintLines(r.lint))
+  out.push(...lintLines(r.lint), ...flakeLines(r.flakes))
   return out.join('\n') + '\n'
+}
+
+const pct = (x: number) => `${(x * 100).toFixed(x > 0 && x < 0.1 ? 1 : 0)}%`
+
+function flakeVerdict(h: DiffFlake['hunt']): string {
+  if (!h || !h.observations) return `not hunted${h ? ": the hunt's budget ran out first" : ''} (bbyu flake hunt --changed)`
+  if (h.class !== 'unknown') return `${h.class}${h.provoked ? ' (provoked)' : ''}, fails ${h.tally?.k ?? 0}/${h.tally?.n ?? 0} under ${h.condition}; bbyu flake repro ${h.finding}`
+  if (h.baseline.k) return `hunted: failed ${h.baseline.k}/${h.baseline.n} in the baseline, and no perturbation separated it`
+  return `hunted, no flake in ${h.observations} runs (a fail rate above ${pct(h.floor)} would have shown)`
+}
+
+function flakeLines(fs: DiffFlake[]): string[] {
+  if (!fs.length) return []
+  return [
+    `flake hunt: ${fs.length} new or changed test${fs.length === 1 ? '' : 's'}`,
+    ...fs.map((f) => `  ${f.file} › ${f.test}: ${flakeVerdict(f.hunt)}`),
+  ]
 }
 
 function lintLines(l: AxisResult): string[] {

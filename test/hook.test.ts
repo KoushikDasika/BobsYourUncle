@@ -3,10 +3,12 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { HARNESSES, runHook, toolCall, type Harness } from '../src/cli/hook.js'
+import { HARNESSES, runHook, toolCall, type Harness, type HookDeps } from '../src/cli/hook.js'
 import { bbyu } from './helpers/cli.js'
 import { tempDir, tempRepo } from './helpers/tmp.js'
+import { toyProject } from './helpers/toy.js'
 import { snapshotCommit } from '../src/core/git.js'
+import { holdSuite, suiteHolder } from '../src/runners/hold.js'
 
 const REPO = fileURLToPath(new URL('..', import.meta.url))
 const HOOKS = path.join(REPO, 'test/fixtures/hooks')
@@ -157,6 +159,100 @@ describe('bbyu hook', () => {
   })
 })
 
+describe('bbyu hook turn-end: a background flake hunt of the changed tests', () => {
+  const state = (root: string) => JSON.parse(readFileSync(path.join(root, '.bbyu/hook.json'), 'utf8'))
+  const context = (out: string) => (out ? (JSON.parse(out).hookSpecificOutput.additionalContext as string) : '')
+
+  /** The toy project with a session started, and the hunts the hook would start. */
+  async function session(load = 0) {
+    const root = toyProject()
+    await runHook(root, 'session-start', 'claude', JSON.stringify({ source: 'startup' }))
+    const started: Harness[] = []
+    const deps: HookDeps = { load: () => load, hunt: (_r, h) => started.push(h) }
+    return { root, started, deps }
+  }
+
+  it('starts one hunt after a change to a test file, and none after a change to code only', async () => {
+    const { root, started, deps } = await session()
+    write(root, { 'src/extra.js': 'export const x = 1\n' })
+    await runHook(root, 'turn-end', 'claude', '{}', deps)
+    expect(started).toEqual([])
+    write(root, { 'tests/new.tests': 'fresh 5\n' })
+    expect(await runHook(root, 'turn-end', 'claude', '{}', deps)).toBe('')
+    expect(started).toEqual(['claude'])
+    expect(state(root).hunts).toEqual([{ suite: 'toy', files: ['tests/new.tests'] }])
+    // A turn that ends before the hunt picked up its files adds to it rather than starting a second.
+    write(root, { 'tests/other.tests': 'other 5\n' })
+    await runHook(root, 'turn-end', 'claude', '{}', deps)
+    expect(started).toEqual(['claude'])
+    expect(state(root).hunts).toEqual([{ suite: 'toy', files: ['tests/new.tests', 'tests/other.tests'] }])
+  })
+
+  it('above ab.max_load starts no hunt, and the next prompt says why in one line', async () => {
+    const { root, started, deps } = await session(5000)
+    write(root, { 'tests/new.tests': 'fresh 5\n' })
+    await runHook(root, 'turn-end', 'claude', '{}', deps)
+    expect(started).toEqual([])
+    expect(context(await runHook(root, 'prompt-submit', 'claude', '{}'))).toBe('bbyu flake hunt not started on 1 changed test file: host load 5000.0 is above ab.max_load 1000')
+  })
+
+  it('while another bbyu process holds the suite starts no hunt, and says so', async () => {
+    const { root, started, deps } = await session()
+    const release = holdSuite(root, 'toy')
+    write(root, { 'tests/new.tests': 'fresh 5\n' })
+    await runHook(root, 'turn-end', 'claude', '{}', deps)
+    release()
+    expect(started).toEqual([])
+    expect(context(await runHook(root, 'prompt-submit', 'claude', '{}'))).toBe(`bbyu flake hunt not started on 1 changed test file: another bbyu run holds suite toy (pid ${process.pid})`)
+    expect(suiteHolder(root, 'toy')).toBeNull()
+  })
+
+  it('a hold whose process is gone counts for nothing', () => {
+    const root = tempDir()
+    mkdirSync(path.join(root, '.bbyu/holds'), { recursive: true })
+    writeFileSync(path.join(root, '.bbyu/holds/toy.999999999.1'), '')
+    expect(suiteHolder(root, 'toy')).toBeNull()
+    expect(existsSync(path.join(root, '.bbyu/holds/toy.999999999.1'))).toBe(false)
+  })
+
+  it('the background hunt leaves at most three lines for the next prompt, each with the class, the repro id and the fix', async () => {
+    const { root, started, deps } = await session()
+    write(root, { 'bbyu.config.yaml': readFileSync(path.join(root, 'bbyu.config.yaml'), 'utf8') + 'flake: { reps: 2, hook_budget_s: 120 }\n' })
+    write(root, { 'tests/z_self.tests': 'one 5 self:a\ntwo 5 self:b\nthree 5 self:c\nfour 5 self:d\n' })
+    // A run reports the new file's tests, so each is its own target; unreported, the file is one.
+    expect((await bbyu(root, 'run', 'toy')).code).toBe(0)
+    await runHook(root, 'turn-end', 'claude', '{}', deps)
+    expect(started).toEqual(['claude'])
+    expect(await runHook(root, 'hunt', 'claude', '')).toBe('')
+    expect(state(root).hunts).toEqual([])
+    const lines = context(await runHook(root, 'prompt-submit', 'claude', '{}')).split('\n')
+    expect(lines).toHaveLength(3)
+    for (const l of lines) expect(l).toMatch(/^bbyu flaky self-pollution tests\/z_self\.tests › \w+: fails 2\/2 under .+; repro: bbyu flake repro bbyu-[0-9a-f]+\. Fix: Restore /)
+    expect(lines[2]).toMatch(/\(and 1 more: run `bbyu diff`\)$/)
+    // Said once: nothing waits for the prompt after.
+    expect(await runHook(root, 'prompt-submit', 'claude', '{}')).toBe('')
+  })
+
+  it('a hunt that fails is logged, and the hook still says nothing', async () => {
+    const { root, deps } = await session()
+    const config = readFileSync(path.join(root, 'bbyu.config.yaml'), 'utf8').replace('--only {files}"\n    run_except', '--no-report --only {files}"\n    run_except')
+    write(root, { 'bbyu.config.yaml': config, 'tests/new.tests': 'fresh 5\n' })
+    await runHook(root, 'turn-end', 'claude', '{}', deps)
+    expect(await runHook(root, 'hunt', 'claude', '')).toBe('')
+    expect(readFileSync(path.join(root, '.bbyu/hook-error.log'), 'utf8')).toMatch(/hunt toy: .*produced no report/)
+    expect(await runHook(root, 'prompt-submit', 'claude', '{}')).toBe('')
+  })
+
+  it('without a session start, or with no store, hunts nothing and exits 0', async () => {
+    const root = toyProject()
+    write(root, { 'tests/new.tests': 'fresh 5\n' })
+    const started: Harness[] = []
+    expect(await runHook(root, 'turn-end', 'claude', '{}', { load: () => 0, hunt: (_r, h) => started.push(h) })).toBe('')
+    expect(started).toEqual([])
+    expect(await hook(root, 'hunt', 'claude')).toEqual({ code: 0, stdout: '', stderr: '' })
+  })
+})
+
 describe('bbyu hook never fails the agent', () => {
   afterEach(() => {
     vi.doUnmock('../src/rules/registry.js')
@@ -218,6 +314,22 @@ describe('bbyu prime', () => {
     expect(r.stdout).toContain('findings: none open\n')
     expect(r.stdout).toContain(`  ${CODE_FILE}: ${TEST_FILE}\n  lib/none.ex: none found\n`)
     expect((await bbyu(root, 'prime', 'x')).code).toBe(2)
+  })
+
+  it('names the cause classes seen with their counts and fixes, the open quarantines with days left, and the detection floor', async () => {
+    const root = toyProject()
+    const until = new Date(Date.now() + 10.5 * 86_400_000).toISOString().slice(0, 10)
+    const config = readFileSync(path.join(root, 'bbyu.config.yaml'), 'utf8').replace('    timeout: 60\n', `    timeout: 60\n    quarantine:\n      - { test: 'tests/z_self.tests › two', ticket: T-9, until: ${until} }\n`)
+    write(root, { 'bbyu.config.yaml': config + 'flake: { reps: 2 }\n', 'tests/z_self.tests': 'one 5 self:a\ntwo 5 self:b\n' })
+    expect((await bbyu(root, 'run', 'toy')).code).toBe(0)
+    expect((await bbyu(root, 'flake', 'hunt', '--tests', 'tests/z_self.tests')).code).toBe(0)
+    const r = await bbyu(root, 'prime')
+    expect(r.code).toBe(0)
+    expect(r.stdout).toContain('flakes (cause classes seen here, and the fix for each):\n  toy: self-pollution 2: Restore what the test changes in its teardown')
+    expect(r.stdout).toMatch(/\n {2}toy: \d+ runs? of \d+ tests?.*would have shown|\n {2}toy: \d+ runs? of \d+ tests?; no code tree was run twice/)
+    expect(r.stdout).toContain(`quarantines: 1 open (they still run; their failures do not fail the gate)\n  toy: tests/z_self.tests › two (bbyu.config.yaml) T-9, 10 days to expiry\n`)
+    const empty = await bbyu(project(), 'prime')
+    expect(empty.stdout).toContain('flakes: no runs recorded yet\nquarantines: none open\n')
   })
 
   it('says when no suite is configured', async () => {

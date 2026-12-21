@@ -224,7 +224,7 @@ stops before a run that would pass `--budget` (default `flake.budget`, 900 s)
 and lists what it did not try.
 
 ```yaml
-flake: { reps: 3, budget: 900, copies: 4, cpu_quota: 25, wrappers: {}, verify_max: 60, quarantine_max: 5 }   # the defaults
+flake: { reps: 3, budget: 900, copies: 4, cpu_quota: 25, wrappers: {}, verify_max: 60, quarantine_max: 5, hook_budget_s: 60 }   # the defaults
 ```
 
 **Cannot see.** A flake rarer than about one in `reps` runs under every
@@ -249,6 +249,39 @@ After a failure it runs on to the hunt's own count and prints the rate now,
 with exit 1. On success the `flaky` finding is closed with the runs named in
 its message; `bbyu flakes` reopens it only for a flip after the verification.
 Every verification is kept as a probe record of kind `flake-verify`.
+
+### Nominate: an agent's class, shown only once reproduced
+
+With `inference: on`, `bbyu flake nominate <id> --class C --model M
+[--critique TEXT]` (MCP `bbyu_flake_nominate`) takes a cause class for an open
+`flaky` finding that no hunt classed. It is stored as a nomination
+(`src/claims/nominations.ts`, rule `flake-class`, prompt `flake-class/1`) with a
+hidden inferential finding, once per test and class. bbyu then hunts the test
+with only that class's perturbations (`time`: zone and clock; `random`: seeds;
+and so on). When they separate it from its baseline, the hunt's result and the
+`flaky` finding carry the class ("class nominated by M, reproduced"), the
+nomination is confirmed and its own finding closes, so one finding remains.
+When they do not, the nomination stays hidden (a conviction record of kind
+`unmeasured` keeps why) and the command exits 1. Classes with no perturbation
+(`unordered`, `float`, `environment`, `product-race`) cannot be nominated: no
+run could confirm them.
+
+### In the agent's loop
+
+- **Turn end.** The hook hunts the test files the turn changed, in the
+  background, within `flake.hook_budget_s` (60 s), and leaves one note per
+  classed flake for the next prompt: class, test, repro id, fix. It skips the
+  hunt above `ab.max_load` or while another bbyu process holds the suite, and
+  says so (docs/HARNESSES.md).
+- **`bbyu prime`** lists the cause classes hunts have named in each suite with
+  their counts and the fix for each, the detection floor of the flake record,
+  and the open quarantines with days to expiry.
+- **`bbyu diff`** gives each new or changed test its hunt result for the file as
+  it is now (the hunt keeps the file's content hash), or "not hunted".
+- **`bbyu advise`** turns each flake group (a co-failure cluster, or tests with
+  the same failure) into a `fix-flake` item ranked with the speed items by the
+  seconds its flips cost, with its class, the repro command (or the hunt to run
+  when no class is named) and the `bbyu flake verify` command.
 
 ### Quarantine
 

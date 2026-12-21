@@ -8,6 +8,7 @@ import { gitDirty, gitHead, gitTreeHash } from '../core/git.js'
 import type { ReportFormat, RunPurpose, RunStatus } from '../core/model.js'
 import { parseReport } from '../ingest/index.js'
 import type { Store } from '../store/db.js'
+import { holdSuite } from './hold.js'
 
 export class RunError extends Error {
   override name = 'RunError'
@@ -265,7 +266,13 @@ export async function runSuite(root: string, config: BbyuConfig, name: string, s
 
   const loadBefore = os.loadavg()[0]
   const startedAt = Date.now()
-  const exec = await execCommand(command, { cwd, env: { ...cmd.env, ...opts.env }, timeoutSeconds: opts.timeoutSeconds ?? suite.timeout, logFile: path.join(reportDir, 'output.log') })
+  const release = holdSuite(root, name)
+  let exec: Awaited<ReturnType<typeof execCommand>>
+  try {
+    exec = await execCommand(command, { cwd, env: { ...cmd.env, ...opts.env }, timeoutSeconds: opts.timeoutSeconds ?? suite.timeout, logFile: path.join(reportDir, 'output.log') })
+  } finally {
+    release()
+  }
   const loadAfter = os.loadavg()[0]
 
   let results: ReturnType<typeof parseReport> = []

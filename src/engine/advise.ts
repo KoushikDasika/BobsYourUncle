@@ -6,6 +6,7 @@
  * affected tests), never a saving, and never proposes removing a test.
  */
 import type { AdviseConfig, BbyuConfig } from '../core/config.js'
+import { findingId } from '../core/findings.js'
 import { matchGlob } from '../core/glob.js'
 import type { RunnerKind } from '../core/model.js'
 import { median } from '../core/stats.js'
@@ -14,6 +15,7 @@ import { languageOf } from '../lang/source.js'
 import type { Lang } from '../rules/types.js'
 import { latestMatrix } from '../mutate/matrix.js'
 import type { Store } from '../store/db.js'
+import { analyzeFlakes, openHunts, verifiedAt } from './flakes.js'
 import { buildLedger, loadLedgerTests, titleGroupMembers, type LedgerReport, type LedgerTest } from './ledger.js'
 import { countCases } from './replay.js'
 
@@ -46,6 +48,29 @@ export interface Advice {
   command: string
   /** A proposal for a person; an agent does not act on it. */
   forPerson: boolean
+  /** fix-flake: the command that reproduces the failure (or hunts for it when no hunt has named a class). */
+  repro?: string
+}
+
+/** One test of a flake group, with what the latest hunt said about it. */
+export interface AdviseFlakeTest {
+  test: string
+  file: string
+  /** The `flaky` finding id: `bbyu flake repro` and `verify` take it. */
+  finding: string
+  secondsLost: number
+  /** The hunt's class and fix, when a hunt named one. */
+  class: string | null
+  fix: string | null
+}
+
+/** A flake cluster (tests failing in the same runs) or fingerprint group from the flake record. */
+export interface AdviseFlake {
+  kind: 'cluster' | 'fingerprint'
+  fingerprint: string | null
+  runs: number
+  secondsLost: number
+  tests: AdviseFlakeTest[]
 }
 
 export interface AdviseReport {
@@ -85,6 +110,8 @@ export interface AdviseInput {
   deadWeight: { file: string; case: string; project: string; seconds: number }[] | null
   /** The sampled mutant set behind deadWeight. */
   matrix: { setId: number; mutants: number } | null
+  /** Flake groups with their seconds lost; tests verified fixed are left out. */
+  flakes?: AdviseFlake[]
 }
 
 const RUNNER_LANG: Partial<Record<RunnerKind, Lang>> = { exunit: 'elixir', gdunit4: 'gdscript', playwright: 'javascript' }
@@ -115,6 +142,8 @@ interface Hit {
   evidence: string
   /** Arm B, when it is not the working tree: `@variant`. */
   bArm?: string
+  /** fix-flake: its own instruction, proof command, repro and axes. */
+  flake?: { instruction: string; command: string; repro: string; axes: ProofAxis[] }
 }
 
 type Detector = (input: AdviseInput, ctx: { ran: LedgerTest[]; total: number; lang: Lang | null }) => Hit[]
@@ -241,7 +270,36 @@ const dropDeadWeight: Detector = ({ deadWeight, matrix }) => {
   return [{ strategy: 'drop-dead-weight', tests, secondsAtStake: sum(tests), evidence: `${tests.length} test${tests.length === 1 ? '' : 's'} add no kill to the greedy cover of mutant set #${matrix.setId} (${matrix.mutants} sampled mutants)` }]
 }
 
-const DETECTORS: Detector[] = [computeOnce, collapseMatrix, pushDown, isolateParallel, noWait, leanProcess, shardByTime, dropDeadWeight]
+/** The test's case and project, from its `file › case [project]` label. */
+function caseOf(t: AdviseFlakeTest): { case: string; project: string } {
+  const rest = t.test.startsWith(`${t.file} › `) ? t.test.slice(t.file.length + 3) : t.test
+  const m = /^(.*) \[([^\]]+)\]$/.exec(rest)
+  return m ? { case: m[1]!, project: m[2]! } : { case: rest, project: '' }
+}
+
+const fixFlake: Detector = ({ flakes, suite }) =>
+  (flakes ?? []).map((g) => {
+    const lead = g.tests[0]!
+    const classes = [...new Set(g.tests.map((t) => t.class).filter((c): c is string => !!c))]
+    const head = g.kind === 'cluster' ? `${g.tests.length} tests failing in the same runs` : g.tests.length === 1 ? `${lead.test}` : `${g.tests.length} tests with the same failure`
+    const cls = classes.length ? `class ${classes.join(', ')}` : 'no class named yet'
+    const files = [...new Set(g.tests.map((t) => t.file))].sort()
+    const repro = lead.class ? `bbyu flake repro ${lead.finding}` : `bbyu flake hunt --suite ${quote(suite)} --tests ${files.map(quote).join(' ')}`
+    return {
+      strategy: 'fix-flake',
+      tests: g.tests.map((t) => ({ file: t.file, ...caseOf(t), seconds: t.secondsLost })).sort(bySlowest),
+      secondsAtStake: g.secondsLost,
+      evidence: `${head} (${cls}), ${s1(g.secondsLost)} lost to failed attempts and reruns over ${g.runs} run${g.runs === 1 ? '' : 's'}${g.fingerprint ? `; failure ${g.fingerprint}` : ''}`,
+      flake: {
+        instruction: `${lead.fix ? `${lead.fix}. ` : 'Run the repro command first: it names the cause class and keeps a failing and a passing log. '}${strategy('fix-flake').instruction('elixir', null)}`,
+        command: `bbyu flake verify ${lead.finding}`,
+        repro,
+        axes: ['F'],
+      },
+    }
+  })
+
+const DETECTORS: Detector[] = [computeOnce, collapseMatrix, pushDown, isolateParallel, noWait, leanProcess, shardByTime, dropDeadWeight, fixFlake]
 
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`
 
@@ -283,11 +341,12 @@ export function advise(input: AdviseInput, top = Infinity): AdviseReport {
       secondsAtStake: h.secondsAtStake,
       share: h.secondsAtStake !== null && total ? round(h.secondsAtStake / total, 4) : null,
       evidence: h.evidence,
-      instruction: lang ? instruction(s, lang) : `${s.title}.`,
+      instruction: h.flake?.instruction ?? (lang ? instruction(s, lang) : `${s.title}.`),
       construct: idiom?.construct ?? null,
-      ...proof(s.class, input.measurable, input.suite),
-      command: abCommand(input.suite, h.bArm),
+      ...(h.flake ? { axes: h.flake.axes, notMeasurable: [] } : proof(s.class, input.measurable, input.suite)),
+      command: h.flake?.command ?? abCommand(input.suite, h.bArm),
       forPerson: !!s.forPerson,
+      ...(h.flake ? { repro: h.flake.repro } : {}),
     }
   })
   items.sort((a, b) => (b.secondsAtStake ?? -1) - (a.secondsAtStake ?? -1) || a.strategy.localeCompare(b.strategy) || a.evidence.localeCompare(b.evidence))
@@ -321,6 +380,7 @@ const ADVICE_FIELDS: Record<keyof Advice, Check> = {
   notMeasurable: arrayOf(shape({ axis: isAxis, reason: isStr })),
   command: isStr,
   forPerson: (x) => typeof x === 'boolean',
+  repro: (x) => x === undefined || isStr(x),
 }
 
 const REPORT_FIELDS: Record<keyof AdviseReport, Check> = { suite: isStr, runs: arrayOf(isNum), tests: isNum, seconds: isNum, items: Array.isArray }
@@ -354,7 +414,8 @@ export function formatAdvise(reports: AdviseReport[]): string {
       for (const t of a.tests.slice(0, SHOW_TESTS)) L.push(`     ${t.seconds.toFixed(2).padStart(8)} s  ${t.file} › ${t.case}${t.project ? ` [${t.project}]` : ''}`)
       if (a.tests.length > SHOW_TESTS) L.push(`     … ${a.tests.length - SHOW_TESTS} more (--json)`)
       L.push(`   do: ${a.instruction}`)
-      L.push(`   prove: ${a.command}`)
+      if (a.repro) L.push(`   repro: ${a.repro}`)
+      L.push(`   ${a.strategy === 'fix-flake' ? 'verify' : 'prove'}: ${a.command}`)
       const missing = a.notMeasurable.map((n) => n.axis)
       L.push(`   axes: ${a.axes.join(', ')}${missing.length ? ` (not measurable yet: ${missing.join(', ')})` : ''}`)
     })
@@ -397,5 +458,27 @@ export function loadAdviseInput(store: Store, config: BbyuConfig, suite: string,
     measurable: { K, R: countCases(store, suite) > 0 },
     deadWeight,
     matrix: matrix ? { setId: matrix.setId, mutants: matrix.mutants } : null,
+    flakes: adviseFlakes(store, config, suite),
   }
+}
+
+/** The suite's flake groups for advise: verified-fixed tests left out, each test with its latest hunt. */
+export function adviseFlakes(store: Store, config: BbyuConfig, suite: string): AdviseFlake[] {
+  const r = analyzeFlakes(store, suite, { clusterDistance: config.flake.cluster_distance })
+  const verified = verifiedAt(store, suite)
+  const hunts = openHunts(store, suite)
+  return r.groups.flatMap((g) => {
+    const tests = g.tests.filter((t) => t.lastFlip > (verified.get(t.test) ?? -1))
+    if (!tests.length) return []
+    const kept = tests.length === g.tests.length ? g.secondsLost : round(tests.reduce((s, t) => s + t.secondsLost, 0))
+    return [
+      {
+        kind: g.kind,
+        fingerprint: g.fingerprint,
+        runs: g.runs,
+        secondsLost: kept,
+        tests: tests.map((t) => ({ test: t.test, file: t.file, finding: findingId('flaky', `${suite}:${t.test}`), secondsLost: t.secondsLost, class: hunts.get(t.test)?.class ?? null, fix: hunts.get(t.test)?.fix ?? null })),
+      },
+    ]
+  })
 }

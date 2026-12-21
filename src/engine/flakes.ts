@@ -46,6 +46,8 @@ export interface FlakyTest {
   conditions: Condition[]
   /** When the latest flip's run started (ms). */
   lastFlip: number
+  /** Seconds of its failed attempts and passing retries. */
+  secondsLost: number
 }
 
 export interface FlakeGroup {
@@ -58,6 +60,8 @@ export interface FlakeGroup {
   tests: FlakyTest[]
   /** The runs in which any of its tests flipped. */
   runs: number
+  /** Seconds lost to its flips, counted as for the suite. */
+  secondsLost: number
 }
 
 export interface FlakeReport {
@@ -185,13 +189,14 @@ function facts(key: string, file: string, byRun: Map<number, Attempt[]>, runs: M
   if (!flipRuns.size) return null
   const fingerprints = [...fps].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([f]) => f)
   return {
-    test: { test: key, file, flips: flipRuns.size, observations, rate: flipRuns.size / observations, interval: wilson(flipRuns.size, observations), retryPasses, fingerprints, message, conditions: [], lastFlip: Math.max(...[...flipRuns].map((id) => runs.get(id)!.startedAt)) },
+    test: { test: key, file, flips: flipRuns.size, observations, rate: flipRuns.size / observations, interval: wilson(flipRuns.size, observations), retryPasses, fingerprints, message, conditions: [], lastFlip: Math.max(...[...flipRuns].map((id) => runs.get(id)!.startedAt)), secondsLost: round3([...lost.values()].reduce((a, b) => a + b, 0)) },
     flipRuns,
     passRuns,
     lost,
   }
 }
 
+const round3 = (x: number) => Math.round(x * 1000) / 1000
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2))
 
 /**
@@ -265,8 +270,15 @@ function secondsLostIn(flipsIn: Map<number, Set<string>>, all: TestFacts[], atte
   return lost
 }
 
+/** Seconds lost to one group's flips: secondsLostIn over its members alone. */
+function groupLoss(members: TestFacts[], attempts: Map<string, { byRun: Map<number, Attempt[]> }>, runs: Map<number, RunRec>): number {
+  const mine = new Map<number, Set<string>>()
+  for (const f of members) for (const id of f.flipRuns) mine.set(id, (mine.get(id) ?? new Set()).add(f.test.test))
+  return round3(secondsLostIn(mine, members, attempts, runs))
+}
+
 /** Co-failure clusters of two or more tests, then the rest grouped by their failure fingerprint. */
-function buildGroups(all: TestFacts[], threshold: number): FlakeGroup[] {
+function buildGroups(all: TestFacts[], threshold: number, lostBy: (members: TestFacts[]) => number): FlakeGroup[] {
   const groups: FlakeGroup[] = []
   const byFp = new Map<string, TestFacts[]>()
   const runsOf = (members: TestFacts[]) => new Set(members.flatMap((m) => [...m.flipRuns])).size
@@ -283,9 +295,9 @@ function buildGroups(all: TestFacts[], threshold: number): FlakeGroup[] {
     const tests = members.map((m) => m.test)
     const fp = topFingerprint(tests)
     const key = fp ?? 'tests:' + createHash('sha1').update(tests.map((t) => t.test).sort().join('\n')).digest('hex').slice(0, 16)
-    groups.push({ kind: 'cluster', fingerprint: fp, key, tests, runs: runsOf(members) })
+    groups.push({ kind: 'cluster', fingerprint: fp, key, tests, runs: runsOf(members), secondsLost: lostBy(members) })
   }
-  for (const [fp, members] of byFp) groups.push({ kind: 'fingerprint', fingerprint: fp || null, key: fp || 'no-message', tests: members.map((m) => m.test), runs: runsOf(members) })
+  for (const [fp, members] of byFp) groups.push({ kind: 'fingerprint', fingerprint: fp || null, key: fp || 'no-message', tests: members.map((m) => m.test), runs: runsOf(members), secondsLost: lostBy(members) })
   return groups.sort((a, b) => b.tests.length - a.tests.length || b.runs - a.runs || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0) || (a.key < b.key ? -1 : 1))
 }
 
@@ -308,7 +320,7 @@ export function analyzeFlakes(store: Store, suite: string, opts: FlakeOptions): 
 
   const flipsIn = new Map<number, Set<string>>()
   for (const f of all) for (const id of f.flipRuns) flipsIn.set(id, (flipsIn.get(id) ?? new Set()).add(f.test.test))
-  const groups = buildGroups(all, opts.clusterDistance)
+  const groups = buildGroups(all, opts.clusterDistance, (members) => groupLoss(members, attempts, runs))
 
   const repeatRuns = runList.filter((r) => r.tree !== null && perGroup.get(groupOf(r))! > 1).length
   return {
@@ -391,7 +403,7 @@ export function formatFlakes(r: FlakeReport): string {
 }
 
 /** What the latest flake hunt found per test (src/probes/flake.ts), read back from its probe record. */
-interface Hunted {
+export interface Hunted {
   test: string
   file: string
   finding: string
@@ -410,6 +422,18 @@ function latestHunts(store: Store, suite: string, verified: Map<string, number>)
     for (const h of (JSON.parse(row.record) as { results: Hunted[] }).results) if (h.class !== 'unknown' && !(Number(row.at) <= (verified.get(h.test) ?? -1))) out.set(h.test, h)
   }
   return out
+}
+
+/** The cause classes hunts have named in a suite, fixed ones included: tests per class, most first. */
+export function causeClasses(store: Store, suite: string): [string, number][] {
+  const n = new Map<string, number>()
+  for (const h of latestHunts(store, suite, new Map()).values()) n.set(h.class, (n.get(h.class) ?? 0) + 1)
+  return [...n].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+}
+
+/** The latest classed hunt result per test, leaving out tests verified fixed since. */
+export function openHunts(store: Store, suite: string): Map<string, Hunted> {
+  return latestHunts(store, suite, verifiedAt(store, suite))
 }
 
 /** Store the record as measured findings: `flaky` per test, `flaky-cluster` per cluster. A hunt's class and repro stay on the finding. */

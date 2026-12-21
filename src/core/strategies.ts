@@ -135,6 +135,15 @@ export const STRATEGIES: Strategy[] = [
     instruction: (_l, i) => `Build plain values, not stored records, where storage is not the subject, with no cascades and the smallest input that shows the behaviour: ${form(i)}.`,
   },
   {
+    id: 'fix-flake',
+    class: 1,
+    title: "Fix a flake's cause, then verify",
+    need: null,
+    answers: ['flaky', 'flaky-cluster'],
+    instruction: () =>
+      "Read the class and the kept failing and passing logs, run the repro until it fails, fix the cause in the stack's idiom, then run the verify command. A retry, a longer timeout, a sleep, a skip, a looser assertion or a serial setting hides the flake and does not count.",
+  },
+  {
     id: 'drop-dead-weight',
     class: 2,
     title: 'Propose merging a test with no unique kill and no replay catch',
