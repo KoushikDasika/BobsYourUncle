@@ -50,6 +50,33 @@ from two codebases: where the test time goes, what bbyu found, and the A/B runs.
 or let bbyu write it: `bbyu gap report` drafts one with your project's details
 stripped out, and `--send` files it once you say yes.
 
+## How is this different from a mutation testing tool?
+
+A mutation tool answers one question: do the tests catch planted bugs? `bbyu`
+uses that as one instrument to answer another: **did the suite get faster while
+still catching the same bugs?**
+
+- **A verdict, not a score.** A mutation tool prints a kill percentage.
+  `bbyu ab` compares two versions of a suite and says `same-quality-faster`,
+  `quality-lost` or `inconclusive`.
+- **The same bugs, not the same percentage.** The new suite must catch every
+  planted bug the old one caught, on one frozen set. Two suites at 80% can catch
+  different bugs, and a score hides that.
+- **Kills are one check of several.** The others are replays of real bug fixes
+  from your history, test outcomes and flakiness. A suite can keep its mutation
+  score and still get flakier.
+- **Speed is measured, not assumed.** The two suites run in turn, a run on a
+  busy machine is thrown out, and the speed-up comes with a confidence interval.
+- **What each test is worth.** Bugs only this test catches, for each second it
+  costs, so a slow test that catches nothing new stands out.
+- **Guards that need no mutation run.** Lint rules for test code, a check for
+  weakened tests on every diff, flake hunting, and runs on reduced hardware.
+- **Any stack.** It reads Stryker and Muex reports, and plants its own bugs
+  where no such tool exists, as for GDScript.
+
+If all you want to know is how strong your tests are today, a mutation tool
+alone will tell you.
+
 ## Quick start
 
 Node 26 and pnpm to build. The build is one executable that needs neither.
