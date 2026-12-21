@@ -15,11 +15,15 @@
     {
       "text": "8. flake verify takes the rate to rule out from the hunt's repro tally. For TUI bbyu-cb64f that is 2/3, so verify asks for only 3 clean runs. But the test fails 6 of 52 whole-suite runs (11.5%, [5.4-23%]), and ruling that out needs 25 runs. Three clean runs would call a flake fixed that still fails about 1 run in 9. Use the lower Wilson bound of the repro tally, or the test's whole-record rate when that is lower, whichever needs more runs. 9. For ExUnit, the shuffle and seed conditions set --seed N, but every ExUnit run already picks a random seed. Shuffle is therefore not a perturbation for ExUnit, and a separation under it is not evidence of order dependence.",
       "timestamp": "2026-12-21T09:21:11Z"
+    },
+    {
+      "text": "Decisions: (a) verify rules out min(repro point rate, history flip rate); kept the point rate, not the repro's lower Wilson bound, since 2/10 -\u003e 51 runs would over-ask for a hunt-classed repro and the history rate already covers the TUI case (11.5% -\u003e 25 runs). A repro that failed every run still needs 2 passes. (b) ExUnit shuffle: runs under a seed are stored as purpose hunt (history); shuffle is compared with the whole suite in its usual order, and the victim control (rerun [target, pinned file] twice) decides order, so a seed-specific chance separation no longer classes order. (c) A victim whose pinning runs out of budget, or that no single file fails, or that fails with the pinned file after it, is unknown with a note and keeps its repro; no finding is stored from it. (d) bmu coverage findings on the new code acked: exercised via the CLI subprocess, invisible to in-process coverage. 704/704 tests pass.",
+      "timestamp": "2026-12-21T10:24:06Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "flake hunt: keep what every run saw, share whole-suite runs across files",
   "type": "bug",
-  "updated_at": "2026-12-21T10:10:56Z"
+  "updated_at": "2026-12-21T10:24:06Z"
 }
