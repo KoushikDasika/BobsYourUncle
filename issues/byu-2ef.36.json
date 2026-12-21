@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Koushik Dasika",
   "blocked_by": [
     "byu-2ef.34",
     "byu-2ef.35"
@@ -11,8 +11,8 @@
   "labels": [],
   "parent": "byu-2ef",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "bbyu report: a standard, redacted GitHub issue from gap records, and issue forms",
   "type": "feature",
-  "updated_at": "2026-12-21T10:27:05Z"
+  "updated_at": "2026-12-21T13:23:46Z"
 }
