@@ -7,9 +7,15 @@
   "id": "byu-2ef.27",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Scope added from the TUI hunt (byu-2ef.23, ../reports/hh-unit-hunt4.txt): 5. Shuffle and seed conditions run the whole suite, but they are compared with the file-only baseline. A test that fails only inside the suite (from CPU or concurrency) is then classed 'order' at the first shuffle that collects two failures, even though unshuffled whole-suite runs fail too: TUI app_test failed 1/16 in normal order and 5/36 shuffled, and the intervals overlap. Compare order conditions with the whole suite in normal order ('alone'), and class as order only when shuffled runs separate from it. 6. 'provoked' looks only at bbyu flakes history, which leaves hunt runs out, so a test that flipped in unperturbed whole-suite hunt runs is marked provoked. 7. bbyu flake verify needs a hunt repro. A flake found only in history (the persona lock) has no verify command. Allow verify on a history-only flaky finding: rerun the whole suite as-is until the history rate is ruled out (runsToConfirm), capped by flake.verify_max, and say how many runs that needs.",
+      "timestamp": "2026-12-21T09:20:43Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "flake hunt: keep what every run saw, share whole-suite runs across files",
   "type": "bug",
-  "updated_at": "2026-12-21T07:55:37Z"
+  "updated_at": "2026-12-21T09:20:43Z"
 }
