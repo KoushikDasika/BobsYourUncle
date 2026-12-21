@@ -10,9 +10,15 @@
   "id": "byu-2ef.36",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Decisions: (1) The new-issue link prefills the gap-report form field by field (?\u003cid\u003e=value); body+template together is undocumented, so not used. Link capped at 8000 chars, cut at a section boundary with a pointer to --print. (2) Redaction runs patterns (URL, git@, email, paths→\u003cfile-N\u003e.ext tokens, bare filenames) before removing collected secrets, so tokens are never mangled; allowed words (bbyu's own report text) are never removed. (3) Env values are secrets when ≥8 chars or path-like, not all digits. (4) Secrets come from files only (git dirs incl. worktrees via gitdir/commondir, ~/.gitconfig, config, store rows); no process is started for --print. (5) --open/--send refuse without a TTY unless --yes, before reading anything. (6) --send searches by [fingerprint] in title first and comments instead of duplicating; on a missing-label error it retries without labels and says so; gap marked reported with issue_url. (7) Session nudge time persists in hook state (survives the new-session reset); default nudge on, every 7 days. (8) --note adds reporter notes; the gap's local note is never sent. (9) Framework versions read from lockfiles/plugin files only, sanitized. (10) 'Files or runs affected: not recorded' (gap rows don't record them). (11) MCP bbyu_report_draft is print-only, --all when no fingerprint. (12) BBYU_GH overrides the gh path (tests use a marker gh). (13) JSON drafts include sections. (14) --all caps at feedback.max_per_run (5), most frequent first. Never sent a real issue: --send tested only with injected gh.",
+      "timestamp": "2026-12-21T13:40:30Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "bbyu report: a standard, redacted GitHub issue from gap records, and issue forms",
   "type": "feature",
-  "updated_at": "2026-12-21T13:23:46Z"
+  "updated_at": "2026-12-21T13:40:30Z"
 }
