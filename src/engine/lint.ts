@@ -4,8 +4,8 @@ import path from 'node:path'
 import { findConfigFile, type BbyuConfig } from '../core/config.js'
 import { defaultBase } from '../core/git.js'
 import { matchAny, normalizePath } from '../core/glob.js'
-import { autoloadsOf, buildIndex, followable, resPath, type GodotProject } from '../lang/index.js'
-import { foreignTestLanguage, isTestPath, languageOf, parseSource } from '../lang/source.js'
+import { autoloadsOf, buildIndex, followable, importedNames, resPath, type GodotProject } from '../lang/index.js'
+import { foreignTestLanguage, freeFile, isTestPath, languageOf, mapFiles, parseSource, releaseNodes } from '../lang/source.js'
 import { grammarDigest, hasSyntaxError, walk as walkTree } from '../lang/treesitter.js'
 import { noteGap } from '../core/gaps.js'
 import { allows } from '../rules/suppress.js'
@@ -14,7 +14,6 @@ import { IDIOMS, RULE_NEED } from '../rules/idioms.js'
 import { META } from '../rules/registry.js'
 import { nativeSummary, switchedOff, type NativeResult } from '../ingest/lint.js'
 import type { LintResult } from '../rules/format.js'
-import { imports } from '../rules/syntax.js'
 import type { Diagnostic, ParsedFile } from '../rules/types.js'
 import { listFiles } from '../mutate/generate.js'
 import { collectQuarantines, isoDay, quarantineDiagnostics, type Quarantine } from './quarantine.js'
@@ -155,7 +154,10 @@ async function readParsed(root: string, file: string, config: BbyuConfig, cache:
   const text = sources?.get(file) ?? readFileSync(path.join(root, file), 'utf8')
   const parsed = await parseSource(file, text, layerOf(file, config))
   cache.set(file, parsed)
-  if (parsed && hasSyntaxError(parsed.root)) noteParseError(parsed)
+  if (parsed && hasSyntaxError(parsed.root)) {
+    noteParseError(parsed)
+    releaseNodes(parsed)
+  }
   return parsed
 }
 
@@ -175,7 +177,10 @@ function noteParseError(file: ParsedFile): void {
 /** Suppressions marked `fp:` are false positives from the field (PLAN 14.2); the reason stays in the file. */
 function noteFalsePositives(parsed: readonly ParsedFile[]): void {
   for (const f of parsed) {
+    // Most files hold no suppression: do not walk them for it.
+    if (!f.text.includes('bbyu:allow')) continue
     for (const a of allows(f)) if (META.has(a.rule) && /^fp:/i.test(a.reason)) noteGap('rule-false-positive', [a.rule, f.lang], f.lang, 'suppression marked fp:')
+    releaseNodes(f)
   }
 }
 
@@ -204,6 +209,15 @@ export async function lintProject(root: string, config: BbyuConfig, opts: LintOp
   const sources = opts.sources ?? (opts.stdin ? new Map([[stdinFile!, opts.stdin.text]]) : undefined)
   const targets = sources ? [...sources.keys()].sort() : lintTargets(root, config, opts)
   const cache = sharedCache(opts.cache, sources)
+  try {
+    return await lintWith(root, config, opts, sources, targets, cache)
+  } finally {
+    // The caller's cache keeps its trees; the ones parsed for this call alone go.
+    for (const [f, p] of cache) if (p && opts.cache?.get(f) !== p) freeFile(p)
+  }
+}
+
+async function lintWith(root: string, config: BbyuConfig, opts: LintOptions, sources: Map<string, string> | undefined, targets: string[], cache: Map<string, ParsedFile | null>): Promise<LintResult> {
   const godot = godotProjects(root, targets)
   const parsed: ParsedFile[] = []
   for (const t of targets) {
@@ -214,7 +228,7 @@ export async function lintProject(root: string, config: BbyuConfig, opts: LintOp
   const code = await codeFiles(root, config, indexed, godot, cache, sources)
   const index = buildIndex(indexed, godot, code)
   const today = opts.today ?? isoDay(Date.now())
-  const own = parsed.flatMap((f) => lintParsed(f, { ...config, today }, index))
+  const own = mapFiles(parsed, (f) => lintParsed(f, { ...config, today }, index)).flat()
   noteFalsePositives(parsed)
   // Quarantine budgets and config entries need the whole project.
   const whole = !sources && !opts.paths?.length && !opts.changed
@@ -349,7 +363,7 @@ async function codeFiles(root: string, config: BbyuConfig, indexed: ParsedFile[]
 
 /** Code files one indexed file names by module or class. */
 function namedCode(f: ParsedFile, godot: GodotProject[], classesOf: (p: GodotProject) => Map<string, string>): string[] {
-  const names = imports(f).filter((n) => /^[A-Z]/.test(n))
+  const names = importedNames(f, godot).filter((n) => /^[A-Z]/.test(n))
   if (!names.length) return []
   if (f.lang === 'elixir') {
     const mix = /^((?:.*?\/)?)test\//.exec(f.path)?.[1]

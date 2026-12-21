@@ -12,6 +12,7 @@ import { detectFrameworks, detectReports, detectStacks, detectStarters, detectTo
 import { gapFingerprint, noteGap, peekGaps } from '../core/gaps.js'
 import type { ReportFormat } from '../core/model.js'
 import { ParseError, parseReports } from '../ingest/index.js'
+import { freeFiles, mapFiles } from '../lang/source.js'
 import { hasSyntaxError } from '../lang/treesitter.js'
 import { whichOnPath } from '../probes/perturb.js'
 import { META } from '../rules/registry.js'
@@ -173,7 +174,8 @@ function tally(diags: readonly Diagnostic[], key: (d: Diagnostic) => string): Re
 function suiteFacts(suites: readonly DetectedSuite[], frameworks: readonly Framework[], config: BbyuConfig, files: string[], cache: Map<string, ParsedFile | null>): TriageSuite[] {
   return suites.map((s) => {
     const own = testFiles(files, { ...config, suites: { [s.name]: config.suites[s.name]! } })
-    const cases = own.reduce((n, f) => n + (cache.get(f) ? testCases(cache.get(f)!).length : 0), 0)
+    const parsed = own.map((f) => cache.get(f)).filter((f): f is ParsedFile => !!f)
+    const cases = mapFiles(parsed, (f) => testCases(f).length).reduce((n, c) => n + c, 0)
     const evidence = frameworks.find((f) => f.supported && f.cwd === s.cwd && f.name === s.runner)!.evidence
     return { ...s, evidence, testFiles: own.length, cases }
   })
@@ -368,6 +370,7 @@ export async function triage(root: string, opts: TriageOptions = {}): Promise<Tr
   const own = configFile ? loadConfig(root).config : null
   const { pass, cache } = await staticPass(root, config, files, opts.maxStaticFiles ?? MAX_STATIC_FILES)
   const suites = suiteFacts(detected, frameworks, config, files, cache)
+  freeFiles(cache.values())
   const tools = detectTools(root)
   const reports = detectReports(root)
   const which = opts.which ?? ((t: string) => whichOnPath(t))

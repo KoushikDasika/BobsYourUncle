@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import type { BbyuConfig } from '../core/config.js'
 import { median } from '../core/stats.js'
-import { parseSource } from '../lang/source.js'
+import { freeFile, parseSource } from '../lang/source.js'
 import { fileView } from '../rules/testview.js'
 import type { Store } from '../store/db.js'
 
@@ -56,6 +56,7 @@ export async function testSource(root: string, config: BbyuConfig, t: StoredTest
   if (parsed) {
     const c = fileView(parsed).cases.find((x) => x.name === t.name || x.title === title || x.name === `test ${t.name}`)
     source = c ? c.node.text : null
+    freeFile(parsed)
   } else {
     source = text.split('\n').find((l) => l.split(/\s+/).includes(title)) ?? null
   }

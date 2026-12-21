@@ -4,7 +4,7 @@ import type { BbyuConfig, SuiteConfig } from '../core/config.js'
 import { defaultBase, git } from '../core/git.js'
 import { matchAny, normalizePath } from '../core/glob.js'
 import { fileHash } from '../core/hash.js'
-import { isTestPath, languageOf, parseSource } from '../lang/source.js'
+import { freeFile, freeFiles, isTestPath, languageOf, parseSource } from '../lang/source.js'
 import { listFiles } from '../mutate/generate.js'
 import { godotRoot, gdscriptRefs } from '../mutate/map.js'
 import { assertingHelpers } from '../rules/common.js'
@@ -350,6 +350,7 @@ export async function diffReport(root: string, config: BbyuConfig, ref?: string,
     }
   } finally {
     store?.close()
+    freeChanges(changes)
   }
 }
 
@@ -371,11 +372,17 @@ export async function guard(root: string, config: BbyuConfig, commit: string, op
   due()
   const s = split(root, config, commit, to)
   const changes = await testChanges(root, commit, s, due)
-  due()
-  const events = weakened(changes, await suiteExcludes(root, config), { hiding: !!opts.hiding })
-  due()
-  return { findings: await newFindings(root, config, changes), weakened: events }
+  try {
+    due()
+    const events = weakened(changes, await suiteExcludes(root, config), { hiding: !!opts.hiding })
+    due()
+    return { findings: await newFindings(root, config, changes), weakened: events }
+  } finally {
+    freeChanges(changes)
+  }
 }
+
+const freeChanges = (changes: TestFileChange[]) => freeFiles(changes.flatMap((c) => [c.before, c.after]))
 
 /** The guard ran past its deadline; the caller hands it to the background. */
 export class GuardTimeout extends Error {}
@@ -405,7 +412,9 @@ async function suiteExcludes(root: string, config: BbyuConfig): Promise<Set<stri
     const f = path.posix.join(d, 'test/test_helper.exs')
     if (!existsSync(path.join(root, f))) continue
     const parsed = await parseSource(f, readFileSync(path.join(root, f), 'utf8'))
-    if (parsed) for (const k of fileView(parsed).excludes.keys()) out.add(k)
+    if (!parsed) continue
+    for (const k of fileView(parsed).excludes.keys()) out.add(k)
+    freeFile(parsed)
   }
   return out
 }

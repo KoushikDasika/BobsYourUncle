@@ -4,6 +4,7 @@ import { elixirDefines, elixirIsAssert } from '../rules/elixir.js'
 import { gdscriptDefines, gdscriptIsAssert } from '../rules/gdscript.js'
 import { playwrightIsAssert } from '../rules/playwright.js'
 import { descendants, functions, imports } from '../rules/syntax.js'
+import { releaseNodes } from './source.js'
 import type { Node } from './treesitter.js'
 import type { Constant, ExactValue, Lang, ParsedFile, ProjectIndex } from '../rules/types.js'
 import { exactConstants } from '../rules/exact.js'
@@ -59,29 +60,63 @@ export function buildIndex(files: ParsedFile[], godot: GodotProject[] = [], code
   }
   const byPath = (a: ParsedFile, b: ParsedFile) => (a.path < b.path ? -1 : 1)
   for (const f of [...files].sort(byPath)) {
-    for (const name of assertingHelpers(f, IS_ASSERT[f.lang])) asserting[f.lang].add(name)
-    importsOf.set(f.path, f.lang === 'javascript' ? imports(f).map((s) => resolveSpecifier(f.path, s)) : imports(f))
+    const { helpers, imports: names } = factsOf(f, godot)
+    for (const name of helpers) asserting[f.lang].add(name)
+    importsOf.set(f.path, f.lang === 'javascript' ? names.map((s) => resolveSpecifier(f.path, s)) : [...names])
   }
   const seen = new Set<string>()
   for (const f of [...files, ...code].sort(byPath)) {
     if (seen.has(f.path)) continue
     seen.add(f.path)
-    for (const n of definitions(f, godot)) define(n, f.path)
-    const consts = constantsOf(f)
-    if (consts.length) constants.set(f.path, consts)
-    const values = new Map<string, Node>()
-    CONSTANTS[f.lang](f.root, (name, value) => {
-      if (name && value && !values.has(name)) values.set(name, value)
-    })
-    const ex = exactConstants(f.lang, values)
-    if (ex.size) exact.set(f.path, ex)
+    const facts = factsOf(f, godot)
+    for (const n of facts.defines) define(n, f.path)
+    if (facts.constants.length) constants.set(f.path, facts.constants)
+    if (facts.exact.size) exact.set(f.path, facts.exact)
   }
   return { asserting, imports: importsOf, defines, autoloads: new Set(godot.flatMap((g) => g.autoloads)), constants, exact }
 }
 
-function definitions(f: ParsedFile, godot: GodotProject[]): string[] {
+/** What the index takes from one file: strings and numbers, no nodes. */
+interface FileFacts {
+  /** The file's `res://` path the definitions were read with. */
+  res: string | null
+  helpers: ReadonlySet<string>
+  imports: readonly string[]
+  defines: string[]
+  constants: Constant[]
+  exact: Map<string, ExactValue>
+}
+
+/** Read once per parsed file, so indexing the same files again (`bbyu gap selftest`) walks none of them. */
+const factsCache = new WeakMap<ParsedFile, FileFacts>()
+
+function factsOf(f: ParsedFile, godot: GodotProject[]): FileFacts {
+  const res = resPath(f.path, godot)
+  const hit = factsCache.get(f)
+  if (hit?.res === res) return hit
+  const values = new Map<string, Node>()
+  CONSTANTS[f.lang](f.root, (name, value) => {
+    if (name && value && !values.has(name)) values.set(name, value)
+  })
+  const facts: FileFacts = {
+    res,
+    helpers: assertingHelpers(f, IS_ASSERT[f.lang]),
+    imports: imports(f),
+    defines: definitions(f, res),
+    constants: constantsOf(f),
+    exact: exactConstants(f.lang, values),
+  }
+  factsCache.set(f, facts)
+  releaseNodes(f)
+  return facts
+}
+
+/** What a file imports, as `imports` gives it, from the facts kept for the index. */
+export const importedNames = (f: ParsedFile, godot: GodotProject[]): readonly string[] => factsOf(f, godot).imports
+
+function definitions(f: ParsedFile, res: string | null): string[] {
   if (f.lang === 'elixir') return elixirDefines(f)
-  if (f.lang === 'gdscript') return gdscriptDefines(f, resPath(f.path, godot))
+  if (f.lang === 'gdscript') return gdscriptDefines(f, res)
   return [f.path.replace(/\.[cm]?[jt]sx?$/, ''), ...functions(f).map((fn) => `fn:${fn.name}`)]
 }
 
@@ -124,7 +159,7 @@ const CONSTANTS: Record<Lang, (root: Node, add: AddConstant) => void> = {
 /** Project-relative files a file imports that bbyu can follow: relative JS specifiers and `res://` paths. */
 export function followable(file: ParsedFile, godot: GodotProject[]): string[] {
   const out: string[] = []
-  for (const s of imports(file)) {
+  for (const s of importedNames(file, godot)) {
     if (file.lang === 'javascript' && s.startsWith('.')) out.push(resolveSpecifier(file.path, s))
     else if (file.lang === 'gdscript' && s.startsWith('res://')) {
       const root = godot.find((g) => resPath(file.path, [g]) !== null)?.root

@@ -1,6 +1,6 @@
 import type { BbyuConfig } from '../core/config.js'
 import { matchAny, normalizePath } from '../core/glob.js'
-import { isTestPath } from '../lang/source.js'
+import { isTestPath, releaseNodes } from '../lang/source.js'
 import { settingsFor } from '../rules/engine.js'
 import { coversTest, quarantineMarks, quarantineMessage, quarantineProblem, type Quarantine, type QuarantineMark } from '../rules/quarantine.js'
 import { META, presetSeverity } from '../rules/registry.js'
@@ -35,6 +35,7 @@ export function collectQuarantines(parsed: ParsedFile[], config: BbyuConfig, tod
   const out: Quarantine[] = []
   for (const f of parsed) {
     for (const { node: _node, ...m } of quarantineMarks(f)) out.push({ ...m, suite: suiteOfFile(f.path, config), problem: quarantineProblem(m, today) })
+    releaseNodes(f)
   }
   for (const [suite, s] of Object.entries(config.suites)) {
     for (const e of s.quarantine) {

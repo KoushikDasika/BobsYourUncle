@@ -15,6 +15,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Nomination } from '../claims/nominations.js'
 import { loadConfig, type BbyuConfig } from '../core/config.js'
+import { freeFiles } from '../lang/source.js'
 import { lintProject, lintTargets } from '../engine/lint.js'
 import { buildIndex } from '../lang/index.js'
 import { languageOf } from '../lang/source.js'
@@ -111,6 +112,7 @@ export async function selftest(target: string, opts: { rules?: string[]; maxFile
   const unknown = rules.filter((r) => !INJECTED_RULES.includes(r))
   if (unknown.length) throw new SelftestError(`no injector for ${unknown.join(', ')} (have: ${INJECTED_RULES.join(', ')})`)
   const tmp = mkdtempSync(path.join(os.tmpdir(), 'bbyu-selftest-'))
+  const cache = new Map<string, ParsedFile | null>()
   try {
     copyTree(abs, tmp)
     if (existsSync(path.join(abs, '.bbyu', 'config.yaml'))) {
@@ -119,7 +121,6 @@ export async function selftest(target: string, opts: { rules?: string[]; maxFile
     }
     const config = measuringConfig(tmp, rules)
     const measured = new Set(rules)
-    const cache = new Map<string, ParsedFile | null>()
     const clean = (await lintProject(tmp, config, { cache })).diagnostics.filter((d) => measured.has(d.rule))
     const files = lintTargets(tmp, config, {})
     const sampled = spread(files, opts.maxFiles ?? 40)
@@ -156,6 +157,7 @@ export async function selftest(target: string, opts: { rules?: string[]; maxFile
       }),
     }
   } finally {
+    freeFiles(cache.values())
     rmSync(tmp, { recursive: true, force: true })
   }
 }

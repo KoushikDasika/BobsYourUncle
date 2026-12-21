@@ -8,7 +8,7 @@ import { git } from '../core/git.js'
 import type { RunStatus, TestStatus } from '../core/model.js'
 import { bootstrapRatioOfMedians, median, type RatioEstimate } from '../core/stats.js'
 import { normalizePath } from '../core/glob.js'
-import { parseSource } from '../lang/source.js'
+import { freeFiles, parseSource } from '../lang/source.js'
 import type { ParsedFile } from '../rules/types.js'
 import { defaultProfile, runSuite, type RunOptions } from '../runners/run.js'
 import type { AppliedProfile } from '../runners/profile.js'
@@ -496,7 +496,9 @@ export async function treeQuarantines(tree: string, config: BbyuConfig, suite: s
     if (p) parsed.push(p)
   }
   const file = findConfigFile(tree)
-  return collectQuarantines(parsed, config, today, file ? normalizePath(path.relative(tree, file)) : 'bbyu.config.yaml').filter((q) => q.suite === suite && !q.problem)
+  const list = collectQuarantines(parsed, config, today, file ? normalizePath(path.relative(tree, file)) : 'bbyu.config.yaml')
+  freeFiles(parsed)
+  return list.filter((q) => q.suite === suite && !q.problem)
 }
 
 /** Tests reported in either arm that a quarantine covers, and every test with an open `flaky` finding. */
