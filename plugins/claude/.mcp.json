@@ -1,1 +1,1 @@
-{ "mcpServers": { "bbyu": { "command": "bbyu", "args": ["mcp"] } } }
+{ "mcpServers": { "bbyu": { "command": "bbyu", "args": ["harness", "mcp"] } } }

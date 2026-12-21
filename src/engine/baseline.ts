@@ -6,7 +6,7 @@ import type { NativeResult } from '../ingest/lint.js'
 import { lintProject } from './lint.js'
 
 /**
- * `bbyu scan`, `findings`, `ack`, `baseline`, `check`: the lint diagnostics
+ * `bbyu finding scan`, `findings`, `ack`, `baseline`, `check`: the lint diagnostics
  * as findings in the store, with a baseline and acks, so an agent sees what
  * got worse and not the debt it inherited.
  */
@@ -128,7 +128,7 @@ export class FindingError extends Error {}
 /** Hide a finding at its current value, with the reason recorded. */
 export function ack(store: Store, id: string, reason: string, now = Date.now()): StoredFinding {
   const f = storedFindings(store).find((x) => x.id === id)
-  if (!f) throw new FindingError(`no finding ${id}; run bbyu scan first`)
+  if (!f) throw new FindingError(`no finding ${id}; run bbyu finding scan first`)
   if (!reason.trim()) throw new FindingError('ack needs a reason')
   store.db.prepare('INSERT INTO acks (finding_id, reason, value, at) VALUES (?, ?, ?, ?) ON CONFLICT (finding_id) DO UPDATE SET reason = excluded.reason, value = excluded.value, at = excluded.at').run(id, reason.trim(), f.value, now)
   return { ...f, ack: { reason: reason.trim(), value: f.value } }

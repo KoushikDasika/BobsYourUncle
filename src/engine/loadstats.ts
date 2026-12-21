@@ -399,7 +399,7 @@ export function associationText(r: MetricResult, fmt: (x: number) => string): st
   return `${r.label}: AUC ${r.auc!.toFixed(2)} [${r.low!.toFixed(2)}–${r.high!.toFixed(2)}], Holm p ${r.p! < 0.001 ? '< 0.001' : r.p!.toFixed(3)} over ${r.fail} failing and ${r.pass} passing observations: an association, not a proven cause${at}`
 }
 
-/** One subject's lines in `bbyu flakes --load`. */
+/** One subject's lines in `bbyu flake list --load`. */
 function subjectLines(s: SubjectLoad): string[] {
   const L = [`  ${s.kind === 'cluster' ? 'cluster ' : ''}${s.subject}: ${s.verdict ?? 'no verdict'}`]
   if (s.tooFew) L.push(`    too few observations: has ${s.tooFew.fail} failing and ${s.tooFew.pass} passing with samples, needs ${s.tooFew.needs} of each`)

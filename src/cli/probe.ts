@@ -1,4 +1,4 @@
-/** `bbyu probe hermetic|order|pollution|display|memo --suite S` (PLAN 6.2, and 6.3 for memo). */
+/** `bbyu probe hardware|hermetic|order|pollution|display|memo --suite S` (PLAN 6.2, and 6.3 for memo), and `bbyu flake hunt|repro|verify|nominate`. */
 import { loadConfig, type BbyuConfig } from '../core/config.js'
 import { formatDisplay, probeDisplay } from '../probes/display.js'
 import { formatHermetic, probeHermetic } from '../probes/hermetic.js'
@@ -23,19 +23,6 @@ const PROBES: Record<(typeof PROBE_KINDS)[number], Probe> = {
   display: (root, store, config, suite, _seeds, alone) => probeDisplay(root, store, config, suite, { alone }).then(both(formatDisplay)),
   memo: (root, store, config, suite) => probeMemo(root, store, config, suite).then(both(formatMemo)),
 }
-
-export const PROBE_USAGE = `  probe hardware [--suite S] [--profiles a,b,c] [--reps N] [--json]
-                             run the whole suite under each hardware profile, most hardware first
-                             (N runs each, default 2); per test the fail rate per profile, and the
-                             weakest profile it survived. A failure at or above ci_profile is a
-                             flaky finding; below it, headroom. Stops descending past flake.sweep_stop
-  probe hermetic|order|pollution|display|memo [--suite S] [--seeds K] [--alone] [--json]
-                             runtime probes: no network or disk (bwrap), shuffled order with
-                             victim and polluter, state left behind, which suites pass headless,
-                             results cases recompute (probe.memo). Findings are measured (docs/PROBES.md).
-                             display --alone runs each file alone headless; display resumes from
-                             earlier runs of the same clean commit
-`
 
 /** `--seeds` (order only, a whole number) and `--alone` (display only). */
 function probeFlags(kind: string, seeds: string | undefined, alone: boolean): number | undefined {
@@ -72,23 +59,26 @@ function pickSuite(config: BbyuConfig, only: string | undefined): string {
   return suite
 }
 
-export async function probeCommand({ args, root, io }: { args: Args; root: string; io: { out: (s: string) => void } }): Promise<number> {
+/** The probes `bbyu probe` runs, hardware first: one subcommand each. */
+export const PROBES_RUN = ['hardware', ...PROBE_KINDS] as const
+
+export async function probeCommand({ args, root, io }: { args: Args; root: string; io: { out: (s: string) => void } }, kind: (typeof PROBES_RUN)[number]): Promise<number> {
   const only = args.opt('--suite')
   const seeds = args.opt('--seeds')
   const json = args.flag('--json')
   const alone = args.flag('--alone')
   const profiles = args.opt('--profiles')
   const reps = args.opt('--reps')
-  const [kind, ...extra] = args.positionals()
+  const extra = args.positionals()
   if (kind === 'hardware' && !extra.length && seeds === undefined && !alone) return hardwareCommand({ only, profiles, reps, json }, root, io)
   if (profiles !== undefined || reps !== undefined) throw new UsageError('--profiles and --reps go with probe hardware')
-  if (!kind || !(PROBE_KINDS as readonly string[]).includes(kind) || extra.length) throw new UsageError(`probe takes one of: hardware, ${PROBE_KINDS.join(', ')}`)
+  if (kind === 'hardware' || extra.length) throw new UsageError(`probe takes one of: hardware, ${PROBE_KINDS.join(', ')}`)
   const k = probeFlags(kind, seeds, alone)
   const { config } = loadConfig(root)
   const suite = pickSuite(config, only)
   const store = new Store(root)
   try {
-    const r = await PROBES[kind as (typeof PROBE_KINDS)[number]](root, store, config, suite, k, alone)
+    const r = await PROBES[kind](root, store, config, suite, k, alone)
     io.out(json ? JSON.stringify(r.report, null, 2) + '\n' : r.text)
     return 0
   } finally {
@@ -96,28 +86,12 @@ export async function probeCommand({ args, root, io }: { args: Args; root: strin
   }
 }
 
-export const FLAKE_USAGE = `  flake hunt [--suite S] [--tests <file[:name]>...] [--changed] [--budget SECONDS] [--reps N] [--json]
-                             run flaky tests under the conditions that provoke each cause class
-                             (twice, order, CPU, parallel copies, zone and clock, seed, sandbox);
-                             name the class and keep a repro. Targets default to open flaky findings
-  flake repro <id> [--reps N] [--json]
-                             rerun a hunt's repro condition and print its shell command
-  flake verify <id> [--json] rerun the repro on the working tree until it rules out the recorded
-                             fail rate (twice for an always-failing repro; flake.verify_max at most);
-                             refuses a change that only hides the flake (retry, timeout, sleep, skip,
-                             loosened assertion, serial module). Closes the finding on success
-  flake nominate <id> --class C --model M [--critique TEXT] [--json]
-                             (needs \`inference: on\`) nominate a cause class for a flake no hunt classed;
-                             bbyu runs that class's perturbations and shows the class only when they
-                             reproduce the failure. Exit 1 when they do not: the nomination stays hidden
-`
+export const FLAKE_ACTIONS = ['hunt', 'repro', 'verify', 'nominate'] as const
 
-export async function flakeCommand({ args, root, io }: { args: Args; root: string; io: { out: (s: string) => void } }): Promise<number> {
-  const sub = args.shift()
+export async function flakeCommand({ args, root, io }: { args: Args; root: string; io: { out: (s: string) => void } }, sub: (typeof FLAKE_ACTIONS)[number]): Promise<number> {
   const json = args.flag('--json')
   const { config } = loadConfig(root)
   const reps = args.int('--reps', config.flake.reps, 1)
-  if (sub !== 'hunt' && sub !== 'repro' && sub !== 'verify' && sub !== 'nominate') throw new UsageError('flake takes hunt, repro, verify or nominate')
   if (sub === 'nominate') return nominate(args, root, config, json, io)
   const store = new Store(root)
   try {

@@ -1,4 +1,4 @@
-/** The options of `bbyu ab`, read and checked; shared by the command and by `bbyu advise`'s tests of the commands it prints. */
+/** The options of `bbyu ab`, read and checked; shared by the command and by `bbyu suite advise`'s tests of the commands it prints. */
 import { parseArm, type ArmSpec } from '../engine/ab.js'
 import { UsageError, type Args } from './args.js'
 

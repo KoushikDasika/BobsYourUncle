@@ -89,7 +89,7 @@ matrix is affordable there because the target is a handful of tests.
 gates was nearly worthless on both pilots. A gate keeps only its last report per
 worktree, and a red gate is rerun until it passes, so what survives is mostly
 passes on trees run once: 22 of 31 ingested runs. The floors came out between
-53% and 78%, and the one flake found came from three `bbyu run --reps 3` runs,
+53% and 78%, and the one flake found came from three `bbyu suite run --reps 3` runs,
 not from history. Ingesting continuously means keeping every gate report as it
 is written, the red ones above all, not collecting what is left afterwards. A
 failure on a tree run only once, or with no tree, is outside the record. One
@@ -151,7 +151,7 @@ whole-suite condition once for all files. A test that is not a target but
 failed is listed as "also failed", with its runs and a message. Runs under
 no perturbation (the file alone, the whole suite in its usual order, and an
 ExUnit suite under a given seed) are stored as purpose `hunt` and count as
-history in `bbyu flakes`, so `provoked` is decided after the hunt with them.
+history in `bbyu flake list`, so `provoked` is decided after the hunt with them.
 
 ## 5. Reproduce and attribute
 
@@ -244,7 +244,7 @@ rule reads yet.
   `playwright/prefer-web-first-assertions` and `playwright/no-networkidle`.
 - At turn end, a background hunt on changed tests with a budget in seconds.
   Report only, three lines at most.
-- `bbyu prime` names the cause classes this repo has shown and the idiom that
+- `bbyu harness prime` names the cause classes this repo has shown and the idiom that
   fixes each, before the agent writes a test.
 - New tests do not block until they have a set number of clean runs (PLAN 13.5).
 
@@ -254,7 +254,7 @@ named with `--tests`, rather than `--changed` against the default branch: a
 branch's earlier turns were hunted already, and a 60-second budget is better
 spent on this turn's files. A test file no run has reported yet is one
 whole-file target. Runs hold their suite in `.bbyu/holds/` while they run, which
-is how the hook sees another bbyu run. A clean hunt adds no note; `bbyu diff`
+is how the hook sees another bbyu run. A clean hunt adds no note; `bbyu change diff`
 shows it, with the rate it rules out.
 
 **As found (byu-2ef.23).** On the pilots, 26 flake-rule diagnostics were read
@@ -292,7 +292,7 @@ an `if` branch. A timer await does not count. This removed the one false
 
 ## 9. Measures
 
-Added to the suite card and to `bbyu flakes`:
+Added to the suite card and to `bbyu flake list`:
 
 - flaky run rate: runs on an unchanged tree that failed where another passed;
 - per test: flip rate with its interval and the number of observations;
@@ -352,7 +352,7 @@ logs, run the repro, fix the cause in the idiom, run verify.
   average also carries the hunt's own previous run, so a long hunt can stop
   itself.
 - Gate output that is not a structured report cannot be ingested. ExUnit's
-  text output is one such case: only a JUnit file (or `bbyu run`) gets ExUnit
+  text output is one such case: only a JUnit file (or `bbyu suite run`) gets ExUnit
   history in.
 - A `playwright-list` log kept each failure's title but not its error, so
   failures could not be grouped. Since byu-2ef.28 each numbered failure block
@@ -399,7 +399,7 @@ hardware and watching it fail is the proof.
   Associations are reported for foreign load, or they would be circular.
 - Each test gets the load in its own time window, from start times in the
   report. A run-level average hides a spike that lasted one test.
-- CI runs that bbyu does not start are covered by `bbyu sample -- <command>`.
+- CI runs that bbyu does not start are covered by `bbyu suite sample -- <command>`.
 - Missing data reads `not measured`, never zero.
 
 ### 14.2 Correlate
@@ -464,7 +464,7 @@ hardware and watching it fail is the proof.
 
 - Named profiles: a core count or share, a CPU quota, a memory cap, an IO
   limit, a busy GPU. `ci_profile` names what CI really has.
-- `bbyu run --profile`, `bbyu ab --profile`, and a sweep,
+- `bbyu suite run --profile`, `bbyu ab --profile`, and a sweep,
   `bbyu probe hardware`, that walks from full hardware down and reports, per
   test, the fail rate at each level and the weakest level it survived.
 - A failure at or above the CI profile is a real flake with the profile as its
@@ -492,7 +492,7 @@ hardware and watching it fail is the proof.
   partition resolves to its disk. `cgroup.controllers` of
   `user@<uid>.service` says which controllers can be used. Each part the
   machine cannot apply is listed with its reason (tool missing, controller
-  not delegated) and skipped. `bbyu run` applies the rest. `bbyu ab` and the
+  not delegated) and skipped. `bbyu suite run` applies the rest. `bbyu ab` and the
   sweep refuse such a profile, since a verdict naming hardware it did not run
   on would be false.
 - *Timeout.* The default factor is one over the CPU share of the parts
@@ -526,13 +526,13 @@ hardware and watching it fail is the proof.
 - *CI.* At or above `ci_profile` means that level has at least the CI
   profile's hardware on every resource. Such a failure is a `flaky` finding,
   severity medium, kept as a hunt-shaped result so that `bbyu flake repro`
-  reruns the whole suite under the profile. `bbyu flakes` keeps it open
+  reruns the whole suite under the profile. `bbyu flake list` keeps it open
   without a flip in history. A failure only below CI is `provoked`, shown in
   the sweep and in headroom, never a finding. There is no `info` severity.
   Without `ci_profile`, every failure is provoked.
 - *Headroom* is the weakest level that stayed green with every level above
   it on every resource green too. It is stored with each sweep (probe kind
-  `hardware`). `bbyu flakes` prints it and how it moved: SHRANK (the suite
+  `hardware`). `bbyu flake list` prints it and how it moved: SHRANK (the suite
   now needs more hardware), grew, moved (to a level on another resource) or
   unchanged.
 - *Refusals.* A sweep does not start above `ab.max_load`, or while another
@@ -651,7 +651,7 @@ profile to hold is the busy host, not a runner size.
   caller's uid:gid), `env` (variable names only, never values), `network`
   (`host`), `gpu` (`none` or `all`), and `args`. A profile can set
   `backend: container` on its own. The built-in `container-full` (no limit)
-  exists only under the container backend. `bbyu doctor` says the backend is
+  exists only under the container backend. `bbyu repo doctor` says the backend is
   off, or checks the engine, the cgroup version and driver, each limit, the
   GPU device, the image, and containers a run left behind. `doctor --profile P`
   prints the create command, and `--probe` starts the image and prints the
@@ -676,7 +676,7 @@ profile to hold is the busy host, not a runner size.
   the quota throttled. `throttled_usec` sums over each CPU's run queue, so
   over wall time it can exceed 1 and was not used. The raw milliseconds are
   kept beside it (`throttled_ms`). It is stored per run and per sample, and
-  `bbyu flakes --load` tests it like any load metric, with scope `limit`.
+  `bbyu flake list --load` tests it like any load metric, with scope `limit`.
 - **Where the cgroup is read.** The container's first process's
   `/proc/<pid>/cgroup`, under `BBYU_CGROUP_ROOT` (default `/sys/fs/cgroup`).
   When the host cannot read it, `exec` in the container reads it every
@@ -715,7 +715,7 @@ profile to hold is the busy host, not a runner size.
   and `bbyu flake repro` resolve the image to its id once, so every run and
   repro command names the id, not the tag.
 - **Not compared.** Headroom is not compared with a sweep on another backend
-  or in another image, and the sweep and `bbyu flakes` say why. Flips are
+  or in another image, and the sweep and `bbyu flake list` say why. Flips are
   counted only between runs of one backend and image. In `bbyu ab`, both arms
   run in one image id. When the two trees would build different images, the
   experiment is refused; `--image <image>` pins one for both.

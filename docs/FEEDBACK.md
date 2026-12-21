@@ -2,23 +2,23 @@
 
 bbyu notes its own shortcomings where it meets them: a runner it cannot run, a
 report element it skips, a rule that is wrong. That is the gap record (PLAN
-14.2). `bbyu report` turns a gap into a GitHub issue that looks the same every
+14.2). `bbyu gap report` turns a gap into a GitHub issue that looks the same every
 time, so issues can be counted, de-duplicated and turned into tests (PLAN
 14.3).
 
 ## Sending one
 
 ```sh
-bbyu gaps                                   # what is recorded here
-bbyu report <fingerprint>                   # print the issue and a pre-filled link; sends nothing
-bbyu report <fingerprint> --open            # ask, then open the link in the browser
-bbyu report <fingerprint> --send            # show the body, ask, then file it with gh
-bbyu report --all                           # the open gaps seen most (feedback.max_per_run, default 5)
-bbyu report <fp> --include-snippet <finding id>   # add the lines that finding flagged, at most 30
-bbyu report <fp> --note "<your words>"      # fill "Notes from the reporter"
+bbyu gap list                                   # what is recorded here
+bbyu gap report <fingerprint>                   # print the issue and a pre-filled link; sends nothing
+bbyu gap report <fingerprint> --open            # ask, then open the link in the browser
+bbyu gap report <fingerprint> --send            # show the body, ask, then file it with gh
+bbyu gap report --all                           # the open gaps seen most (feedback.max_per_run, default 5)
+bbyu gap report <fp> --include-snippet <finding id>   # add the lines that finding flagged, at most 30
+bbyu gap report <fp> --note "<your words>"      # fill "Notes from the reporter"
 ```
 
-With no fingerprint and a terminal, `bbyu report` offers each open gap in
+With no fingerprint and a terminal, `bbyu gap report` offers each open gap in
 turn. `--open` and `--send` ask before anything leaves the machine. Without a
 terminal they refuse unless `--yes` is given. Nothing else in bbyu sends
 anything: no hook, no gate, no MCP tool (`bbyu_report_draft` only drafts), and
@@ -32,14 +32,14 @@ for the pre-filled link to fill its fields.
 searches the repository's issues, open and closed, for the fingerprint in the
 title. If one exists, it adds a comment with the new environment and counts,
 and creates nothing. `--print` and `--open` print that search link so you can
-check first. After a send the gap is `reported`, `bbyu gaps` shows the
+check first. After a send the gap is `reported`, `bbyu gap list` shows the
 issue's link, and the gap is not offered again.
 
 ## The issue
 
 Title: `[<fingerprint>] <one line>`. Labels: `gap`, `kind:<kind>`,
 `stack:<stack>` when the gap names one, and `from-bbyu-report`. When the
-repository lacks a label, `gh` refuses the whole issue; `bbyu report` then
+repository lacks a label, `gh` refuses the whole issue; `bbyu gap report` then
 files it without labels and says so.
 
 The body has these sections, in this order. They are the fields of the

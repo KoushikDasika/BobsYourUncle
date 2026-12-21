@@ -132,7 +132,7 @@ const RUNNER_MUTATOR: Record<string, string> = { exunit: 'muex', playwright: 'st
 const under = (cwd: string, file: string) => cwd === '.' || file === cwd || file.startsWith(`${cwd}/`)
 const dirOf = (file: string) => path.posix.dirname(file)
 
-/** The config triage reasons with: the starter config `bbyu init` would write for the detected suites, on the recommended rules. */
+/** The config triage reasons with: the starter config `bbyu repo init` would write for the detected suites, on the recommended rules. */
 export function triageConfig(suites: readonly DetectedSuite[]): BbyuConfig {
   return parseConfig(starterConfig([...suites]), 'triage')
 }
@@ -193,7 +193,7 @@ function lintCell(s: TriageSuite, tools: readonly Tool[]): Cell {
 function mutationCell(s: TriageSuite, tools: readonly Tool[]): Cell {
   if (s.runner === 'gdunit4') return { level: 'yes', why: 'built-in GDScript mutator' }
   const mutator = RUNNER_MUTATOR[s.runner]!
-  if (tools.some((t) => t.kind === 'mutation' && t.name === mutator && nearSuite(s, t))) return { level: 'yes', why: `${mutator} report via bbyu ingest` }
+  if (tools.some((t) => t.kind === 'mutation' && t.name === mutator && nearSuite(s, t))) return { level: 'yes', why: `${mutator} report via bbyu suite ingest` }
   return { level: 'partial', why: `K needs a ${mutator} report or a mutants list` }
 }
 
@@ -274,7 +274,7 @@ function headline(store: Store, config: BbyuConfig, s: TriageSuite, purpose: 'tr
 }
 
 function notMeasured(s: TriageSuite, why: string): TimeFacts {
-  return { suite: s.name, label: 'not measured', source: null, reports: [], tests: null, seconds: null, top1Share: null, slowestFiles: [], why, next: `bbyu triage --run, or bbyu init then bbyu run --suite ${s.name}` }
+  return { suite: s.name, label: 'not measured', source: null, reports: [], tests: null, seconds: null, top1Share: null, slowestFiles: [], why, next: `bbyu triage --run, or bbyu repo init then bbyu suite run ${s.name}` }
 }
 
 interface Measure {
@@ -337,11 +337,11 @@ function ladder(suites: readonly TriageSuite[], time: readonly TimeFacts[], hasC
   const name = s?.name ?? '<suite>'
   const per = (k: string) => (t?.seconds != null ? `${k} × ${secsText(t.seconds)} s` : `${k} runs`)
   const rungs: Omit<Rung, 'step'>[] = [
-    ...(hasConfig ? [] : [{ command: 'bbyu init', does: 'write bbyu.config.yaml with the suites above', cost: 'seconds', label: 'static' as const }]),
-    { command: `bbyu run --suite ${name}`, does: 'record a run with its conditions', ...runCost },
-    { command: `bbyu ledger --suite ${name}`, does: 'where the time goes, by test, file and layer', cost: 'seconds, from the store', label: 'static' },
+    ...(hasConfig ? [] : [{ command: 'bbyu repo init', does: 'write bbyu.config.yaml with the suites above', cost: 'seconds', label: 'static' as const }]),
+    { command: `bbyu suite run ${name}`, does: 'record a run with its conditions', ...runCost },
+    { command: `bbyu suite ledger --suite ${name}`, does: 'where the time goes, by test, file and layer', cost: 'seconds, from the store', label: 'static' },
     { command: `bbyu flake hunt --suite ${name}`, does: 'rerun under perturbations to find order, time and load flakes', cost: `${per('about 10')}, up to flake.budget`, label: runCost.label },
-    { command: `bbyu mutate --suite ${name}`, does: 'the kill matrix: which tests catch which mutants', cost: `${per('up to 200')} of the affected tests`, label: runCost.label },
+    { command: `bbyu quality mutate --suite ${name}`, does: 'the kill matrix: which tests catch which mutants', cost: `${per('up to 200')} of the affected tests`, label: runCost.label },
     { command: `bbyu ab --suite ${name} --a HEAD --b WORKTREE`, does: 'prove a change faster at the same quality', cost: per('2 × 5'), label: runCost.label },
   ]
   return rungs.map((r, i) => ({ step: i + 1, ...r }))

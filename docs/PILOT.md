@@ -10,7 +10,7 @@ and [examples/overdrive.bbyu.config.yaml](../examples/overdrive.bbyu.config.yaml
 
 | Pilot | Commit scanned | Where the ledger came from |
 |---|---|---|
-| hooray-harness | `7a7225b1e` (origin/main, 2026-12-20, the deployed release) | ExUnit: one `bbyu run unit` in the clone. Playwright: the three gate logs of v3.11.0 and v3.11.1 (2026-12-17 and 18), ingested as `playwright-list` |
+| hooray-harness | `7a7225b1e` (origin/main, 2026-12-20, the deployed release) | ExUnit: one `bbyu suite run unit` in the clone. Playwright: the three gate logs of v3.11.0 and v3.11.1 (2026-12-17 and 18), ingested as `playwright-list` |
 | hooray-games, Overdrive | `d30f34a` (origin/main, 2026-12-19) | GdUnit4: the 8 shard reports of the gate run of 2026-12-20 on `7938c9e` (9 commits past origin/main), merged into one run. Journeys: three passing gate logs from 2026-12-18 and 19 |
 
 The host had 20 cores and a load average of 2.6 to 8.6 throughout, shared with
@@ -89,7 +89,7 @@ ledger left it out.
 
 ## 2. Static findings
 
-`bbyu scan` on each clone. The tables give every rule, as files and
+`bbyu finding scan` on each clone. The tables give every rule, as files and
 diagnostics (`bbyu lint --format json`); a finding is one rule in one file.
 
 | Rule | harness, bbyu alone | harness, with Credo and ESLint | Overdrive |
@@ -139,7 +139,7 @@ Overdrive (all 34 `change-detector` findings among them).
 | `wall-clock` | Overdrive | 1 | 1 | `Date.now()` in a watchdog that fails a wait after 60 real seconds; the budget itself is counted in game ticks |
 | `sleep` | harness | 1 | 1 | A deliberate slow hook double that exercises a timeout, already marked `credo:disable-for-next-line LexCredo.Check.Warning.NoProcessSleepInTests`. bbyu does not read Credo's comment; with Credo as a source the finding is gone, because Credo's own check honours it |
 | `sleep` | Overdrive | 1 | 1 | `OS.delay_msec(250)` simulates a stalled frame, the input of the test, not a wait |
-| `shared-setup` | Overdrive | 1 | 1 | `checkpoint_test.gd`'s `before()` plays one ride and records it once; the cases only read the records. This is the compute-once construct `bbyu advise` recommends (PLAN 13.7) |
+| `shared-setup` | Overdrive | 1 | 1 | `checkpoint_test.gd`'s `before()` plays one ride and records it once; the cases only read the records. This is the compute-once construct `bbyu suite advise` recommends (PLAN 13.7) |
 | `global-state` | harness | 1 | 1 | A module variable in `cache.spec.js` that `afterEach` empties after every test |
 | `generated-count` | Overdrive | 8 | 1 | `partner_loss_test.gd` steps 30 frames twice and is reported as 60 rows: short frame loops (32 or fewer) count as rows. 3 more are true but inflated: a pair of rides compared (`gauntlet_test.gd`, 48 rows for 3 × 8 scenarios), a list of UI nodes checked (`attract_test.gd`), 3 frames per step (`partner_scene_test.gd`, 8,064 rows where the case sweeps 4 sizes × 2 areas × 2 times × 2 sides × 21 steps). 4 are true scenario matrices (`balance_test.gd`: 2 ranks × 7 kinds × 4 guns) |
 | `subprocess` | harness | 4 | 0 | True: `System.cmd("git", ...)` in tests of code that drives git. The cost is real; the advice to fake it only fits where git is not the point |
@@ -175,7 +175,7 @@ shrinks to 2 × 3 for the same reason: its 5-step loop only sets clocks.
 
 ### What the native sources showed
 
-- Running Credo inside `bbyu scan` first failed: `mix` printed compiler output
+- Running Credo inside `bbyu finding scan` first failed: `mix` printed compiler output
   and a logger line holding `[debug]` before the JSON, and the parser started
   at that bracket. ESLint got the literal `{files}`. Both were fixed here: the
   report is now the first line starting with `{` or `[` from which the output
@@ -230,7 +230,7 @@ if the 17 display files were sharded on their own. That is an experiment for
 Suite `od-balance`: `tests/unit/balance_test.gd` alone (15 cases, 16 results
 with a parameterised case; 127.8 s of test time, 132.7 s wall), mutants from
 `scripts/core/**/*.gd` (57 files). Frozen set: 200 mutants (`mutate.cap`),
-seed 1. `bbyu mutate --matrix --sample 16` then `bbyu ledger --value`: every
+seed 1. `bbyu quality mutate --matrix --sample 16` then `bbyu suite ledger --value`: every
 test run on each sampled mutant, with no early stop.
 
 | | Sample A (path order, before the fix) | Sample B (seeded file order) |
@@ -288,7 +288,7 @@ None is implemented.
    26 s replay whole boss fights per stage). B: a `before()` that plays each
    stage's fight once into a read-only Dictionary, each case asserting one
    property against it. `bbyu ab --suite od-unit --a HEAD --b WORKTREE`.
-   At stake: up to 188 s of the 279 (bbyu advise, compute-once).
+   At stake: up to 188 s of the 279 (bbyu suite advise, compute-once).
 2. **Harness contrast tests reduced to distinct colour pairs.** Suite `e2e`.
    A: today's 312 `* * passes color contrast` tests (391.8 s, 52.5% of the
    suite). B: one test per distinct foreground and background pair across the
@@ -321,7 +321,7 @@ Rule follow-ups found by this pilot (tickets under `byu-2ef`):
 - `wall-clock`: do not flag now shifted by an offset, or two readings
   subtracted.
 - `ingest`: take several shard reports as one run (since byu-2ef.26:
-  `bbyu ingest reports/shard_*/report_1/results.xml --suite od-unit --format junit`).
+  `bbyu suite ingest reports/shard_*/report_1/results.xml --suite od-unit --format junit`).
 - `advise`: a finding in another suite's test file under the same cwd was
   counted as a suite-wide setting (od-web got a `no-wait` for a GdUnit file).
   Fixed here.

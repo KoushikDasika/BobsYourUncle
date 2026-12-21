@@ -20,7 +20,7 @@ import { listFiles } from '../mutate/generate.js'
 import { collectQuarantines, isoDay, quarantineDiagnostics, type Quarantine } from './quarantine.js'
 
 /**
- * `bbyu lint` and `bbyu scan`: find the files, read and parse them, build the
+ * `bbyu lint` and `bbyu finding scan`: find the files, read and parse them, build the
  * project index, and run the pure engine. Needs no store and writes nothing;
  * what it cannot handle it notes as a gap (src/core/gaps.ts) for the CLI to record.
  */
@@ -34,9 +34,9 @@ export interface LintOptions {
   changed?: boolean
   /** Lint this text as the file `filename` instead of reading the disk. */
   stdin?: { text: string; filename: string }
-  /** Lint these files with these texts instead of what is on disk: `bbyu diff` lints the base version this way. */
+  /** Lint these files with these texts instead of what is on disk: `bbyu change diff` lints the base version this way. */
   sources?: Map<string, string>
-  /** Parsed files to reuse across calls (`bbyu selftest` lints one changed file many times). Files in `sources` are always parsed afresh. */
+  /** Parsed files to reuse across calls (`bbyu gap selftest` lints one changed file many times). Files in `sources` are always parsed afresh. */
   cache?: Map<string, ParsedFile | null>
   /** Native linter diagnostics (`collectNative`): mapped ones join the result, and switch bbyu's own rule off where their tool covered the file. */
   native?: NativeResult

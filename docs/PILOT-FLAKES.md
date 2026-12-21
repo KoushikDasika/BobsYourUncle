@@ -23,7 +23,7 @@ at a time.
 Where the runs came from:
 
 - **`unit`.** The pilot's own JUnit run of 2026-12-20 on `7a7225b1e`, plus three
-  `bbyu run unit --reps 3` runs on the clone's HEAD. The gate keeps ExUnit
+  `bbyu suite run unit --reps 3` runs on the clone's HEAD. The gate keeps ExUnit
   output only as a text log, which bbyu cannot ingest (section 5). The four
   text logs show one red gate: release-3.11.0 on `74e4ec89` (2026-12-17 01:56)
   had 4 failures. The rerun on the same commit at 02:03 was killed before its
@@ -50,7 +50,7 @@ section 2 came from bbyu's own repeated runs, not from history.
 
 Three hooray-harness unit tests flipped on one tree (`bab53f7a`, the clone's
 HEAD). The evidence is 52 whole-suite runs of that tree: three from
-`bbyu run unit --reps 3` and 49 made by three hunts, plus the hunts'
+`bbyu suite run unit --reps 3` and 49 made by three hunts, plus the hunts'
 file-only runs. **The suite failed 8 of 52 whole-suite runs (15.4%,
 [8.0–27.5%]) with nothing changed.** That is about one gate run in seven. No
 Overdrive GdUnit4 test and no harness Playwright test flipped, but their floors
@@ -101,7 +101,7 @@ the session tests. It never reached the other three files (section 5).
 The journeys ran through bbyu for the first time: a fresh Web export, then
 the gate's Playwright run on the GPU renderer (the od-web suite in
 [examples/overdrive.bbyu.config.yaml](../examples/overdrive.bbyu.config.yaml)).
-There was one `bbyu run od-web`, then a hunt: 3 baseline runs and 2 runs of
+There was one `bbyu suite run od-web`, then a hunt: 3 baseline runs and 2 runs of
 `--repeat-each 2`. That is 9 executions of each journey, all on tree `d30f34a`,
 which is identical to `94a10ad`, where the gate passed all three on
 2026-12-19.
@@ -239,7 +239,7 @@ recorded in [FLAKINESS.md](FLAKINESS.md).
 - **It repeats whole-suite runs for every file.** Five target files at about
   65 s per whole-suite run spent the 2,400 s budget on two files. Three files
   got no baseline.
-- **`bbyu flakes` leaves hunt runs out.** 49 unperturbed whole-suite runs held
+- **`bbyu flake list` leaves hunt runs out.** 49 unperturbed whole-suite runs held
   7 of the 8 flips, and none of them reached the flake record.
 - **It classed the TUI flake as `order`.** Shuffled whole-suite runs were
   compared with the file-only baseline, not with whole-suite runs in plain

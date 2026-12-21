@@ -63,6 +63,11 @@ export class Args {
     return out
   }
 
+  /** What is left to read, as given. */
+  peek(): readonly string[] {
+    return [...this.rest]
+  }
+
   /** Fail when anything is left unread. */
   done(allowPositionals = false) {
     const unknown = this.rest.find((a) => a.startsWith('--') && a !== '--')

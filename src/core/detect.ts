@@ -2,7 +2,7 @@
  * What a repository holds, read from its files without running anything
  * (PLAN 14.1): the test frameworks, supported or not, with the evidence for
  * each; the suites bbyu would configure; how tests are started today; reports
- * already on disk; the native linters and mutation tools set up. `bbyu init`
+ * already on disk; the native linters and mutation tools set up. `bbyu repo init`
  * and `bbyu triage` both read it, so they agree on the suites.
  */
 import { type Dirent, closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs'

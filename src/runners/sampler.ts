@@ -602,7 +602,7 @@ export function summarize(samples: readonly Sample[], sampleMs: number): LoadSum
   return { sample_ms: sampleMs, samples: samples.length, metrics }
 }
 
-/** `CPU 62% (foreign 30%), CPU pressure 12%, GPU 94% (foreign 94%)`: one line for `bbyu run`. */
+/** `CPU 62% (foreign 30%), CPU pressure 12%, GPU 94% (foreign 94%)`: one line for `bbyu suite run`. */
 export function loadLine(summary: LoadSummary): string {
   const m = summary.metrics
   const pct = (x: number | undefined) => (x === undefined ? '?' : `${Math.round(x * 100)}%`)
@@ -678,7 +678,7 @@ export function gpuUtilNow(bin = process.env.BBYU_NVIDIA_SMI ?? 'nvidia-smi'): n
   return xs.length ? Math.max(...xs) : null
 }
 
-/** Which metrics this machine can sample, for `bbyu doctor`. */
+/** Which metrics this machine can sample, for `bbyu repo doctor`. */
 export function capabilities(proc: ProcReader = procReader(), gpuBin = process.env.BBYU_NVIDIA_SMI ?? 'nvidia-smi', which: (t: string) => boolean = onPath): { metric: string; ok: boolean; why: string }[] {
   const has = (rel: string) => proc.read(rel) !== null
   const gpu = gpuBin !== 'none' && gpuBin !== '' && which(gpuBin)

@@ -143,13 +143,13 @@ export interface IoLimits {
 export interface FeedbackConfig {
   /** `selftest --target` records a `rule-miss` gap for a rule whose recall there is under this. */
   min_recall: number
-  /** Where `bbyu report` files issues (`owner/name`); null for package.json's repository. */
+  /** Where `bbyu gap report` files issues (`owner/name`); null for package.json's repository. */
   repo: string | null
   /** The session-start hook's line about open gaps. */
   nudge: 'on' | 'off'
   /** That line at most once in this many days. */
   nudge_days: number
-  /** `bbyu report --all` takes at most this many gaps. */
+  /** `bbyu gap report --all` takes at most this many gaps. */
   max_per_run: number
 }
 
@@ -558,7 +558,7 @@ function containerFields(c: Ctx, key: string, o: Obj, p: ProfileConfig) {
   if (o.network !== undefined) p.network = str(c, `${key}.network`, o.network)
 }
 
-/** `feedback` (PLAN 14): gaps and `bbyu report`. */
+/** `feedback` (PLAN 14): gaps and `bbyu gap report`. */
 function feedbackSection(c: Ctx, raw: unknown, into: FeedbackConfig) {
   section(c, 'feedback', raw, into, {
     min_recall: (k, v) => num(c, k, v, 0, 1),

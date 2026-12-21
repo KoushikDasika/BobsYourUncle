@@ -24,7 +24,7 @@ describe('Stryker mutation-testing-report-schema', () => {
 
   it('imports with its killedBy links into the store', async () => {
     const root = tempDir()
-    const r = await bbyu(root, 'ingest', path.join(FIX, 'stryker.json'), '--suite', 'js', '--format', 'stryker')
+    const r = await bbyu(root, 'suite', 'ingest', path.join(FIX, 'stryker.json'), '--suite', 'js', '--format', 'stryker')
     expect(r.stderr).toBe('')
     expect(r.stdout).toBe('mutant set #1 (stryker): 5 mutants, 2 killed, 3 kill(s) linked to a test\n')
     const s = new Store(root)

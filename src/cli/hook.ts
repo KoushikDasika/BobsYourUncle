@@ -19,7 +19,7 @@ import { reportHint } from './report.js'
 import { countOpenGaps } from '../store/gaps.js'
 
 /**
- * `bbyu hook <event> --harness <name>`: one contract, thin adapters. Reads the
+ * `bbyu harness hook <event> --harness <name>`: one contract, thin adapters. Reads the
  * harness's JSON on stdin and prints that harness's envelope. Report only: it
  * never blocks and never exits non-zero. The payloads and envelopes are
  * recorded per harness in docs/HARNESSES.md.
@@ -39,9 +39,9 @@ export const BUDGET_MS = 2000
 export interface HookDeps {
   /** How long post-tool may spend before handing the guard to the background. */
   budgetMs?: number
-  /** Start `bbyu hook guard` detached; it leaves its notes for the next prompt. */
+  /** Start `bbyu harness hook guard` detached; it leaves its notes for the next prompt. */
   background?: (root: string, harness: Harness) => void
-  /** Start `bbyu hook hunt` detached: the turn-end flake hunt of changed tests. */
+  /** Start `bbyu harness hook hunt` detached: the turn-end flake hunt of changed tests. */
   hunt?: (root: string, harness: Harness) => void
   /** The host's 1-minute load average. */
   load?: () => number
@@ -162,7 +162,7 @@ function fresh(state: HookState, r: GuardResult): string[] {
 function capped(lines: string[]): string[] {
   if (lines.length <= MAX_LINES) return lines
   const out = lines.slice(0, MAX_LINES)
-  out[MAX_LINES - 1] += ` (and ${lines.length - MAX_LINES} more: run \`bbyu diff\`)`
+  out[MAX_LINES - 1] += ` (and ${lines.length - MAX_LINES} more: run \`bbyu change diff\`)`
   return out
 }
 
@@ -194,7 +194,7 @@ async function sessionStart(root: string, payload: Record<string, unknown>, now:
 
 /**
  * The line about open gaps, at most once in feedback.nudge_days and never with
- * feedback.nudge: off. It only says that `bbyu report` exists: the hook sends nothing.
+ * feedback.nudge: off. It only says that `bbyu gap report` exists: the hook sends nothing.
  */
 function gapNudge(root: string, config: BbyuConfig, now: number): string | null {
   if (config.feedback.nudge === 'off' || !existsSync(path.join(root, '.bbyu', 'bbyu.db'))) return null
@@ -303,7 +303,7 @@ function turnEnd(root: string, harness: Harness, deps: HookDeps): string {
   const files = jobs.reduce((n, j) => n + j.files.length, 0)
   const what = `${files} changed test file${files === 1 ? '' : 's'}`
   if (load > config.ab.max_load) state.pending.push(`bbyu flake hunt not started on ${what}: host load ${load.toFixed(1)} is above ab.max_load ${config.ab.max_load}`)
-  else if (held.length) state.pending.push(`bbyu flake hunt not started on ${what}: another bbyu run holds suite ${held.join(', ')}`)
+  else if (held.length) state.pending.push(`bbyu flake hunt not started on ${what}: another bbyu process holds suite ${held.join(', ')}`)
   else {
     const queued = state.hunts.length > 0
     state.hunts = mergeJobs(state.hunts, jobs)
@@ -353,14 +353,17 @@ async function backgroundHunt(root: string): Promise<string> {
   return ''
 }
 
+/** The words after bbyu's own argv that run its hook (PLAN 15); installed hooks and the detached runs use them. */
+export const HOOK_WORDS = ['harness', 'hook'] as const
+
 const BIN = fileURLToPath(new URL('../../bin/bbyu.js', import.meta.url))
 
 function spawnGuard(root: string, harness: Harness): void {
-  spawn(process.execPath, [BIN, 'hook', 'guard', '--harness', harness], { cwd: root, detached: true, stdio: 'ignore' }).unref()
+  spawn(process.execPath, [BIN, ...HOOK_WORDS, 'guard', '--harness', harness], { cwd: root, detached: true, stdio: 'ignore' }).unref()
 }
 
 function spawnHunt(root: string, harness: Harness): void {
-  spawn(process.execPath, [BIN, 'hook', 'hunt', '--harness', harness], { cwd: root, detached: true, stdio: 'ignore' }).unref()
+  spawn(process.execPath, [BIN, ...HOOK_WORDS, 'hunt', '--harness', harness], { cwd: root, detached: true, stdio: 'ignore' }).unref()
 }
 
 function logError(root: string, event: string, e: unknown): void {

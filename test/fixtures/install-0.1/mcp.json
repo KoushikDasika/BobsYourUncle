@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "bbyu": {
+      "command": "bbyu",
+      "args": [
+        "mcp"
+      ]
+    }
+  }
+}

@@ -117,7 +117,7 @@ export function upsertMeasured(store: Store, suite: string, found: MeasuredFindi
   return out
 }
 
-/** Keep a probe's full result, for `bbyu advise` and the pilot report. */
+/** Keep a probe's full result, for `bbyu suite advise` and the pilot report. */
 export function saveProbe(store: Store, kind: ProbeKind, suite: string, record: unknown, now = Date.now()): number {
   return Number(store.db.prepare('INSERT INTO probes (kind, suite, at, record) VALUES (?,?,?,?)').run(kind, suite, now, JSON.stringify(record)).lastInsertRowid)
 }

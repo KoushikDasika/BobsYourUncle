@@ -86,7 +86,7 @@ async function report(root: string, argv: string[], deps: ReportDeps = forbidden
   return { code, out, err }
 }
 
-describe('bbyu report', () => {
+describe('bbyu gap report', () => {
   afterEach(() => {
     delete process.env.BBYU_CANARY
     vi.restoreAllMocks()
@@ -188,7 +188,7 @@ describe('bbyu report', () => {
     expect(r.out).toContain('  the link is cut before notes: too long for a URL; paste the rest from the body above')
     const link = /^new issue: (\S+)$/m.exec(r.out)![1]!
     expect(link.length).toBeLessThanOrEqual(8000)
-    expect(decodeURIComponent(link)).toContain(`&notes=(cut: too long for a link; bbyu report --print ${fp('crash')} prints it)`)
+    expect(decodeURIComponent(link)).toContain(`&notes=(cut: too long for a link; bbyu gap report --print ${fp('crash')} prints it)`)
     // A smaller limit cuts from that section on: never a section in half.
     const issue = JSON.parse((await report(root, ['--json', fp('crash')])).out)[0] as Issue
     const full = issueUrl('o/r', issue).url
@@ -236,7 +236,7 @@ describe('bbyu report', () => {
     const again = await report(root, ['--send', '--yes', fp('crash')], gh)
     expect(calls.map((c) => c[2])).toEqual(['list', 'comment'])
     expect(calls[1]!.slice(1, 6)).toEqual(['issue', 'comment', '7', '--repo', 'KoushikDasika/BobsYourUncle'])
-    expect(bodyFile).toMatch(/^Seen again by bbyu report\.\n\n### bbyu version and commit\n\n.*\n\n### Environment\n\n- OS: [^]*### Counts\n\n1 occurrence; first seen/)
+    expect(bodyFile).toMatch(/^Seen again by bbyu gap report\.\n\n### bbyu version and commit\n\n.*\n\n### Environment\n\n- OS: [^]*### Counts\n\n1 occurrence; first seen/)
     expect(again.out).toContain(`commented on the existing issue for ${fp('crash')}: https://github.com/KoushikDasika/BobsYourUncle/issues/7`)
     // A reported gap is not offered again.
     existing = []
@@ -301,7 +301,7 @@ describe('bbyu report', () => {
   it('says so when there is no open gap', async () => {
     const root = toyProject()
     expect((await bbyu(root, 'run', 'toy')).code).toBe(0)
-    expect((await report(root, ['--all'])).out).toBe('no open gaps to report (bbyu gaps; a reported gap is not offered again)\n')
+    expect((await report(root, ['--all'])).out).toBe('no open gaps to report (bbyu gap list; a reported gap is not offered again)\n')
   })
 
   it('sends to feedback.repo when set', async () => {
@@ -321,13 +321,13 @@ describe('bbyu report', () => {
 })
 
 describe('the hint about open gaps', () => {
-  const HINT = /11 open gaps: bbyu report drafts an issue for each, and sends nothing unless you send it/
+  const HINT = /11 open gaps: bbyu gap report drafts an issue for each, and sends nothing unless you send it/
 
-  it('ends bbyu doctor and bbyu triage when gaps are open', async () => {
+  it('ends bbyu repo doctor and bbyu triage when gaps are open', async () => {
     const { root } = await canaryProject()
     expect((await bbyu(root, 'doctor')).stdout.trimEnd().split('\n').at(-1)).toMatch(HINT)
-    expect((await bbyu(root, 'triage')).stdout.trimEnd().split('\n').at(-1)).toMatch(/\d+ open gaps?: bbyu report drafts an issue for each/)
-    expect((await bbyu(toyProject(), 'doctor')).stdout).not.toContain('bbyu report')
+    expect((await bbyu(root, 'triage')).stdout.trimEnd().split('\n').at(-1)).toMatch(/\d+ open gaps?: bbyu gap report drafts an issue for each/)
+    expect((await bbyu(toyProject(), 'doctor')).stdout).not.toContain('bbyu gap report')
   })
 
   it('appears at session start at most once in feedback.nudge_days, and never with nudge off', async () => {

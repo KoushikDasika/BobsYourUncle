@@ -3,8 +3,9 @@ import type { Readable, Writable } from 'node:stream'
 import { GAP_KINDS } from '../core/gaps.js'
 
 /**
- * `bbyu mcp`: a Model Context Protocol server over stdio (newline-delimited
- * JSON-RPC 2.0). Each tool runs one bbyu command in-process and returns its
+ * `bbyu harness mcp`: a Model Context Protocol server over stdio (newline-delimited
+ * JSON-RPC 2.0). Each tool runs one bbyu command in-process, in its current
+ * spelling (the table in cli/commands.ts), and returns its
  * output as text, so the agent that hosts the server does any inference and
  * bbyu needs no model key.
  */
@@ -28,7 +29,7 @@ export const TOOLS: Tool[] = [
     name: 'bbyu_prime',
     description: 'Start-of-task brief: what each suite costs, the budgets, the active test rules, top findings, and the tests that already reach the files you name.',
     inputSchema: schema({ files: { type: 'array', items: { type: 'string' }, description: 'Files you are about to change, relative to the repo root.' } }),
-    argv: (a) => ['prime', ...(Array.isArray(a.files) && a.files.length ? ['--files', ...a.files.filter((f): f is string => typeof f === 'string')] : [])],
+    argv: (a) => ['harness', 'prime', ...(Array.isArray(a.files) && a.files.length ? ['--files', ...a.files.filter((f): f is string => typeof f === 'string')] : [])],
   },
   {
     name: 'bbyu_triage',
@@ -36,18 +37,18 @@ export const TOOLS: Tool[] = [
     inputSchema: schema({}),
     argv: () => ['triage', '--json'],
   },
-  { name: 'bbyu_status', description: 'One-line summary: suites, tests, runs, open findings and open gaps.', inputSchema: schema({}), argv: () => ['status'] },
+  { name: 'bbyu_status', description: 'One-line summary: suites, tests, runs, open findings and open gaps.', inputSchema: schema({}), argv: () => ['repo', 'status'] },
   {
     name: 'bbyu_findings',
     description: 'Scan the test files and list findings. new=true lists only those above the baseline.',
     inputSchema: schema({ new: { type: 'boolean', description: 'Only findings that are new since the baseline.' } }),
-    argv: (a) => ['findings', ...(a.new === true ? ['--new'] : [])],
+    argv: (a) => ['finding', 'list', ...(a.new === true ? ['--new'] : [])],
   },
   {
     name: 'bbyu_explain',
     description: 'Explain a finding id (bbyu-xxxxx) or a rule id: what it catches, why, and the fix in this stack.',
     inputSchema: schema({ target: str('A finding id or a rule id.') }, ['target']),
-    argv: (a) => ['explain', String(a.target ?? '')],
+    argv: (a) => ['finding', 'explain', String(a.target ?? '')],
   },
   {
     name: 'bbyu_ack',
@@ -56,23 +57,23 @@ export const TOOLS: Tool[] = [
       { id: str('The finding id.'), reason: str('Why it is intentional, or why it is wrong.'), false_positive: { type: 'boolean', description: 'The finding is wrong: also record it as a rule-false-positive gap.' } },
       ['id', 'reason'],
     ),
-    argv: (a) => ['ack', ...(a.false_positive === true ? ['--false-positive'] : []), String(a.id ?? ''), String(a.reason ?? '')],
+    argv: (a) => ['finding', 'ack', ...(a.false_positive === true ? ['--false-positive'] : []), String(a.id ?? ''), String(a.reason ?? '')],
   },
   {
     name: 'bbyu_gaps',
     description: 'What bbyu could not handle here (the gap record): unsupported runners and languages, parse errors, lost report data, unmeasured axes, false positives, misses, crashes. all=true includes dismissed gaps.',
     inputSchema: schema({ all: { type: 'boolean', description: 'Include dismissed gaps.' } }),
-    argv: (a) => ['gaps', '--json', ...(a.all === true ? ['--all'] : [])],
+    argv: (a) => ['gap', 'list', '--json', ...(a.all === true ? ['--all'] : [])],
   },
   {
     name: 'bbyu_report_draft',
     description:
-      'Draft the redacted GitHub issue for a gap (or for the open gaps seen most): title, labels, body, a pre-filled link and a search link. JSON. It only drafts: sending an issue is for a person, with bbyu report --send.',
+      'Draft the redacted GitHub issue for a gap (or for the open gaps seen most): title, labels, body, a pre-filled link and a search link. JSON. It only drafts: sending an issue is for a person, with bbyu gap report --send.',
     inputSchema: schema({
       fingerprint: str('A gap fingerprint from bbyu_gaps; leave out for the open gaps seen most.'),
       snippet: str('A finding id whose flagged lines (at most 30) go in the Evidence section; only when the person asked for it.'),
     }),
-    argv: (a) => ['report', '--print', '--json', ...opt('--include-snippet', a.snippet), ...(typeof a.fingerprint === 'string' && a.fingerprint ? [a.fingerprint] : ['--all'])],
+    argv: (a) => ['gap', 'report', '--print', '--json', ...opt('--include-snippet', a.snippet), ...(typeof a.fingerprint === 'string' && a.fingerprint ? [a.fingerprint] : ['--all'])],
   },
   {
     name: 'bbyu_gap_add',
@@ -92,13 +93,13 @@ export const TOOLS: Tool[] = [
     name: 'bbyu_ledger',
     description: 'Measured cost of a suite: time concentration, slowest tests and files, layers, sizes and generated-test groups.',
     inputSchema: schema({ suite: str('The suite; every suite when left out.'), top: { type: 'integer', minimum: 1, description: 'How many slowest tests and files to list.' } }),
-    argv: (a) => ['ledger', ...opt('--suite', a.suite), ...opt('--top', a.top)],
+    argv: (a) => ['suite', 'ledger', ...opt('--suite', a.suite), ...opt('--top', a.top)],
   },
   {
     name: 'bbyu_flakes',
     description: 'The flake record from stored runs: tests that passed and failed on the same code, flip rates with 95% intervals, seconds lost, co-failure clusters and conditions, and how strong a clean result is (the detection floor). The load block says whether each flaky test or cluster fails more under the CPU, GPU or memory load sampled during its runs (an association with an AUC and a verdict, never a proven cause), and the suite’s flaky run rate by load.',
     inputSchema: schema({ suite: str('The suite; every suite when left out.') }),
-    argv: (a) => ['flakes', '--load', ...opt('--suite', a.suite)],
+    argv: (a) => ['flake', 'list', '--load', ...opt('--suite', a.suite)],
   },
   {
     name: 'bbyu_flake_hunt',
@@ -136,7 +137,7 @@ export const TOOLS: Tool[] = [
     name: 'bbyu_diff',
     description: 'Verdict on the change against a ref (default: the merge base): seconds added, new findings, weakened tests, and what new tests kill.',
     inputSchema: schema({ ref: str('The git ref to compare against.') }),
-    argv: (a) => ['diff', ...(typeof a.ref === 'string' && a.ref ? [a.ref] : [])],
+    argv: (a) => ['change', 'diff', ...(typeof a.ref === 'string' && a.ref ? [a.ref] : [])],
   },
   {
     name: 'bbyu_ab_last',
@@ -149,39 +150,39 @@ export const TOOLS: Tool[] = [
     description:
       'Hot spots mapped to speed-up strategies, slowest stake first: the tests, the seconds at stake, the native construct to use in this stack, and the bbyu ab command (with the axes it must measure) that would prove the change kept quality. A hypothesis, not a saving; it never proposes removing a test.',
     inputSchema: schema({ suite: str('The suite; every suite when left out.'), top: { type: 'integer', minimum: 1, description: 'At most this many items per suite.' } }),
-    argv: (a) => ['advise', ...opt('--suite', a.suite), ...opt('--top', a.top)],
+    argv: (a) => ['suite', 'advise', ...opt('--suite', a.suite), ...opt('--top', a.top)],
   },
   {
     name: 'bbyu_claims_pending',
     description:
       'Tests with no claim for their current source, with that source and the claim format (needs inference: on). Read each test and answer with bbyu_claims_set: given, when, observable, and the code files it pins down.',
     inputSchema: schema({ suite: str('The suite; needed when there are several.'), limit: { type: 'integer', minimum: 1, description: 'At most this many tests.' } }),
-    argv: (a) => ['claims', 'pending', '--json', ...opt('--suite', a.suite), ...opt('--limit', a.limit)],
+    argv: (a) => ['quality', 'claims', 'pending', '--json', ...opt('--suite', a.suite), ...opt('--limit', a.limit)],
   },
   {
     name: 'bbyu_claims_set',
     description: 'Store claims you wrote for pending tests. Each: {test, source_hash, given, when, observable, files, model}. A claim on changed source is refused.',
     inputSchema: schema({ suite: str('The suite; needed when there are several.'), claims: { type: 'array', items: { type: 'object' }, description: 'The claims, as bbyu_claims_pending describes them.' } }, ['claims']),
-    argv: (a) => ['claims', 'set', ...opt('--suite', a.suite), '--data', JSON.stringify(a.claims ?? [])],
+    argv: (a) => ['quality', 'claims', 'set', ...opt('--suite', a.suite), '--data', JSON.stringify(a.claims ?? [])],
   },
   {
     name: 'bbyu_claims_pairs',
     description: 'Claims that read alike, the dearer test first, each with the yes or no question to answer through bbyu_claims_judge. cross_layer keeps pairs from two different layers.',
     inputSchema: schema({ suite: str('The suite; needed when there are several.'), cross_layer: { type: 'boolean', description: 'Only pairs whose tests sit in different declared layers.' } }),
-    argv: (a) => ['claims', 'pairs', '--json', ...opt('--suite', a.suite), ...(a.cross_layer === true ? ['--cross-layer'] : [])],
+    argv: (a) => ['quality', 'claims', 'pairs', '--json', ...opt('--suite', a.suite), ...(a.cross_layer === true ? ['--cross-layer'] : [])],
   },
   {
     name: 'bbyu_claims_judge',
-    description: 'Your answers to pair questions: [{input_hash, same: yes|no, critique, model}]. A yes is a hidden nomination until `bbyu claims convict` confirms it; a pair is never judged twice.',
+    description: 'Your answers to pair questions: [{input_hash, same: yes|no, critique, model}]. A yes is a hidden nomination until `bbyu quality claims convict` confirms it; a pair is never judged twice.',
     inputSchema: schema({ suite: str('The suite; needed when there are several.'), answers: { type: 'array', items: { type: 'object' }, description: 'One answer per pair.' } }, ['answers']),
-    argv: (a) => ['claims', 'judge', ...opt('--suite', a.suite), '--data', JSON.stringify(a.answers ?? [])],
+    argv: (a) => ['quality', 'claims', 'judge', ...opt('--suite', a.suite), '--data', JSON.stringify(a.answers ?? [])],
   },
   {
     name: 'bbyu_weak_oracle',
     description:
       'Propose the bug a test\'s name promises to catch: {test, source_hash, model, mutant: {file, start: {line, column}, end: {line, column}, replacement}}. bbyu runs the test on it; it is a finding only if the test stays green.',
     inputSchema: schema({ suite: str('The suite; needed when there are several.'), proposal: { type: 'object', description: 'The test and the bug, as above.' } }, ['proposal']),
-    argv: (a) => ['claims', 'weak-oracle', ...opt('--suite', a.suite), '--data', JSON.stringify(a.proposal ?? {})],
+    argv: (a) => ['quality', 'claims', 'weak-oracle', ...opt('--suite', a.suite), '--data', JSON.stringify(a.proposal ?? {})],
   },
 ]
 

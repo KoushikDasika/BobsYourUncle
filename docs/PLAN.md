@@ -167,7 +167,7 @@ code must be identical, or the experiment is restricted to files that are.
   the first kill. That is enough for K.
 - The full kill matrix (every test against every mutant) is a separate,
   sampled, nightly job. It feeds unique kills and the budget curve.
-  `bbyu mutate --matrix [--sample N]` runs each mutant's mapped test files in
+  `bbyu quality mutate --matrix [--sample N]` runs each mutant's mapped test files in
   one run with no early stop and stores a row per test that ran, under a
   `matrix:<tree>@<variant>` context kept apart from early-stop kills.
   Subsuming mutants are found by dynamic subsumption (classes of equal kill
@@ -200,12 +200,12 @@ groups, mutation score on changed lines, dead-weight seconds (time in tests
 that add no kill to the greedy cover; advisory, §4.6), confirmed duplicates,
 polluters, flake count, and the budget curve (kill score kept at 25%, 50% and 75% of the time).
 
-Verdict on a change (`bbyu diff <ref>`): seconds added per gate; whether each
+Verdict on a change (`bbyu change diff <ref>`): seconds added per gate; whether each
 new test kills a mutant in the changed code that no existing test kills;
 changed lines whose mutants all survive; weakened tests; new shared state or
 real I/O; new copies of a claim held at a cheaper layer.
 
-As built in byu-2ef.9, `bbyu diff [ref]` (default: the merge base with main,
+As built in byu-2ef.9, `bbyu change diff [ref]` (default: the merge base with main,
 else master) reports four parts and always exits 0; blocking belongs to
 `bbyu check`. Seconds per suite come from the ledger: the median of the last 3
 `suite` runs of each new, changed or deleted test, summed, with how many of
@@ -259,7 +259,7 @@ changes when it is switched on.
   Exit 1 on an error-level diagnostic. It needs no store and no prior run.
 - Budget: 50 ms a file warm, a few seconds for either pilot repo.
 
-`bbyu scan` is `bbyu lint` plus the store: stable ids, baseline, ack, and "new
+`bbyu finding scan` is `bbyu lint` plus the store: stable ids, baseline, ack, and "new
 since baseline".
 
 **Idiomatic per ecosystem.** bbyu moves tests toward what a maintainer of that
@@ -322,7 +322,7 @@ As built (`byu-2ef.16`):
   before the report (`mix` compiling, a logger line with `[debug]`), so the
   report is the first line starting with `{` or `[` from which the rest
   parses. `{files}` in a source's command becomes the files it covers, in
-  `bbyu scan` as in the L axis.
+  `bbyu finding scan` as in the L axis.
 
 ### 6.1 Tier 0: static, milliseconds
 
@@ -431,8 +431,8 @@ is reported as unconfirmed at low severity, or not at all.
 
 How each one is built (byu-2ef.12):
 
-- `duplicate-claim`: the agent writes claims (`bbyu claims set`) and answers
-  pair questions (`bbyu claims judge`); the pair's input hash leaves the model
+- `duplicate-claim`: the agent writes claims (`bbyu quality claims set`) and answers
+  pair questions (`bbyu quality claims judge`); the pair's input hash leaves the model
   out, so a pair is judged once whichever model asks. Conviction runs the
   mutants on the union of both claims' code files with the dearer test
   switched off by the runner's filter flag; the whole suite runs, so a kill by
@@ -525,7 +525,7 @@ falls back to token-set similarity over claims.
 
 ### 7.3 Config
 
-`bbyu.config.yaml` (or `.bbyu/config.yaml`), written by `bbyu init`:
+`bbyu.config.yaml` (or `.bbyu/config.yaml`), written by `bbyu repo init`:
 
 ```yaml
 suites:
@@ -583,46 +583,44 @@ bbyu owns, loaded with `elixir -r <shim> -S mix test --formatter Bbyu.Formatter
 
 ### 7.6 CLI
 
+Grouped under nine nouns since byu-2ef.37 (section 15); `bbyu help --all`
+prints every command and `src/cli/commands.ts` declares them.
+
 ```
-bbyu init | doctor | status | prime
-bbyu run <suite> [--variant V] [--reps N]
-bbyu ingest <report> --suite S --format junit|playwright-json|playwright-list|shard-times|stryker|muex
-bbyu ledger [--suite S] [--top N] [--json]
-bbyu mutate [--suite S] [--since ref] [--cap N] [--json]   (--matrix lands with byu-2ef.6)
-bbyu replay add <fix-commit> [--paths …] | list | suggest | run
-bbyu ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--flake-reps N] [--json]
-bbyu lint [paths] [--changed] [--stdin] [--format text|json|sarif|github]
-bbyu scan | findings [--new] [--unconfirmed] | explain <id> | ack <id> <reason> | baseline | check [--new] [--json]
-bbyu advise [--suite S] [--top N] [--last N] [--json]
-bbyu diff [ref]
-bbyu probe hermetic|order|pollution|display|memo [--suite S] [--seeds K] [--json]   (docs/PROBES.md)
-bbyu claims pending | set | pairs [--cross-layer] | judge | convict --id N|--all | weak-oracle | nominations
-bbyu hook <event> --harness <name> | install <name> | mcp
-bbyu selftest --target <repo> [--rules a,b] [--max-files N] | selftest judge [--labels file]
+bbyu repo triage | init | doctor | status
+bbyu change check [--new] [--json] | diff [ref] | ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--flake-reps N] [--json]
+bbyu suite run <suite> [--variant V] [--reps N] | ingest <report> --suite S --format F | sample | ledger | advise
+bbyu quality mutate [--suite S] [--since ref] [--cap N] [--matrix] | replay add|list|suggest|run | claims pending|set|pairs|judge|convict|weak-oracle|nominations
+bbyu flake list | hunt | repro <id> | verify <id> | nominate <id>
+bbyu probe hardware|hermetic|order|pollution|display|memo [--suite S] [--json]   (docs/PROBES.md)
+bbyu finding lint [paths] | scan | list [--new] [--unconfirmed] | explain <id> | ack <id> <reason> | baseline
+bbyu gap list | add | dismiss | report | selftest
+bbyu harness prime | hook <event> --harness <name> | install <name> | uninstall <name> | mcp
+bbyu triage | check | ab | lint                     (the four shortcuts)
 ```
 
 ## 8. Harnesses and the feature lifecycle
 
 ### 8.1 One contract, thin adapters
 
-`bbyu hook <session-start|post-tool|prompt-submit|turn-end> --harness <name>`
+`bbyu harness hook <session-start|post-tool|prompt-submit|turn-end> --harness <name>`
 reads the harness's JSON on stdin and prints that harness's envelope. All
-logic stays in the CLI. `bbyu install <name>` writes the adapter.
+logic stays in the CLI. `bbyu harness install <name>` writes the adapter.
 
 | Harness | Adapter | Notes |
 |---|---|---|
-| Claude Code | Plugin: `hooks/hooks.json`, `.mcp.json`, skill. Or `bbyu install claude` into `.claude/settings.local.json` | Same events bmu uses |
+| Claude Code | Plugin: `hooks/hooks.json`, `.mcp.json`, skill. Or `bbyu harness install claude` into `.claude/settings.local.json` | Same events bmu uses |
 | Codex | `.codex/hooks.json` (or `[hooks]` in `config.toml`), MCP entry, `AGENTS.md` section | Events include SessionStart, PreToolUse, PostToolUse, UserPromptSubmit, Stop. Project hooks load only once trusted (`/hooks`). Plugins may ship `hooks/hooks.json` |
 | OpenCode | Plugin package under `.opencode/plugins/bbyu/` (`{ id, server }` with `tool.execute.after` and the system transform) | Not bmu's `setup(ctx)` shape, which the current release lacks; see §11 |
 | Grok Build | `.grok/hooks/bbyu.json`, MCP entry, rules file | No documented context field; the rules file and MCP carry the guidance |
 | HoorayHarness | The Claude plugin, loaded as is | `Agent.Skills.Plugins.Hooks` maps Claude-format hooks, including the exec form `"command": "bbyu", "args": [...]`. Add `bbyu check --new` to `hooray.json` `verify.commands` |
-| Anything else, and CI | `AGENTS.md` section, `bbyu check`, `bbyu mcp` | Lowest common denominator |
+| Anything else, and CI | `AGENTS.md` section, `bbyu check`, `bbyu harness mcp` | Lowest common denominator |
 
 As built in byu-2ef.10: session-start snapshots the working tree as a commit
 object built through a scratch index (HEAD, the index and refs are untouched)
 and prints the prime brief. post-tool runs only when the call changed a test or
 support file, guards against that snapshot and prints at most three new notes.
-When the guard passes 2 s, a detached `bbyu hook guard` finishes it and
+When the guard passes 2 s, a detached `bbyu harness hook guard` finishes it and
 prompt-submit delivers the notes. turn-end only snapshots. `docs/HARNESSES.md`
 records each harness's payload and envelope.
 
@@ -634,11 +632,11 @@ with no agent uses the configured OpenAI-compatible endpoint instead.
 
 | Moment | Harness step | bbyu |
 |---|---|---|
-| Ticket picked up | session start, harness `recall` | `bbyu prime`: suite card, budgets, and the tests that already cover the ticket's files. Baseline snapshot |
+| Ticket picked up | session start, harness `recall` | `bbyu harness prime`: suite card, budgets, and the tests that already cover the ticket's files. Baseline snapshot |
 | Each edit | post-tool | Tier-0 rules on changed test files and the `weakened` guard. At most 3 lines |
 | Turn end | stop | Run affected tests into the ledger in the background. Results arrive with the next prompt |
 | Verify | harness `verify`, CI | `bbyu check --new`: exit 1 on new high findings |
-| Review | harness `review` | `bbyu diff <base>`: the verdict on the change. `bbyu ab` when the suite itself changed |
+| Review | harness `review` | `bbyu change diff <base>`: the verdict on the change. `bbyu ab` when the suite itself changed |
 | E2E gate | harness e2e gate | Ingest the journey report. Budget and `layer-reason` |
 | Merge, nightly | harness `finish` | Rebaseline. Nightly: kill matrix, shuffled runs, pollution, claims, budget curve |
 | Retro | | A semantic finding that keeps recurring becomes a tier-0 rule |
@@ -650,9 +648,9 @@ deduplicated, never more than a few lines in band. Report only. Blocking is for
 As built in byu-2ef.22: at turn end the hook hunts the turn's changed test
 files for flakes in the background (`flake.hook_budget_s`, 60 s) rather than
 running affected tests into the ledger; classed flakes arrive with the next
-prompt, at most three lines. `bbyu prime` adds the cause classes seen and the
-open quarantines, `bbyu diff` the hunt result per new or changed test, and
-`bbyu advise` a `fix-flake` item per flake group (docs/PROBES.md).
+prompt, at most three lines. `bbyu harness prime` adds the cause classes seen and the
+open quarantines, `bbyu change diff` the hunt result per new or changed test, and
+`bbyu suite advise` a `fix-flake` item per flake group (docs/PROBES.md).
 
 ## 9. Evals for bbyu itself
 
@@ -661,7 +659,7 @@ open quarantines, `bbyu diff` the hunt result per new or changed test, and
    outside the RAM directory, add a sleep, build data in `setup_all`, loosen an
    assertion, copy a LiveView test into a Playwright spec). Each is a labelled
    positive; the untouched suite is the negative set. Precision and recall per
-   rule. `bbyu selftest` runs it.
+   rule. `bbyu gap selftest` runs it.
 2. **Judge calibration.** One to two hundred hand-labelled items from both
    pilots: pairs marked duplicate or distinct, tests marked strong or weak.
    True-positive and true-negative rates, tracked per prompt and model.
@@ -675,7 +673,7 @@ Defences against gaming: mutants the agent never sees, the replay axis, the
 
 As built in byu-2ef.13 ([docs/EVALS.md](EVALS.md)):
 
-- **Injected smells.** `bbyu selftest --target <repo>` copies the target's
+- **Injected smells.** `bbyu gap selftest --target <repo>` copies the target's
   git-listed source files to a temp directory, so the target is only read. It
   turns every injected rule on with no overrides and counts every diagnostic
   on the untouched copy as a false positive. It then plants one fault per
@@ -692,7 +690,7 @@ As built in byu-2ef.13 ([docs/EVALS.md](EVALS.md)):
   - The copy-a-LiveView-test injection from item 1 is not built. It would
     need a two-file plant, and duplicate-claim is a nomination that `selftest
     judge` scores.
-- **Judge calibration.** `bbyu selftest judge` scores the stored
+- **Judge calibration.** `bbyu gap selftest judge` scores the stored
   `duplicate-claim` and `weak-oracle` nominations against
   `eval/labels/pairs.jsonl`, as TPR and TNR per rule, model and prompt
   version. For weak-oracle, a test with a claim and no proposed bug counts as
@@ -786,13 +784,13 @@ Epic `byu-2ef`. `bw show byu-2ef` lists the children and what blocks what.
 | Kill matrix, unique kills, budget curve | `byu-2ef.6` |
 | Replay and the R axis | `byu-2ef.7` |
 | Tier-0 rules, findings, baseline, check | `byu-2ef.8` |
-| `bbyu diff` and the weakened-test guard | `byu-2ef.9` |
+| `bbyu change diff` and the weakened-test guard | `byu-2ef.9` |
 | Harness adapters and MCP | `byu-2ef.10` |
 | Runtime probes | `byu-2ef.11` |
 | Claims and semantic nominations | `byu-2ef.12` |
 | Self-evals | `byu-2ef.13` |
 | Pilot report on both repos | `byu-2ef.14` |
-| `bbyu advise`: hot spots to strategies (section 13) | `byu-2ef.15` |
+| `bbyu suite advise`: hot spots to strategies (section 13) | `byu-2ef.15` |
 | Native linter ingest: Credo, ESLint, Biome | `byu-2ef.16` |
 | Rename the CLI to `bbyu` | `byu-2ef.17` |
 | Flake record: history, fingerprints, clusters (`docs/FLAKINESS.md`) | `byu-2ef.18` |
@@ -806,7 +804,7 @@ Epic `byu-2ef`. `bw show byu-2ef` lists the children and what blocks what.
 | Container backend for hardware profiles (`docs/FLAKINESS.md` 14.5) | `byu-2ef.33` |
 | Gap record: what bbyu could not handle (section 14) | `byu-2ef.34` |
 | `bbyu triage`: first contact with a new repository | `byu-2ef.35` |
-| `bbyu report`: standard issue and issue forms | `byu-2ef.36` |
+| `bbyu gap report`: standard issue and issue forms | `byu-2ef.36` |
 | Group the CLI under nine nouns (section 15) | `byu-2ef.37` |
 
 Two tracks can run side by side after `.1`: the experiment track
@@ -816,7 +814,7 @@ Two tracks can run side by side after `.1`: the experiment track
 
 The strategies bbyu recommends, in the order to try them. Each one is an A/B
 experiment: arm A is today, arm B applies the strategy, and it ships only on
-`same-quality-faster`. `bbyu advise` (ticket `byu-2ef.15`) maps ledger hot spots
+`same-quality-faster`. `bbyu suite advise` (ticket `byu-2ef.15`) maps ledger hot spots
 to these ids and prints the `bbyu ab` command for each.
 
 As built in byu-2ef.15:
@@ -896,7 +894,7 @@ Speed decays as agents add tests. These keep it:
 - A new test must kill a mutant in the changed code that no existing test kills.
 - The `weakened` guard on every diff.
 - A size limit per test and a second budget per layer, checked at the gate.
-- `bbyu prime` shows the agent which tests already cover the files it is about
+- `bbyu harness prime` shows the agent which tests already cover the files it is about
   to touch, before it writes more.
 - New tests run without blocking until they have passed a set number of runs
   (Riot's staging set).
@@ -914,7 +912,7 @@ Speed decays as agents add tests. These keep it:
 
 ### 13.7 The idiomatic form on each stack
 
-A strategy is applied in the idiom of the stack it lands on. `bbyu advise` and
+A strategy is applied in the idiom of the stack it lands on. `bbyu suite advise` and
 every `fix` sentence draw from this table (`src/rules/idioms.ts`).
 
 | Need | ExUnit | GdUnit4 | Playwright |
@@ -942,7 +940,7 @@ every `fix` sentence draw from this table (`src/rules/idioms.ts`).
 ## 14. Triage and feedback
 
 Tickets `byu-2ef.34` (gap record), `byu-2ef.35` (`bbyu triage`) and
-`byu-2ef.36` (`bbyu report` and the issue forms).
+`byu-2ef.36` (`bbyu gap report` and the issue forms).
 
 ### 14.1 First contact: `bbyu triage`
 
@@ -992,7 +990,7 @@ time, and skips a suite while the load is over `ab.max_load`. The matrix says
 `$GODOT_BIN`) is not on PATH, and for mutation that needs an imported Muex or
 Stryker report. Triage writes only `.bbyu/` (and the `.git/info/exclude` line
 `init` also adds), exits 0 unless the usage is wrong, and with no config and no
-store `bbyu prime` and the session-start hook say only one line, which names
+store `bbyu harness prime` and the session-start hook say only one line, which names
 `bbyu triage`. The MCP tool `bbyu_triage` returns the JSON form and
 takes no arguments, so it never runs a suite.
 
@@ -1005,7 +1003,7 @@ kinds are a closed list: `unsupported-runner`, `unsupported-language`,
 
 - A gap's fingerprint is `<kind>:<key>` and holds nothing from the project,
   so the same shortcoming in two repositories is one fingerprint.
-- False positives come from the field: `bbyu ack <id> --false-positive`, or a
+- False positives come from the field: `bbyu finding ack <id> --false-positive`, or a
   suppression whose reason starts with `fp:`. A plain acknowledgement is not
   a gap.
 - Agents are the main users, so they get an MCP tool and two lines in the
@@ -1018,11 +1016,11 @@ command that meets one gap twice records it once; each later command that meets
 it raises its count and moves its last sighting, version and detail on, and a
 dismissed gap stays dismissed. Recording never prints and never fails the
 command, and a directory bbyu was never set up in (no `.bbyu`) gets none, except
-from `bbyu init`.
+from `bbyu repo init`.
 
 | Kind | Where | Key |
 | --- | --- | --- |
-| `unsupported-runner` | `bbyu init` finds jest, vitest, mocha, ava, cypress, jasmine, tap, uvu in a `package.json`, or pytest, go, cargo, rspec, Maven, Gradle, dotnet, GUT by their files | runner |
+| `unsupported-runner` | `bbyu repo init` finds jest, vitest, mocha, ava, cypress, jasmine, tap, uvu in a `package.json`, or pytest, go, cargo, rspec, Maven, Gradle, dotnet, GUT by their files | runner |
 | `unsupported-language` | a whole-project lint counts test files by other languages' conventions (`test_*.py`, `*_test.go`, `*_spec.rb`, `*Test.java`, `*.test.tsx`…) | language |
 | `parse-error` | a linted file whose tree has an error node | language, grammar; the detail names the grammar's WASM digest and the first error's parent node type |
 | `ingest-loss` | a JUnit element bbyu does not read; cases without `time`; a report that counts tests but yields no case | format and what; an unknown element is keyed by a hash of its name, which only the local note holds |
@@ -1035,14 +1033,14 @@ from `bbyu init`.
 
 A key part is cut to `[A-Za-z0-9@._+-]`, 64 characters. Words a person wrote
 (`gap add` text, an `ack --false-positive` reason) stay in the gap's local
-`note` and never enter its fingerprint or detail. `bbyu gaps` lists open gaps
+`note` and never enter its fingerprint or detail. `bbyu gap list` lists open gaps
 by kind (`--all` adds dismissed ones), `bbyu gap dismiss` closes one for this
-repository, and `bbyu status` and `bbyu doctor` show the count. The MCP server
+repository, and `bbyu repo status` and `bbyu repo doctor` show the count. The MCP server
 has `bbyu_gaps` and `bbyu_gap_add`, and `bbyu_ack` takes `false_positive`.
 
 ### 14.3 The standard issue
 
-`bbyu report` turns a gap into an issue with fixed sections, a title that
+`bbyu gap report` turns a gap into an issue with fixed sections, a title that
 starts with the fingerprint, and labels for kind and stack. The issue forms
 in the repository have the same sections, so an issue written by hand looks
 the same.
@@ -1063,7 +1061,7 @@ Alternatives not taken: automatic telemetry (private code, no consent); a
 hosted collector (a service to run); free-form issues only (not countable,
 no fingerprint to de-duplicate on).
 
-**As built (byu-2ef.36).** `bbyu report` (`src/cli/report.ts`) builds the
+**As built (byu-2ef.36).** `bbyu gap report` (`src/cli/report.ts`) builds the
 issue in `src/report/issue.ts` and redacts it in `src/report/redact.ts`;
 docs/FEEDBACK.md is the reader's guide. The body's ten sections are the
 fields of `.github/ISSUE_TEMPLATE/gap-report.yml`, rendered as a submitted
@@ -1120,6 +1118,22 @@ time.
 - One table declares every command. Help, dispatch and the README table are
   generated from it.
 - MCP tool names do not change.
+
+**As built (byu-2ef.37).** `src/cli/commands.ts` holds the one table: group,
+name, old spelling, shortcut, quiet, one-line summary, usage forms and
+handler. Dispatch, `bbyu help` (shortcuts and groups, 23 lines), `bbyu help
+<group>`, `bbyu help --all`, the "did you mean" hint (edit distance, with a
+swap of two letters as one edit) and README's command table (`bbyu help
+--markdown`) are generated from it. An old spelling prints
+`` bbyu: `bbyu flakes` is now `bbyu flake list` (the old spelling works until 1.0) ``
+on stderr, never with `--json` before `--`, never for a shortcut, `hook` or
+`mcp`; stdout and the exit code are the new spelling's. Options before a
+subcommand keep working (`bbyu gap --rule R add …`). `bbyu harness install`
+writes `harness hook` and `harness mcp`; `bbyu repo doctor` prints an `old`
+line (never a failure) for each installed file or `hooray.json` gate line that
+holds an old spelling, naming `bbyu harness install <h>` (or `bbyu harness
+install hooray --write`, which now rewrites old gate lines). MCP tools call the
+current spellings; their names and arguments are unchanged.
 
 Alternatives not taken: leave the list flat and only tier the help (keeps the
 near-duplicates); one do-everything command (would hide an hour of mutation

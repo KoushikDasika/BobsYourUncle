@@ -7,7 +7,7 @@
  * cannot apply (IO, /dev/shm, the process count, the network) applies here,
  * and the container's own cgroup is where the run's evidence is read. Every
  * container carries the label `bbyu.run=<run>`; bbyu removes it on exit, on
- * a timeout and on a signal, and `bbyu doctor` lists any that are left.
+ * a timeout and on a signal, and `bbyu repo doctor` lists any that are left.
  *
  * bbyu never adds `--privileged`, the engine's socket, or a mount other than
  * the worktree, the run's own report directory, bbyu's own helper files and
@@ -327,7 +327,7 @@ export function removeLabelled(engine: string, label: string): number {
   return ids.length
 }
 
-/** Containers any bbyu run left behind: `id label` lines, for `bbyu doctor`. */
+/** Containers bbyu's runs left behind: `id label` lines, for `bbyu repo doctor`. */
 export function leftovers(engine: string): string[] | null {
   const r = call(engine, ['ps', '-a', '--filter', `label=${RUN_LABEL}`, '--format', `{{.ID}} {{.Label "${RUN_LABEL}"}}`], 15_000)
   if (r.status !== 0) return null
@@ -510,9 +510,9 @@ function startAttached(engine: string, id: string, hooks: ExecHooks): Promise<{ 
   })
 }
 
-// ---- what bbyu doctor says about the backend ----
+// ---- what bbyu repo doctor says about the backend ----
 
-/** One fact about the container backend here, for `bbyu doctor`; nothing in it fails doctor. */
+/** One fact about the container backend here, for `bbyu repo doctor`; nothing in it fails doctor. */
 export interface EngineFact {
   name: string
   available: boolean
@@ -533,7 +533,7 @@ function engineInfo(engine: string): Record<string, unknown> | null {
 /**
  * The engine and its version, the cgroup version and driver, each limit as
  * available or not with the reason, the GPU device, the image, and any
- * container a bbyu run left behind.
+ * container one of bbyu's runs left behind.
  */
 export function engineFacts(cfg: BbyuConfig, root: string, m: ContainerMachine): EngineFact[] {
   const cc = cfg.hardware.container

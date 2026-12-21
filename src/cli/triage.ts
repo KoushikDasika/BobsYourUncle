@@ -6,12 +6,6 @@ import { CAPABILITIES, triage, type Label, type TimeFacts, type TriageOptions, t
 import { UsageError, type Args } from './args.js'
 import { reportHint } from './report.js'
 
-export const TRIAGE_USAGE = `  triage [--run] [--selftest] [--json] [--out <file>]
-                             first contact: what bbyu finds here, what it can do, where the time
-                             and risk probably are, what to run next, and what it could not do.
-                             Needs no config, starts no test without --run, writes only .bbyu/
-`
-
 type Io = { out: (s: string) => void }
 
 const tag = (l: Label) => `[${l}]`
@@ -76,7 +70,7 @@ function timeLines(r: TriageReport): string[] {
   const L = r.time.filter((t) => t.label === 'measured').map(timeLine)
   const unmeasured = new Map<string, string[]>()
   for (const t of r.time.filter((x) => x.label !== 'measured')) unmeasured.set(t.why ?? '', [...(unmeasured.get(t.why ?? '') ?? []), t.suite])
-  for (const [why, suites] of unmeasured) L.push(fact('not measured', `${some(suites, 3, (x) => x)}: ${why}; measure with bbyu triage --run, or bbyu init then bbyu run --suite <suite>`))
+  for (const [why, suites] of unmeasured) L.push(fact('not measured', `${some(suites, 3, (x) => x)}: ${why}; measure with bbyu triage --run, or bbyu repo init then bbyu suite run <suite>`))
   for (const a of r.advice) L.push(fact('measured', `${a.suite}: ${a.strategy}${a.secondsAtStake === null ? '' : `, ${a.secondsAtStake.toFixed(1)} s at stake`}; prove with ${a.command}`))
   return L
 }
@@ -107,7 +101,7 @@ function hint(r: TriageReport): string[] {
 
 function gaps(r: TriageReport): string[] {
   if (!r.gaps.length) return ['5. What bbyu could not do here', '  nothing recorded']
-  return ['5. What bbyu could not do here (bbyu gaps)', ...r.gaps.slice(0, 8).map((g) => `  ${g.fingerprint}${g.detail ? `: ${g.detail}` : ''}`), ...(r.gaps.length > 8 ? [`  and ${r.gaps.length - 8} more (bbyu gaps)`] : [])]
+  return ['5. What bbyu could not do here (bbyu gap list)', ...r.gaps.slice(0, 8).map((g) => `  ${g.fingerprint}${g.detail ? `: ${g.detail}` : ''}`), ...(r.gaps.length > 8 ? [`  and ${r.gaps.length - 8} more (bbyu gap list)`] : [])]
 }
 
 /** The report as text: five parts in order; every line about the suite says whether it is static, measured or not measured. */

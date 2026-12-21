@@ -19,7 +19,7 @@ const pct = (x: number) => `${Math.round(x * 100)}%`
 
 function suiteLines(config: BbyuConfig, store: Store | null): string[] {
   const names = Object.keys(config.suites).sort()
-  if (!names.length) return ['  none configured (bbyu init)']
+  if (!names.length) return ['  none configured (bbyu repo init)']
   return names.map((name) => {
     const s = config.suites[name]!
     const { runs, tests } = store ? loadLedgerTests(store, name, 1) : { runs: [], tests: [] }
@@ -120,7 +120,7 @@ export async function prime(root: string, config: BbyuConfig, opts: { files?: st
     const b = config.budgets
     const quarantines = await quarantineLines(root, config, opts.today ?? isoDay(Date.now()))
     return [
-      'bbyu prime: what the test suite costs and the rules new tests meet',
+      'bbyu harness prime: what the test suite costs and the rules new tests meet',
       'suites:',
       ...suiteLines(config, store),
       `budgets: a small test runs in ≤${b.small_ms} ms, a medium one in ≤${b.medium_ms} ms; slower is large`,
@@ -129,7 +129,7 @@ export async function prime(root: string, config: BbyuConfig, opts: { files?: st
       ...flakeLines(config, store),
       ...quarantines,
       ...fileLines(root, config, opts.files ?? []),
-      'before you finish: `bbyu check --new` must pass; `bbyu diff` gives the verdict on your change, weakened tests included.',
+      'before you finish: `bbyu check --new` must pass; `bbyu change diff` gives the verdict on your change, weakened tests included.',
     ].join('\n') + '\n'
   } finally {
     store?.close()

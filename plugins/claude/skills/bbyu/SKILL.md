@@ -10,7 +10,7 @@ an edit. Blocking belongs to `bbyu check --new` in a gate.
 
 ## At the start of a task
 
-Run `bbyu prime --files <files you will change>` (or the `bbyu_prime` tool).
+Run `bbyu harness prime --files <files you will change>` (or the `bbyu_prime` tool).
 It lists each suite's measured cost, the budgets, the rules new tests meet,
 the top open findings and the tests that already reach those files. Extend
 those tests before writing new ones.
@@ -20,7 +20,7 @@ those tests before writing new ones.
 Each note is one line: what is wrong, where, and the fix.
 
 - A tier-0 finding (`bbyu sleep test/x_test.exs:12: ...`): apply the fix. If the
-  code is intentional, run `bbyu ack <id> "<reason>"`; `bbyu findings --new`
+  code is intentional, run `bbyu finding ack <id> "<reason>"`; `bbyu finding list --new`
   lists the ids.
 - A weakened test (`bbyu weakened assert-removed ...`): an assertion was removed
   or loosened, a skip or exclude tag was added, a timeout or retry count was
@@ -54,7 +54,7 @@ perturbations reproduce the failure.
 ## Before you finish
 
 - `bbyu check --new` must exit 0.
-- `bbyu diff` gives the verdict on the change: seconds added per suite, new
+- `bbyu change diff` gives the verdict on the change: seconds added per suite, new
   findings, weakened tests, what the new tests kill, and the flake hunt result
   of each new or changed test (or "not hunted").
 - A claim that the suite got faster at the same quality needs `bbyu ab`, which
@@ -72,7 +72,7 @@ decide is not yours to apply. Never remove a test to make a suite faster.
 
 Only when the repo sets `inference: on`. You do the reading; bbyu stores what
 you write and runs the experiment. Nothing you nominate reaches a gate until a
-run confirms it, and `bbyu findings` hides it until then (`--unconfirmed` shows
+run confirms it, and `bbyu finding list` hides it until then (`--unconfirmed` shows
 it, at low severity).
 
 1. `bbyu_claims_pending` lists tests with no claim for their current source.
@@ -89,7 +89,7 @@ it, at low severity).
    promises to catch and that its assertions might miss, as the smallest edit
    (`file`, `start`, `end`, `replacement`). bbyu runs the test on it; it is a
    finding only if the test stays green.
-4. `bbyu claims convict --all` switches the dearer test of each yes off and
+4. `bbyu quality claims convict --all` switches the dearer test of each yes off and
    compares kill sets. Only a confirmed nomination becomes a finding, with the
    seconds it would save or the bug the test misses.
 
@@ -101,7 +101,7 @@ both record a `rule-false-positive` gap. Anything else bbyu missed or could not
 do goes in with `bbyu_gap_add` (`bbyu gap add <kind> [--rule R] [--lang L]
 "<what>"`); `bbyu_gaps` lists what is recorded. A plain ack is not a gap.
 Record gaps; never send them. `bbyu_report_draft` drafts the redacted issue
-for one; sending it is for a person (`bbyu report --send`).
+for one; sending it is for a person (`bbyu gap report --send`).
 
 ## Tools
 

@@ -165,7 +165,7 @@ describe('bbyu mutate --matrix on the toy project', () => {
     expect((await bbyu(root, 'run', 'toy')).code).toBe(0)
     const before = await bbyu(root, 'ledger', '--value')
     expect(before.code).toBe(0)
-    expect(before.stdout).toContain('no kill matrix yet (bbyu mutate --matrix)')
+    expect(before.stdout).toContain('no kill matrix yet (bbyu quality mutate --matrix)')
     await bbyu(root, 'mutate', '--matrix')
     const text = await bbyu(root, 'ledger', '--value')
     expect(text.stdout).toMatch(/value \(kill matrix, set #\d+, 2 mutants\)/)

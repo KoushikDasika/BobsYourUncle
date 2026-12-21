@@ -18,7 +18,7 @@ function runs(root: string) {
 describe('bbyu run on the toy project', () => {
   it('stores two runs with wall time, load average, cores and commit', async () => {
     const root = toyProject()
-    const r = await bbyu(root, 'run', 'toy', '--reps', '2')
+    const r = await bbyu(root, 'suite', 'run', 'toy', '--reps', '2')
     expect(r.stderr).toBe('')
     expect(r.code).toBe(0)
     expect(r.stdout).toMatch(/^run #1 toy rep 1\/2: passed, 5 results, [\d.]+ s wall/m)

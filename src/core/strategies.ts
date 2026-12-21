@@ -2,7 +2,7 @@
  * The strategy playbook (PLAN 13.2 to 13.4) as data: each strategy's risk
  * class, the proof its class needs, the finding rules it answers, and a
  * one-line instruction for an agent in the idiom of each stack (PLAN 13.7,
- * `src/rules/idioms.ts`). `bbyu advise` maps hot spots to these ids.
+ * `src/rules/idioms.ts`). `bbyu suite advise` maps hot spots to these ids.
  */
 import type { AxisId } from '../engine/axes.js'
 import { IDIOMS, type Idiom, type Need } from '../rules/idioms.js'

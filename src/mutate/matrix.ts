@@ -1,5 +1,5 @@
 /**
- * `bbyu mutate --matrix` (PLAN 4.6): every mapped test against each sampled
+ * `bbyu quality mutate --matrix` (PLAN 4.6): every mapped test against each sampled
  * mutant of the frozen set, with no early stop. The analysis is
  * engine/matrix.ts; this file runs the mutants and reads the store.
  */

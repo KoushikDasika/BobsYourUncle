@@ -82,7 +82,7 @@ export interface HuntResult {
   source?: 'sweep'
   message?: string
   evidence: { fail: string | null; pass: string | null }
-  /** The test file's content hash when it was hunted: `bbyu diff` counts the hunt only for that version. */
+  /** The test file's content hash when it was hunted: `bbyu change diff` counts the hunt only for that version. */
   hash?: string | null
 }
 
@@ -252,7 +252,7 @@ interface RunRec {
 /**
  * A condition that changes nothing about how the suite normally runs: the
  * test's file alone, or the whole suite in its usual order. Its runs are
- * history (`hunt`), so a flip in them reaches `bbyu flakes`. ExUnit draws a
+ * history (`hunt`), so a flip in them reaches `bbyu flake list`. ExUnit draws a
  * random seed on every run, so a whole-suite ExUnit run with a given seed is
  * an ordinary run too. A bisection step runs part of the suite: a probe.
  */

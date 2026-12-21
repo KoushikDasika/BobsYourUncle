@@ -1,5 +1,5 @@
 /**
- * `bbyu report` (PLAN 14.3): a gap as a standard, redacted GitHub issue. The
+ * `bbyu gap report` (PLAN 14.3): a gap as a standard, redacted GitHub issue. The
  * default prints it with a pre-filled link and sends nothing. `--open` opens
  * the link after asking; `--send` files it with `gh` after showing the exact
  * body and asking. These two are the only commands in bbyu that send
@@ -19,13 +19,6 @@ import { getGap, listGaps, markReported, type GapRow } from '../store/gaps.js'
 import { buildIssue, commentBody, environmentOf, environmentWords, fixedWords, issueUrl, ownVersion, packageRepo, searchUrl, type Issue, type Snippet } from '../report/issue.js'
 import { redactionContext } from '../report/redact.js'
 import { UsageError, type Args } from './args.js'
-
-export const REPORT_USAGE = `  report [<fingerprint>...] [--all] [--print | --open | --send] [--yes] [--include-snippet <finding id>...] [--note <text>] [--json]
-                             a gap as a redacted GitHub issue. --print (the default) prints the
-                             title, body and a pre-filled link, and sends nothing; --open opens the
-                             link; --send files it with gh. Both ask first (--yes without a terminal).
-                             --include-snippet adds the lines a finding flagged (at most 30)
-`
 
 export class ReportError extends Error {
   override name = 'ReportError'
@@ -73,7 +66,7 @@ function defaultAsk(question: string): Promise<boolean> {
 /** The flagged lines of a finding: its test case when one holds the line, else from the line on; at most 30. */
 export async function snippetOf(root: string, store: Store, id: string): Promise<Snippet> {
   const f = store.db.prepare('SELECT rule, file, line FROM findings WHERE id = ?').get(id) as { rule: string; file: string | null; line: number | null } | undefined
-  if (!f) throw new ReportError(`no finding ${id}; bbyu findings lists them`)
+  if (!f) throw new ReportError(`no finding ${id}; bbyu finding list lists them`)
   if (!f.file || !f.line) throw new ReportError(`finding ${id} names no line to include`)
   let text: string
   try {
@@ -96,7 +89,7 @@ async function chooseGaps(store: Store, config: BbyuConfig, o: { fps: string[]; 
   if (o.fps.length) {
     return o.fps.map((fp) => {
       const g = getGap(store, fp)
-      if (!g) throw new ReportError(`no gap ${fp}; bbyu gaps lists them`)
+      if (!g) throw new ReportError(`no gap ${fp}; bbyu gap list lists them`)
       if (g.state === 'dismissed') throw new ReportError(`gap ${fp} is dismissed for this repository`)
       return g
     })
@@ -105,12 +98,12 @@ async function chooseGaps(store: Store, config: BbyuConfig, o: { fps: string[]; 
     .filter((g) => g.state === 'open')
     .sort((a, b) => b.count - a.count || (a.fingerprint < b.fingerprint ? -1 : 1))
   if (!open.length) {
-    io.out('no open gaps to report (bbyu gaps; a reported gap is not offered again)\n')
+    io.out('no open gaps to report (bbyu gap list; a reported gap is not offered again)\n')
     return null
   }
   if (o.all) {
     const max = config.feedback.max_per_run
-    if (open.length > max) io.err(`bbyu report: ${open.length} open gaps; taking the ${max} seen most (feedback.max_per_run)\n`)
+    if (open.length > max) io.err(`bbyu gap report: ${open.length} open gaps; taking the ${max} seen most (feedback.max_per_run)\n`)
     return open.slice(0, max)
   }
   if (!deps.isTTY || o.json) {
@@ -265,5 +258,5 @@ async function sendOne(io: Io, store: Store, repo: string, issue: Issue, gap: Ga
 
 /** One line for triage, doctor and the session start when gaps are open. */
 export function reportHint(open: number): string | null {
-  return open ? `${open} open gap${open === 1 ? '' : 's'}: bbyu report drafts an issue for each, and sends nothing unless you send it` : null
+  return open ? `${open} open gap${open === 1 ? '' : 's'}: bbyu gap report drafts an issue for each, and sends nothing unless you send it` : null
 }

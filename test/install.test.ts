@@ -78,10 +78,10 @@ describe('bbyu install and uninstall', () => {
     install(root, 'claude', { argv: ARGV })
     const settings = JSON.parse(readFileSync(path.join(root, '.claude/settings.local.json'), 'utf8'))
     expect(settings.permissions).toEqual({ allow: ['Bash(mix test:*)'] })
-    expect(settings.hooks.Stop).toEqual([{ hooks: [{ type: 'command', command: 'say done' }] }, { hooks: [{ type: 'command', command: 'bbyu', args: ['hook', 'turn-end', '--harness', 'claude'], timeout: 30 }] }])
+    expect(settings.hooks.Stop).toEqual([{ hooks: [{ type: 'command', command: 'say done' }] }, { hooks: [{ type: 'command', command: 'bbyu', args: ['harness', 'hook', 'turn-end', '--harness', 'claude'], timeout: 30 }] }])
     expect(settings.hooks.PostToolUse[0].matcher).toBe('Edit|Write|MultiEdit|NotebookEdit|Bash')
     expect(settings.enabledMcpjsonServers).toEqual(['bbyu'])
-    expect(JSON.parse(readFileSync(path.join(root, '.mcp.json'), 'utf8'))).toEqual({ mcpServers: { bbyu: { command: 'bbyu', args: ['mcp'] } } })
+    expect(JSON.parse(readFileSync(path.join(root, '.mcp.json'), 'utf8'))).toEqual({ mcpServers: { bbyu: { command: 'bbyu', args: ['harness', 'mcp'] } } })
     expect(readFileSync(path.join(root, '.claude/rules/bbyu.md'), 'utf8')).toBe(AGENTS_SECTION)
     expect(readFileSync(path.join(root, '.git/info/exclude'), 'utf8')).toBe('# local\n.bbyu/\n\n# bbyu:begin claude\n.claude/rules/bbyu.md\n.claude/settings.local.json\n.mcp.json\n# bbyu:end claude\n')
   })
@@ -94,7 +94,7 @@ describe('bbyu install and uninstall', () => {
     const before = tree(root)
     install(root, 'claude', { argv: ARGV, shared: true })
     expect(readFileSync(path.join(root, 'CLAUDE.md'), 'utf8')).toBe(`# Project\n\nUse mix.\n\n${AGENTS_SECTION}`)
-    expect(JSON.parse(readFileSync(path.join(root, '.claude/settings.json'), 'utf8')).hooks.SessionStart[0].hooks[0].args).toEqual(['hook', 'session-start', '--harness', 'claude'])
+    expect(JSON.parse(readFileSync(path.join(root, '.claude/settings.json'), 'utf8')).hooks.SessionStart[0].hooks[0].args).toEqual(['harness', 'hook', 'session-start', '--harness', 'claude'])
     expect(readFileSync(path.join(root, '.git/info/exclude'), 'utf8')).toBe('# local\n.bbyu/\n')
     uninstall(root, 'claude')
     expect(tree(root)).toEqual(before)
@@ -106,8 +106,8 @@ describe('bbyu install and uninstall', () => {
     const lines = install(root, 'codex', { argv: ['/opt/node', '/opt/my tools/bbyu.js'] }).lines
     const hooks = JSON.parse(readFileSync(path.join(root, '.codex/hooks.json'), 'utf8')).hooks
     expect(Object.keys(hooks)).toEqual(['SessionStart', 'PostToolUse', 'UserPromptSubmit', 'Stop'])
-    expect(hooks.PostToolUse).toEqual([{ matcher: 'apply_patch|Edit|Write|Bash', hooks: [{ type: 'command', command: "/opt/node '/opt/my tools/bbyu.js' hook post-tool --harness codex", timeout: 30 }] }])
-    expect(readFileSync(path.join(root, '.codex/config.toml'), 'utf8')).toBe('model = "example"\n\n# bbyu:begin\n[mcp_servers.bbyu]\ncommand = "/opt/node"\nargs = ["/opt/my tools/bbyu.js","mcp"]\n# bbyu:end\n')
+    expect(hooks.PostToolUse).toEqual([{ matcher: 'apply_patch|Edit|Write|Bash', hooks: [{ type: 'command', command: "/opt/node '/opt/my tools/bbyu.js' harness hook post-tool --harness codex", timeout: 30 }] }])
+    expect(readFileSync(path.join(root, '.codex/config.toml'), 'utf8')).toBe('model = "example"\n\n# bbyu:begin\n[mcp_servers.bbyu]\ncommand = "/opt/node"\nargs = ["/opt/my tools/bbyu.js","harness","mcp"]\n# bbyu:end\n')
     expect(readFileSync(path.join(root, 'AGENTS.md'), 'utf8')).toBe(AGENTS_SECTION)
     expect(lines).toContain('codex loads project hooks only once you trust them: run /hooks in codex and trust the bbyu entries')
     uninstall(root, 'codex')
@@ -120,16 +120,16 @@ describe('bbyu install and uninstall', () => {
     const root = tempRepo()
     install(root, 'grok', { argv: ARGV })
     const hooks = JSON.parse(readFileSync(path.join(root, '.grok/hooks/bbyu.json'), 'utf8')).hooks
-    expect(hooks.SessionStart).toEqual([{ hooks: [{ type: 'command', command: 'bbyu hook session-start --harness grok', timeout: 60 }] }])
+    expect(hooks.SessionStart).toEqual([{ hooks: [{ type: 'command', command: 'bbyu harness hook session-start --harness grok', timeout: 60 }] }])
     expect(readFileSync(path.join(root, '.grok/rules/bbyu.md'), 'utf8')).toBe(AGENTS_SECTION)
-    expect(readFileSync(path.join(root, '.grok/config.toml'), 'utf8')).toContain('[mcp_servers.bbyu]\ncommand = "bbyu"\nargs = ["mcp"]\n')
+    expect(readFileSync(path.join(root, '.grok/config.toml'), 'utf8')).toContain('[mcp_servers.bbyu]\ncommand = "bbyu"\nargs = ["harness","mcp"]\n')
   })
 
   it('keeps a section two harnesses share until the last of them is uninstalled', () => {
     const root = tempRepo()
     install(root, 'codex', { argv: ARGV })
     install(root, 'opencode', { argv: ARGV, shared: true })
-    expect(uninstall(root, 'codex').lines).toContain("kept AGENTS.md: another harness's bbyu install uses it")
+    expect(uninstall(root, 'codex').lines).toContain("kept AGENTS.md: another harness's install of bbyu uses it")
     expect(readFileSync(path.join(root, 'AGENTS.md'), 'utf8')).toBe(AGENTS_SECTION)
     uninstall(root, 'opencode')
     expect(existsSync(path.join(root, 'AGENTS.md'))).toBe(false)
@@ -164,6 +164,7 @@ describe('bbyu install and uninstall', () => {
     expect(setBlock(`# A\n\n${b}\n# B\n`, '<!-- bbyu:begin -->', '<!-- bbyu:end -->', null)).toBe('# A\n\n# B\n')
     expect(setBlock(`# A\n\n${b}`, '<!-- bbyu:begin -->', '<!-- bbyu:end -->', b.replace('x', 'y'))).toBe(`# A\n\n${b.replace('x', 'y')}`)
     expect(isBbyuHook({ command: 'bbyu', args: ['hook', 'post-tool'] })).toBe(true)
+    expect(isBbyuHook({ command: 'bbyu', args: ['harness', 'hook', 'post-tool'] })).toBe(true)
     expect(isBbyuHook({ command: "/usr/bin/node '/x/bin/bbyu.js' hook turn-end --harness grok" })).toBe(true)
     expect(isBbyuHook({ command: 'bmu hook post-tool' })).toBe(false)
   })
@@ -173,7 +174,7 @@ describe('the Claude plugin directory', () => {
   it('runs the same exec-form hooks as `bbyu install claude`, serves the MCP server and ships a skill', () => {
     const hooks = JSON.parse(readFileSync(path.join(PLUGIN_DIR, 'hooks/hooks.json'), 'utf8'))
     expect(hooks.hooks).toEqual(claudeHooks(['bbyu']))
-    expect(JSON.parse(readFileSync(path.join(PLUGIN_DIR, '.mcp.json'), 'utf8'))).toEqual({ mcpServers: { bbyu: { command: 'bbyu', args: ['mcp'] } } })
+    expect(JSON.parse(readFileSync(path.join(PLUGIN_DIR, '.mcp.json'), 'utf8'))).toEqual({ mcpServers: { bbyu: { command: 'bbyu', args: ['harness', 'mcp'] } } })
     expect(JSON.parse(readFileSync(path.join(PLUGIN_DIR, '.claude-plugin/plugin.json'), 'utf8')).name).toBe('bbyu')
     const skill = readFileSync(path.join(PLUGIN_DIR, 'skills/bbyu/SKILL.md'), 'utf8')
     expect(skill).toMatch(/^---\nname: bbyu\ndescription: .+\n---\n/)
@@ -188,7 +189,7 @@ describe('the OpenCode plugin', () => {
     const root = tempRepo()
     // A stand-in for bbyu that records each call and answers post-tool.
     const fake = path.join(tempDir(), 'fake-bbyu.mjs')
-    writeFileSync(fake, `import { appendFileSync, readFileSync } from 'node:fs'\nconst input = readFileSync(0, 'utf8')\nappendFileSync('calls.log', process.argv.slice(2).join(' ') + ' ' + input + '\\n')\nconst event = process.argv[3]\nif (event === 'post-tool') process.stdout.write('bbyu weakened note')\nif (event === 'session-start') process.stdout.write('brief')\nif (event === 'prompt-submit') process.stdout.write('pending note')\n`)
+    writeFileSync(fake, `import { appendFileSync, readFileSync } from 'node:fs'\nconst input = readFileSync(0, 'utf8')\nappendFileSync('calls.log', process.argv.slice(2).join(' ') + ' ' + input + '\\n')\nconst event = process.argv[4]\nif (event === 'post-tool') process.stdout.write('bbyu weakened note')\nif (event === 'session-start') process.stdout.write('brief')\nif (event === 'prompt-submit') process.stdout.write('pending note')\n`)
     install(root, 'opencode', { argv: [process.execPath, fake] })
     const mod = (await import(pathToFileURL(path.join(root, '.opencode/plugins/bbyu/index.js')).href)) as { default: { id: string; server: (i: { directory: string }) => Promise<Record<string, (...a: unknown[]) => Promise<void>>> } }
     expect(mod.default.id).toBe('bbyu')
@@ -206,10 +207,10 @@ describe('the OpenCode plugin', () => {
     await hooks.event!({ event: { type: 'session.idle', properties: {} } })
     const calls = readFileSync(path.join(root, 'calls.log'), 'utf8').trim().split('\n')
     expect(calls).toEqual([
-      'hook session-start --harness opencode {}',
-      `hook post-tool --harness opencode {"tool":"edit","args":{"filePath":"${root}/test/x_test.exs"}}`,
-      'hook prompt-submit --harness opencode {}',
-      'hook turn-end --harness opencode {}',
+      'harness hook session-start --harness opencode {}',
+      `harness hook post-tool --harness opencode {"tool":"edit","args":{"filePath":"${root}/test/x_test.exs"}}`,
+      'harness hook prompt-submit --harness opencode {}',
+      'harness hook turn-end --harness opencode {}',
     ])
   })
 })

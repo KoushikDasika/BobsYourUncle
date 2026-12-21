@@ -81,8 +81,8 @@ describe('bbyu triage on a repository it has never seen', () => {
   it('says the time is not measured, and how to measure it, until a report is on disk; then prints the ledger headline as measured', async () => {
     const root = copy('mixed')
     const before = await triage(root, { runSuite: refuseRun, which: noTools })
-    expect(before.time.find((t) => t.suite === 'unit')).toMatchObject({ label: 'not measured', why: 'no report on disk and no run recorded', next: 'bbyu triage --run, or bbyu init then bbyu run --suite unit' })
-    expect(formatTriage(before)).toContain('[not measured] unit, e2e-e2e: no report on disk and no run recorded; measure with bbyu triage --run, or bbyu init then bbyu run --suite <suite>')
+    expect(before.time.find((t) => t.suite === 'unit')).toMatchObject({ label: 'not measured', why: 'no report on disk and no run recorded', next: 'bbyu triage --run, or bbyu repo init then bbyu suite run unit' })
+    expect(formatTriage(before)).toContain('[not measured] unit, e2e-e2e: no report on disk and no run recorded; measure with bbyu triage --run, or bbyu repo init then bbyu suite run <suite>')
 
     mkdirSync(path.join(root, '_build/test'), { recursive: true })
     writeFileSync(path.join(root, '_build/test/junit.xml'), JUNIT)
@@ -92,7 +92,7 @@ describe('bbyu triage on a repository it has never seen', () => {
     expect(unit.seconds).toBeCloseTo(0.07, 6)
     expect(formatTriage(after)).toMatch(/\[measured\] unit: 2 tests, 0\.1 s \(report _build\/test\/junit\.xml\); slowest 1% hold \d+%; slowest files test\/cart_test\.exs 0\.1 s/)
     // The ladder starts from the measured suite, with its measured cost.
-    expect(after.ladder.find((x) => x.command === 'bbyu run --suite unit')).toMatchObject({ label: 'measured' })
+    expect(after.ladder.find((x) => x.command === 'bbyu suite run unit')).toMatchObject({ label: 'measured' })
 
     // A second triage does not read the same report again.
     await triage(root, { runSuite: refuseRun, which: noTools })
@@ -132,7 +132,7 @@ describe('bbyu triage on a repository it has never seen', () => {
     const r = await triage(root, { runSuite: refuseRun, which: noTools })
     expect(r.config).toBe('bbyu.config.yaml')
     expect(r.time.find((t) => t.suite === 'unit')).toMatchObject({ label: 'measured', source: 'store', tests: 2 })
-    expect(r.ladder[0]!.command).toBe('bbyu run --suite unit')
+    expect(r.ladder[0]!.command).toBe('bbyu suite run unit')
     for (const a of r.advice) expect(a).toMatchObject({ suite: 'unit', command: expect.any(String) })
     expect(formatTriage(r)).toContain('(runs in the store)')
   })
@@ -174,7 +174,7 @@ describe('bbyu triage on a repository it has never seen', () => {
     writeFileSync(path.join(root, '_build/test/junit.xml'), JUNIT)
     const text = (await bbyu(root, 'triage')).stdout
     const heads = text.split('\n').filter((l) => /^\d\. /.test(l))
-    expect(heads).toEqual(['1. What bbyu found', '2. What bbyu can do here', '3. Where the time and the risk probably are', '4. What to run next', '5. What bbyu could not do here (bbyu gaps)'])
+    expect(heads).toEqual(['1. What bbyu found', '2. What bbyu can do here', '3. Where the time and the risk probably are', '4. What to run next', '5. What bbyu could not do here (bbyu gap list)'])
     const parts = text.split(/\n(?=\d\. )/).slice(1)
     for (const part of parts.slice(0, 4)) {
       const lines = part.split('\n').slice(1).filter((l) => l.trim())
@@ -249,7 +249,7 @@ describe('the way in', () => {
     expect((await bbyu(root, 'prime')).stdout).toBe(NO_CONFIG)
     expect(NO_CONFIG).toBe('no bbyu config here: run `bbyu triage`\n')
     await bbyu(root, 'init')
-    expect((await bbyu(root, 'prime')).stdout).toMatch(/^bbyu prime: /)
+    expect((await bbyu(root, 'prime')).stdout).toMatch(/^bbyu harness prime: /)
     expect(statSync(path.join(root, 'bbyu.config.yaml')).isFile()).toBe(true)
   })
 

@@ -1,19 +1,19 @@
 name: Gap report
-description: Something bbyu could not handle, in the sections `bbyu report` fills in. Run `bbyu report` to draft one from the gap record.
+description: Something bbyu could not handle, in the sections `bbyu gap report` fills in. Run `bbyu gap report` to draft one from the gap record.
 title: "[<fingerprint>] "
 labels: [gap]
 body:
   - type: markdown
     attributes:
       value: |
-        `bbyu report` drafts this issue from your gap record and fills each field. Read it before you submit:
+        `bbyu gap report` drafts this issue from your gap record and fills each field. Read it before you submit:
         it should hold no source, paths, test names, repository, branch, user or host names.
         See [docs/FEEDBACK.md](https://github.com/KoushikDasika/BobsYourUncle/blob/main/docs/FEEDBACK.md).
   - type: input
     id: fingerprint
     attributes:
       label: Fingerprint
-      description: "`<kind>:<key>`, as `bbyu gaps` prints it. One issue for each fingerprint: search for it first."
+      description: "`<kind>:<key>`, as `bbyu gap list` prints it. One issue for each fingerprint: search for it first."
       placeholder: "unsupported-runner:pytest"
     validations:
       required: true

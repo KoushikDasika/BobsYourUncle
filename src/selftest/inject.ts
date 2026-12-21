@@ -1,5 +1,5 @@
 /**
- * Injected smells for `bbyu selftest` (PLAN 9.1): one text transform per
+ * Injected smells for `bbyu gap selftest` (PLAN 9.1): one text transform per
  * tier-0 rule and language. Each takes a parsed test file and returns the same
  * file with one fault planted, or null when the file has nowhere to plant it.
  * The transforms are pure: text in, text out.

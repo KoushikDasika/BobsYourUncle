@@ -1,0 +1,42 @@
+// bbyu (BobsYourUncle) OpenCode plugin, written by `bbyu install opencode`. Report only; never blocks.
+import { execFile } from "node:child_process"
+
+const ARGV = ["bbyu"]
+const EDIT_TOOL = /(^|_)(edit|write|patch|apply_patch|multiedit|bash|shell)$/i
+
+function bbyu(cwd, event, payload) {
+  return new Promise((resolve) => {
+    const child = execFile(ARGV[0], [...ARGV.slice(1), "hook", event, "--harness", "opencode"], { cwd, timeout: 60000 }, (err, stdout) => resolve(err ? "" : String(stdout || "").trim()))
+    child.stdin?.end(JSON.stringify(payload ?? {}))
+  })
+}
+
+export default {
+  id: "bbyu",
+  server: async ({ directory }) => {
+    let brief = await bbyu(directory, "session-start", {})
+    let pending = ""
+    return {
+      event: async ({ event }) => {
+        if (event?.type === "session.created" && !event?.properties?.info?.parentID) brief = await bbyu(directory, "session-start", {})
+        else if (event?.type === "session.idle") await bbyu(directory, "turn-end", {})
+      },
+      "chat.message": async () => {
+        const note = await bbyu(directory, "prompt-submit", {})
+        if (note) pending = note
+      },
+      "tool.execute.after": async (input, output) => {
+        if (!EDIT_TOOL.test(input.tool)) return
+        const note = await bbyu(directory, "post-tool", { tool: input.tool, args: input.args })
+        if (note) output.output = (output.output ? output.output + "\n\n" : "") + note
+      },
+      "experimental.chat.system.transform": async (_input, output) => {
+        if (brief) output.system.push(brief)
+        if (pending) {
+          output.system.push(pending)
+          pending = ""
+        }
+      },
+    }
+  },
+}

@@ -213,7 +213,7 @@ describe('bbyu flakes', () => {
     expect(two.stdout).toBe(one.stdout)
     expect(JSON.parse(one.stdout).flaky).toHaveLength(3)
     expect((await bbyu(root, 'flakes')).stdout).toMatch(/cluster of 2 tests failing in the same runs \(2 runs\)/)
-    expect((await bbyu(root, 'ledger')).stdout).toContain('flakes: 3 flaky tests in 3 of 6 runs (50%), 30.0 s lost; bbyu flakes for the record')
+    expect((await bbyu(root, 'ledger')).stdout).toContain('flakes: 3 flaky tests in 3 of 6 runs (50%), 30.0 s lost; bbyu flake list for the record')
   })
 
   it('reads flake.cluster_distance from the config and rejects one outside 0 to 1', async () => {

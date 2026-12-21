@@ -8,7 +8,7 @@ costly to be the detector, so each probe looks for a cause.
 
 Every probe run is stored with purpose `probe`, so the ledger and the A/B
 baselines never read it. Each probe keeps its full result in the `probes`
-table. Findings land in the store like lint findings: `bbyu findings`, `ack`,
+table. Findings land in the store like lint findings: `bbyu finding list`, `ack`,
 `explain` and `check` see them. A probe that measures the whole suite closes
 the findings of its rule that it no longer finds. A probe that cannot measure
 something fails with the reason, and never reports a pass it did not measure.
@@ -25,7 +25,7 @@ probe:
     unit: ["tests/unit/**"]
 suites:
   my-suite:
-    workers: 4                  # parallel efficiency (bbyu ledger)
+    workers: 4                  # parallel efficiency (bbyu suite ledger)
 ```
 
 ## `hermetic`: no network, no disk
@@ -183,7 +183,7 @@ not reported.
 `bbyu flake hunt [--suite S] [--tests <file[:name]>...] [--changed] [--budget SECONDS] [--reps N]`
 runs flaky tests under the condition that provokes each cause class
 (docs/FLAKINESS.md section 4). Targets default to the open `flaky` findings
-`bbyu flakes` recorded; `--tests` names files or tests, `--changed` takes the
+`bbyu flake list` recorded; `--tests` names files or tests, `--changed` takes the
 test files changed against the merge base.
 
 Per test file: `flake.reps` baseline runs of the file alone, then each
@@ -201,7 +201,7 @@ all of them, whichever file was being hunted. A test that is not a target but
 failed is listed as "also failed (not a target)" with its runs and a message.
 Runs under no perturbation (the file alone, the whole suite in its usual
 order, an ExUnit suite under a given seed, since every ExUnit run draws one)
-are stored as purpose `hunt` and are history for `bbyu flakes`; perturbed and
+are stored as purpose `hunt` and are history for `bbyu flake list`; perturbed and
 bisection runs are probes.
 
 | Perturbation | How | Class |
@@ -243,7 +243,7 @@ a perturbation, never as a flip in history, is `provoked` and one severity
 lower; it stays open until a later hunt says otherwise.
 
 **Tools.** A perturbation whose tool is missing is skipped, with the tool
-named; the hunt still exits 0. `bbyu doctor` lists each perturbation as
+named; the hunt still exits 0. `bbyu repo doctor` lists each perturbation as
 available or not. `flake.wrappers` replaces a wrapper (`{cmd}` is the run as
 `/bin/sh -c '...'`, `{quota}` and `{time}` fill in), which is how bbyu's own
 tests inject them.
@@ -285,10 +285,10 @@ headroom, information only. Once more than `flake.sweep_stop` (20%) of the
 suite fails at a level, the sweep stops descending there and says so.
 
 The suite's **headroom** (the weakest level it stayed green at) is stored
-with each sweep, and `bbyu flakes` prints how it moved since the last one.
+with each sweep, and `bbyu flake list` prints how it moved since the last one.
 The sweep does not start above `ab.max_load` or while another bbyu process
-runs the suite. `bbyu run --profile P` and `bbyu ab --profile P` run on one
-profile; `bbyu doctor` lists each control and profile.
+runs the suite. `bbyu suite run --profile P` and `bbyu ab --profile P` run on one
+profile; `bbyu repo doctor` lists each control and profile.
 
 ```yaml
 profiles:
@@ -333,7 +333,7 @@ history rate, reading the change since the commit of its latest flip. Above
 `flake.verify_max` it answers "not confirmed: needs n runs" without running.
 After a failure it runs on to the hunt's own count and prints the rate now,
 with exit 1. On success the `flaky` finding is closed with the runs named in
-its message; `bbyu flakes` reopens it only for a flip after the verification.
+its message; `bbyu flake list` reopens it only for a flip after the verification.
 Every verification is kept as a probe record of kind `flake-verify`.
 
 ### Nominate: an agent's class, shown only once reproduced
@@ -359,12 +359,12 @@ run could confirm them.
   classed flake for the next prompt: class, test, repro id, fix. It skips the
   hunt above `ab.max_load` or while another bbyu process holds the suite, and
   says so (docs/HARNESSES.md).
-- **`bbyu prime`** lists the cause classes hunts have named in each suite with
+- **`bbyu harness prime`** lists the cause classes hunts have named in each suite with
   their counts and the fix for each, the detection floor of the flake record,
   and the open quarantines with days to expiry.
-- **`bbyu diff`** gives each new or changed test its hunt result for the file as
+- **`bbyu change diff`** gives each new or changed test its hunt result for the file as
   it is now (the hunt keeps the file's content hash), or "not hunted".
-- **`bbyu advise`** turns each flake group (a co-failure cluster, or tests with
+- **`bbyu suite advise`** turns each flake group (a co-failure cluster, or tests with
   the same failure) into a `fix-flake` item ranked with the speed items by the
   seconds its flips cost, with its class, the repro command (or the hunt to run
   when no class is named) and the `bbyu flake verify` command.
@@ -391,7 +391,7 @@ in either arm. They are listed as unreliable.
 
 ## Parallel efficiency
 
-`bbyu ledger` prints the latest run's parallel efficiency: summed test time
+`bbyu suite ledger` prints the latest run's parallel efficiency: summed test time
 over wall time times workers (`suites.<name>.workers`, default 1). Near 1, the
 workers are busy; well below 1, they wait on each other, on setup, or on the
 slowest shard.

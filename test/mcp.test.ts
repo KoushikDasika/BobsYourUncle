@@ -115,33 +115,33 @@ describe('bbyu mcp', () => {
     const missing = (await call('bbyu_claims_set', {})) as { result: { isError: boolean; content: { text: string }[] } }
     expect(missing.result).toMatchObject({ isError: true, content: [{ text: 'missing argument: claims' }] })
     expect(seen).toEqual([
-      ['prime', '--files', 'lib/a.ex', 'lib/b.ex'],
-      ['prime'],
+      ['harness', 'prime', '--files', 'lib/a.ex', 'lib/b.ex'],
+      ['harness', 'prime'],
       ['triage', '--json'],
-      ['findings', '--new'],
-      ['explain', 'sleep'],
-      ['ack', 'bbyu-12345', 'on purpose'],
-      ['ack', '--false-positive', 'bbyu-12345', 'not a sleep'],
-      ['gaps', '--json'],
-      ['gaps', '--json', '--all'],
-      ['report', '--print', '--json', '--all'],
-      ['report', '--print', '--json', '--include-snippet', 'bbyu-12345', 'rule-false-positive:sleep:elixir'],
+      ['finding', 'list', '--new'],
+      ['finding', 'explain', 'sleep'],
+      ['finding', 'ack', 'bbyu-12345', 'on purpose'],
+      ['finding', 'ack', '--false-positive', 'bbyu-12345', 'not a sleep'],
+      ['gap', 'list', '--json'],
+      ['gap', 'list', '--json', '--all'],
+      ['gap', 'report', '--print', '--json', '--all'],
+      ['gap', 'report', '--print', '--json', '--include-snippet', 'bbyu-12345', 'rule-false-positive:sleep:elixir'],
       ['gap', 'add', 'rule-miss', '--rule', 'sleep', '--lang', 'elixir', 'missed Process.sleep in a helper'],
-      ['ledger', '--suite', 'unit', '--top', '3'],
-      ['flakes', '--load', '--suite', 'unit'],
+      ['suite', 'ledger', '--suite', 'unit', '--top', '3'],
+      ['flake', 'list', '--load', '--suite', 'unit'],
       ['flake', 'hunt', '--suite', 'unit', '--tests', 'test/a_test.exs', 'test/b_test.exs:test works', '--budget', '60'],
       ['flake', 'hunt', '--changed'],
       ['flake', 'repro', 'bbyu-12345', '--reps', '4'],
       ['flake', 'verify', 'bbyu-12345'],
       ['flake', 'nominate', 'bbyu-12345', '--class', 'time', '--model', 'm', '--critique', 'fails near midnight'],
-      ['diff', 'main'],
+      ['change', 'diff', 'main'],
       ['ab', '--last', '--suite', 'unit'],
-      ['advise', '--suite', 'unit', '--top', '3'],
-      ['claims', 'pending', '--json', '--suite', 'unit', '--limit', '5'],
-      ['claims', 'set', '--data', '[{"test":"t","given":"g"}]'],
-      ['claims', 'pairs', '--json', '--cross-layer'],
-      ['claims', 'judge', '--suite', 'unit', '--data', '[{"input_hash":"h","same":"no"}]'],
-      ['claims', 'weak-oracle', '--data', '{"test":"t"}'],
+      ['suite', 'advise', '--suite', 'unit', '--top', '3'],
+      ['quality', 'claims', 'pending', '--json', '--suite', 'unit', '--limit', '5'],
+      ['quality', 'claims', 'set', '--data', '[{"test":"t","given":"g"}]'],
+      ['quality', 'claims', 'pairs', '--json', '--cross-layer'],
+      ['quality', 'claims', 'judge', '--suite', 'unit', '--data', '[{"input_hash":"h","same":"no"}]'],
+      ['quality', 'claims', 'weak-oracle', '--data', '{"test":"t"}'],
     ])
     expect(TOOLS).toHaveLength(23)
     // No tool can send: every one that reaches report only drafts, and none passes --open or --send.
@@ -149,7 +149,7 @@ describe('bbyu mcp', () => {
       const argv = t.argv({ fingerprint: 'x', snippet: 'y', id: 'x', reason: 'r', kind: 'other', text: 't', ref: 'main', suite: 's' })
       expect(argv).not.toContain('--send')
       expect(argv).not.toContain('--open')
-      if (argv[0] === 'report') expect(argv).toContain('--print')
+      if (argv[1] === 'report') expect(argv).toContain('--print')
     }
     const init = (await handle({ jsonrpc: '2.0', id: 9, method: 'initialize', params: { protocolVersion: '1999-01-01' } }, run, '0.0.0')) as { result: { protocolVersion: string } }
     expect(init.result.protocolVersion).toBe(PROTOCOL_VERSIONS[0])
