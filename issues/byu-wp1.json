@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Koushik Dasika",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-21T21:10:57Z",
@@ -7,7 +7,7 @@
   "id": "byu-wp1",
   "labels": [],
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "pytest, Vitest, Jest and PHPUnit as runners: no report format to configure",
   "type": "feature",
   "updated_at": "2026-12-21T21:10:57Z"
