@@ -2,13 +2,14 @@
   "assignee": "Koushik Dasika",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-21T21:23:49Z",
   "created": "2026-12-21T21:10:57Z",
   "description": "### Why\nThe user's stacks are Elixir, TypeScript, Python and PHP, and a config that asks for a JUnit report reads as Java (2026-12-21). bbyu should know each runner's own report.\n\n### What\n- runner: pytest, vitest, jest, phpunit (and node-test): bbyu adds the report flags and reads the report; run, report and format are optional.\n- A run that goes through a recipe or a container works: pytest takes the flags from the environment, npm gets its --, a relative report path is passed to the runner.\n- Vitest and Jest use their own JSON report.\n- pytest tests of the same name in two classes are two tests.\n- init writes these runners and finds PHPUnit; triage says bbyu runs them.\n\n### Acceptance\nEach runner is run for real: whole suite, one file, a failing test.",
   "id": "byu-wp1",
   "labels": [],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "pytest, Vitest, Jest and PHPUnit as runners: no report format to configure",
   "type": "feature",
-  "updated_at": "2026-12-21T21:10:57Z"
+  "updated_at": "2026-12-21T21:23:49Z"
 }
