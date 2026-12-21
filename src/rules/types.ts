@@ -67,6 +67,10 @@ export interface Diagnostic {
   subject: string
   /** How bad: 1, or the count a rule measures (tests a loop emits). Higher is worse. */
   value: number
+  /** Set when a native linter reported it: the tool (`credo`, `eslint`, `biome`). */
+  source?: string
+  /** The native rule name, with `source`. */
+  native?: string
 }
 
 /** What a rule reports: the engine adds rule id, file, level and severity. */

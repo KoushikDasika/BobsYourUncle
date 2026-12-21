@@ -1,0 +1,26 @@
+{
+  "summary": { "changed": 0, "unchanged": 3, "matches": 0, "duration": { "secs": 0, "nanos": 4183000 }, "scannerDuration": { "secs": 0, "nanos": 912000 }, "errors": 1, "warnings": 1, "infos": 0, "skipped": 0, "suggestedFixesSkipped": 0, "diagnosticsNotPrinted": 0 },
+  "diagnostics": [
+    {
+      "severity": "error",
+      "message": "Don't disable tests.",
+      "category": "lint/suspicious/noSkippedTests",
+      "location": { "path": "test/fixtures/rules/e2e/skipped.spec.js", "start": { "line": 4, "column": 6 }, "end": { "line": 4, "column": 10 } },
+      "advices": []
+    },
+    {
+      "severity": "warning",
+      "message": "Magic number detected. Extract it to a constant with a meaningful name.",
+      "category": "lint/style/noMagicNumbers",
+      "location": { "path": "test/fixtures/rules/e2e/notes.spec.js", "start": { "line": 9, "column": 29 }, "end": { "line": 9, "column": 32 } },
+      "advices": []
+    },
+    {
+      "severity": "error",
+      "message": "The file could not be read.",
+      "category": "internalError/fs",
+      "advices": []
+    }
+  ],
+  "command": "lint"
+}

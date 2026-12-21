@@ -30,6 +30,7 @@ export const RULES: readonly RuleMeta[] = [
   meta('layer-reason', 'layer', 'low', 'off', 'A test in a costly layer says why it cannot run in a cheaper one.'),
   meta('layer-import', 'layer', 'medium', 'warn', 'A test that reaches a module its layer may not use is in the wrong layer.', true),
   meta('change-detector', 'oracle', 'low', 'warn', 'An expected value copied from a constant in the code under test fails whenever the constant is tuned, and checks nothing the constant does.', true),
+  meta('skipped', 'oracle', 'medium', 'warn', 'A skipped or focused test checks nothing while it looks like coverage, and the run that skips it stays green.'),
   meta('allow-reason', 'suppression', 'medium', 'warn', 'A suppression records why the rule does not apply.'),
   meta('unused-allow', 'suppression', 'low', 'warn', 'A suppression that silences nothing hides the next real diagnostic.'),
 ]

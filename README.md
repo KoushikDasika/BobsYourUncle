@@ -185,6 +185,49 @@ A finding is one rule in one file; its value is the number of diagnostics.
 `scan` records findings, `baseline` marks them known, and `check --new` fails
 only on new or worse high and medium ones.
 
+#### Native linters as sources
+
+Where a project already runs Credo, ESLint or Biome, bbyu reads their JSON and
+reports their diagnostics under bbyu rule ids, keeping the native name:
+
+```yaml
+lint_sources:
+  - { tool: credo, run: "mix credo --format json", cwd: "." }
+  - tool: eslint
+    run: "npx eslint -f json {files}"     # {files}: only the files being checked
+    map: { "playwright/no-conditional-in-test": no-assert }
+  - { tool: biome, run: "npx biome lint --reporter=json e2e" }
+  - { tool: prettier, kind: format, run: "npx prettier --check {file}" }
+```
+
+- `bbyu lint --with-native` and `scan`, `findings`, `check` and `baseline` run
+  each configured linter. `--lint-report <tool>=<file>` reads a report you
+  already have instead, for a tool that is configured or not.
+- Default maps cover the harness's Credo checks (`serial-only`, `global-state`,
+  `sleep`, `fs-outside-tmp`, `weak-assert`), `eslint-plugin-playwright`
+  (`no-wait-for-timeout` → `sleep`, `expect-expect` → `no-assert`,
+  `no-skipped-test` and `no-focused-test` → `skipped`) and Biome's
+  `noSkippedTests` and `noFocusedTests` (→ `skipped`). A source's own `map`
+  adds to them or overrides them.
+- A mapped native rule switches bbyu's rule for that id off in the files the
+  tool covered: the files its report names, plus the project files its `files`
+  globs select (by default every file in its language) under its `cwd`. Nothing
+  is reported twice. When the native check is narrower than bbyu's, say
+  `TestMapKeyAssertionCheck` for `weak-assert`, the narrower one is what you get.
+  Map it to nothing by overriding it with another id, or drop the source.
+- Unmapped diagnostics are not findings. The last line of the report counts them:
+  `eslint: 2 diagnostics mapped to bbyu rules, 1 unmapped and dropped`.
+- A source that fails to run, or prints what does not parse, is one warning
+  naming the tool, and bbyu's own rules stay on.
+- Biome's JSON reporter is experimental in Biome 2; bbyu reads the shape in
+  Biome's source, `diagnostics[].{category, message, location.{path, start, end}}`.
+
+In `bbyu ab` and `bbyu diff`, the same sources, and each `kind: format`
+check, give the L axis: they run on the test files that differ between the
+two trees, and a diagnostic only the new tree has is a loss. A formatter
+exiting 1 means "not formatted"; any other non-zero exit leaves L unmeasured.
+With no source configured, L reads `not measured` and stays out of the verdict.
+
 ### `bbyu diff`
 
 Compares the working tree, uncommitted edits included, with `ref`. It reads
@@ -212,7 +255,7 @@ blocking is `bbyu check`'s job.
 ```json
 {
   "type": "object",
-  "required": ["version", "base", "commit", "tests", "code", "seconds", "findings", "weakened", "kills"],
+  "required": ["version", "base", "commit", "tests", "code", "seconds", "findings", "weakened", "kills", "lint"],
   "additionalProperties": false,
   "properties": {
     "version": { "const": 1 },
@@ -286,6 +329,41 @@ blocking is `bbyu check`'s job.
           "test": { "type": "string" },
           "kills": { "type": "integer", "minimum": 0, "description": "mutants on the changed lines it kills" },
           "unique": { "type": "integer", "minimum": 0, "description": "of those, the ones no other test kills" }
+        }
+      }
+    },
+    "lint": {
+      "description": "the L axis: new diagnostics from lint_sources on the changed test files",
+      "type": "object",
+      "required": ["axis", "name", "required", "measured", "ok", "summary", "items"],
+      "additionalProperties": false,
+      "properties": {
+        "axis": { "const": "L" },
+        "name": { "const": "lint" },
+        "required": { "type": "boolean", "description": "true once a lint source is configured" },
+        "measured": { "type": "boolean" },
+        "ok": { "type": "boolean", "description": "meaningful only when measured: no new diagnostic" },
+        "summary": { "type": "string" },
+        "items": { "type": "array", "items": { "type": "string" }, "description": "file:line source rule: message" },
+        "data": {
+          "type": "object",
+          "properties": {
+            "diagnostics": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["source", "rule", "file", "line", "message"],
+                "additionalProperties": false,
+                "properties": {
+                  "source": { "type": "string" },
+                  "rule": { "type": "string" },
+                  "file": { "type": "string" },
+                  "line": { "type": "integer", "minimum": 1 },
+                  "message": { "type": "string" }
+                }
+              }
+            }
+          }
         }
       }
     }

@@ -1,0 +1,76 @@
+{
+  "issues": [
+    {
+      "category": "refactor",
+      "check": "Credo.Check.Refactor.PassAsyncInTestCases",
+      "column": 3,
+      "column_end": 6,
+      "filename": "test/my_app/sleepy_test.exs",
+      "line_no": 2,
+      "message": "Pass an `:async` boolean option to `use` a test case module.",
+      "priority": 2,
+      "scope": "MyApp.SleepyTest",
+      "trigger": "use"
+    },
+    {
+      "category": "warning",
+      "check": "Credo.Check.Warning.IoInspect",
+      "column": 5,
+      "column_end": 15,
+      "filename": "test/my_app/sleepy_test.exs",
+      "line_no": 8,
+      "message": "There should be no calls to `IO.inspect/1`.",
+      "priority": 11,
+      "scope": "MyApp.SleepyTest",
+      "trigger": "IO.inspect"
+    },
+    {
+      "category": "warning",
+      "check": "HoorayHarness.Infra.Credo.NoApplicationPutEnvInTests",
+      "column": 2,
+      "column_end": 2,
+      "filename": "test/my_app/sleepy_test.exs",
+      "line_no": 5,
+      "message": "Application.put_env/3 (or delete_env/2) in a test file forces `async: false` on the whole module. Use HoorayHarness.Work.Project.Config.put/2 + HoorayHarness.Work.Project.Config.resolve_module/1 instead. See docs/plans/b2b-env-testable-credo-check.md.",
+      "priority": 11,
+      "scope": "MyApp.SleepyTest",
+      "trigger": ""
+    },
+    {
+      "category": "design",
+      "check": "HoorayHarness.Infra.Credo.TestAsyncCheck",
+      "column": 3,
+      "column_end": 6,
+      "filename": "test/my_app/sleepy_test.exs",
+      "line_no": 2,
+      "message": "A test module is async: inject the node-global state it needs.",
+      "priority": 11,
+      "scope": "MyApp.SleepyTest",
+      "trigger": "use"
+    },
+    {
+      "category": "readability",
+      "check": "HoorayHarness.Infra.Credo.TestMapKeyAssertionCheck",
+      "column": 5,
+      "column_end": 11,
+      "filename": "test/my_app/sleepy_test.exs",
+      "line_no": 9,
+      "message": "Asserting on individual keys of the same map/struct across consecutive lines. Match the whole shape in one assertion instead — see docs/style/testing.md#matching-maps-and-structs.",
+      "priority": 2,
+      "scope": "MyApp.SleepyTest",
+      "trigger": "assert"
+    },
+    {
+      "category": "warning",
+      "check": "LexCredo.Check.Warning.NoProcessSleepInTests",
+      "column": 5,
+      "column_end": 18,
+      "filename": "test/my_app/sleepy_test.exs",
+      "line_no": 6,
+      "message": "Avoid `Process.sleep/1` in tests. Use `Process.monitor/1` + `assert_receive {:DOWN, ...}` or `:sys.get_state/1` instead.",
+      "priority": 11,
+      "scope": "MyApp.SleepyTest",
+      "trigger": "Process.sleep"
+    }
+  ]
+}

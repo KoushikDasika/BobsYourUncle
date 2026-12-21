@@ -31,6 +31,7 @@ import { ClaimsError } from '../claims/store.js'
 import { ReplayError } from '../engine/replay.js'
 import { ProbeError } from '../probes/common.js'
 import { LintError } from '../engine/lint.js'
+import { LintSourceError } from '../ingest/lint.js'
 import { FindingError } from '../engine/baseline.js'
 import { diffReport, DiffError, formatDiff } from '../engine/diff.js'
 import { existsSync } from 'node:fs'
@@ -378,7 +379,7 @@ async function readStdin(): Promise<string> {
 }
 
 /** Errors that are the user's to fix: reported in one line with exit 1. */
-const REPORTED = [ParseError, RunError, AbError, WorktreeError, MutateError, LintError, FindingError, DiffError, ProbeError, ReplayError, ClaimsError, SelftestError]
+const REPORTED = [ParseError, RunError, AbError, WorktreeError, MutateError, LintError, LintSourceError, FindingError, DiffError, ProbeError, ReplayError, ClaimsError, SelftestError]
 
 /** Run the CLI. Returns the exit code; never calls process.exit. */
 export async function main(argv: readonly string[], opts: { cwd?: string; io?: Io; stdin?: () => Promise<string>; streams?: Ctx['streams'] } = {}): Promise<number> {

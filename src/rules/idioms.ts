@@ -31,6 +31,7 @@ export type Need =
   | 'select'
   | 'split'
   | 'lean'
+  | 'run'
 
 const HEX = 'https://hexdocs.pm'
 const GD = 'https://godot-gdunit-labs.github.io/gdUnit4/latest'
@@ -117,6 +118,11 @@ export const IDIOMS: Record<Need, Record<Lang, Idiom>> = {
     gdscript: { construct: 'shard script', form: "The project's shard script, fed measured times longest first", docs: `${GD}/advanced_testing/cmd/` },
     javascript: { construct: '--shard', form: '`--shard=i/n`', docs: `${PW}/test-sharding` },
   },
+  run: {
+    elixir: { construct: 'ExUnit.configure(exclude:', form: 'Every test runs; one that needs a service carries its own tag, which `ExUnit.configure(exclude: ...)` leaves out locally and CI includes', docs: `${HEX}/ex_unit/ExUnit.html#configure/1` },
+    gdscript: { construct: 'do_skip', form: 'Every case runs: no `do_skip`, and no prefix that hides a `test_` function', docs: `${GD}/testing/test-case/` },
+    javascript: { construct: 'test.skip(condition', form: 'A case that does not apply to a project skips itself at run time with a reason (`test.skip(condition, reason)`)', docs: `${PW}/api/class-test#test-skip` },
+  },
   lean: {
     elixir: { construct: 'ExUnit.Case', form: 'A plain `ExUnit.Case` for pure logic, with no endpoint, Repo or app boot', docs: `${HEX}/ex_unit/ExUnit.Case.html` },
     gdscript: { construct: '--headless', form: 'Run suites that need no display under `--headless`, with no Xvfb', docs: 'https://docs.godotengine.org/en/stable/tutorials/editor/command_line_tutorial.html' },
@@ -141,6 +147,7 @@ export const RULE_NEED: Record<string, Partial<Record<Lang, Need>>> = {
   'layer-reason': { gdscript: 'reason', javascript: 'reason' },
   'layer-import': { elixir: 'reason', gdscript: 'reason', javascript: 'fake' },
   'change-detector': { elixir: 'check', gdscript: 'check', javascript: 'check' },
+  skipped: { elixir: 'run', gdscript: 'run', javascript: 'run' },
 }
 
 /** The idiom a rule's fix names for a language. */

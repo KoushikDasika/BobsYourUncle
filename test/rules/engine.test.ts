@@ -153,10 +153,11 @@ describe('bbyu lint', () => {
     expect(a.code).toBe(1)
     expect(a.stdout).toBe(b.stdout)
     const parsed = JSON.parse(a.stdout) as { files: number; diagnostics: { rule: string; file: string }[] }
-    expect(parsed.files).toBe(9)
+    expect(parsed.files).toBe(10)
     expect(parsed.diagnostics.map((d) => `${d.file.replace('test/fixtures/rules/', '')} ${d.rule}`)).toEqual([
       'e2e/notes.spec.js unseeded-random',
       'e2e/notes.spec.js sleep',
+      'e2e/skipped.spec.js skipped',
       'playwright.config.js serial-only',
       'test/my_app/sleepy_test.exs sleep',
       'test/my_app/sleepy_test.exs no-assert',

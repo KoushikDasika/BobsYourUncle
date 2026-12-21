@@ -1,7 +1,8 @@
 import { loadConfig, type BbyuConfig } from '../core/config.js'
 import { blocking } from '../core/findings.js'
 import { ack, FindingError, formatFindings, isNew, scan, storedFindings, visible, writeBaseline } from '../engine/baseline.js'
-import { lintProject, LintError } from '../engine/lint.js'
+import { lintProject, LintError, projectFiles } from '../engine/lint.js'
+import { collectNative, parseReportArgs, type NativeResult } from '../ingest/lint.js'
 import { unknownRules } from '../rules/engine.js'
 import { formatLint, LINT_FORMATS, type LintFormat } from '../rules/format.js'
 import { idiom } from '../rules/idioms.js'
@@ -45,6 +46,8 @@ export const LINT_COMMANDS: Record<string, (ctx: LintCtx) => Promise<number>> = 
       io.out(rulesMarkdown())
       return 0
     }
+    const withNative = args.flag('--with-native')
+    const reports = parseReportArgs(args.opts('--lint-report'))
     const changed = args.flag('--changed')
     const fromStdin = args.flag('--stdin')
     const filename = args.opt('--stdin-filename')
@@ -55,17 +58,21 @@ export const LINT_COMMANDS: Record<string, (ctx: LintCtx) => Promise<number>> = 
     if (fromStdin && (paths.length || changed)) throw new UsageError('--stdin lints one file: no paths and no --changed')
     if (changed && paths.length) throw new UsageError('--changed takes no paths')
     const c = config(root)
-    const result = await lintProject(root, c, fromStdin ? { stdin: { text: await stdin(), filename: filename! } } : changed ? { changed } : { paths })
+    const native = withNative || reports.size ? collectNative(root, c, { reports, run: withNative, files: projectFiles(root) }) : undefined
+    const target = fromStdin ? { stdin: { text: await stdin(), filename: filename! } } : changed ? { changed } : { paths }
+    const result = await lintProject(root, c, { ...target, ...(native ? { native } : {}) })
     io.out(formatLint(result, format, version))
     return result.diagnostics.some((d) => d.level === 'error') ? 1 : 0
   },
 
   async scan({ args, root, io }) {
+    const native = nativeFor(args, root)
     args.done()
     const c = config(root)
-    const r = await withStoreAsync(root, (s) => scan(root, s, c))
+    const r = await withStoreAsync(root, (s) => scan(root, s, c, Date.now(), { native: native(c) }))
     const sev = (x: string) => r.findings.filter((f) => f.severity === x).length
     io.out(`${r.findings.length} findings (${sev('high')} high, ${sev('medium')} medium, ${sev('low')} low); ${visible(r.findings, true).length} new since baseline; ${r.fixed} fixed\n`)
+    for (const l of r.native ?? []) io.out(l + '\n')
     return 0
   },
 
@@ -73,9 +80,11 @@ export const LINT_COMMANDS: Record<string, (ctx: LintCtx) => Promise<number>> = 
     const onlyNew = args.flag('--new')
     const json = args.flag('--json')
     const unconfirmed = args.flag('--unconfirmed')
+    const native = nativeFor(args, root)
     args.done()
     const c = config(root)
-    const r = await withStoreAsync(root, (s) => scan(root, s, c, Date.now(), { unconfirmed }))
+    const r = await withStoreAsync(root, (s) => scan(root, s, c, Date.now(), { unconfirmed, native: native(c) }))
+    warnings(io, r.native)
     const list = visible(r.findings, onlyNew)
     io.out(json ? JSON.stringify(list, null, 2) + '\n' : formatFindings(list))
     return 0
@@ -84,9 +93,11 @@ export const LINT_COMMANDS: Record<string, (ctx: LintCtx) => Promise<number>> = 
   async check({ args, root, io }) {
     const onlyNew = args.flag('--new')
     const json = args.flag('--json')
+    const native = nativeFor(args, root)
     args.done()
     const c = config(root)
-    const r = await withStoreAsync(root, (s) => scan(root, s, c))
+    const r = await withStoreAsync(root, (s) => scan(root, s, c, Date.now(), { native: native(c) }))
+    warnings(io, r.native)
     const failing = visible(r.findings, onlyNew).filter(blocking)
     if (json) {
       io.out(JSON.stringify({ ok: !failing.length, new: onlyNew, findings: failing }, null, 2) + '\n')
@@ -102,10 +113,11 @@ export const LINT_COMMANDS: Record<string, (ctx: LintCtx) => Promise<number>> = 
   },
 
   async baseline({ args, root, io }) {
+    const native = nativeFor(args, root)
     args.done()
     const c = config(root)
     const n = await withStoreAsync(root, async (s) => {
-      await scan(root, s, c)
+      await scan(root, s, c, Date.now(), { native: native(c) })
       return writeBaseline(s)
     })
     io.out(`baseline: ${n} findings recorded\n`)
@@ -145,6 +157,22 @@ export const LINT_COMMANDS: Record<string, (ctx: LintCtx) => Promise<number>> = 
   },
 }
 
+/**
+ * The native sources for a scan: every configured lint source is run, and
+ * `--lint-report <tool>=<file>` reads a report instead. Scan, findings, check
+ * and baseline all read the same, so a finding never closes because one of
+ * them skipped a source.
+ */
+function nativeFor(args: Args, root: string): (c: BbyuConfig) => NativeResult | undefined {
+  const reports = parseReportArgs(args.opts('--lint-report'))
+  return (c) => (c.lint_sources.some((s) => s.kind === 'lint') || reports.size ? collectNative(root, c, { reports, run: true, files: projectFiles(root) }) : undefined)
+}
+
+/** A native source that could not be used, said once on stderr. */
+function warnings(io: LintCtx['io'], lines: string[] | undefined): void {
+  for (const l of lines ?? []) if (l.startsWith('warning: ')) io.err(`bbyu: ${l}\n`)
+}
+
 async function withStoreAsync<T>(root: string, fn: (s: Store) => Promise<T>): Promise<T> {
   const store = new Store(root)
   try {
@@ -156,8 +184,13 @@ async function withStoreAsync<T>(root: string, fn: (s: Store) => Promise<T>): Pr
 
 export const LINT_USAGE = `  lint [paths] [--changed] [--stdin --stdin-filename F] [--format text|json|sarif|github]
                              static rules on test files; no store, no prior run. Exit 1 on an error
+       [--with-native] [--lint-report <tool>=<file> ...]
+                             add Credo, ESLint or Biome diagnostics under bbyu rule ids: run the
+                             configured lint_sources, or read a report; a mapped native rule
+                             replaces bbyu's own where the tool covered the file
   lint --print-docs          print docs/RULES.md
-  scan                       lint and record findings in the store
+  scan [--lint-report <tool>=<file> ...]
+                             lint (with every configured lint source) and record findings
   findings [--new] [--unconfirmed] [--json]
                              open findings (scans first); --new: new or worse since the baseline;
                              --unconfirmed adds nominations no experiment confirmed, at low severity

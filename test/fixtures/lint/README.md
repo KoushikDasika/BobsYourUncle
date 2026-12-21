@@ -1,0 +1,5 @@
+# Native linter reports
+
+- `credo.json`: real output of `mix credo --format json --read-from-stdin test/my_app/sleepy_test.exs`. It was run in hooray-harness (Credo 1.7.19, with the harness's own checks) on `test/my_app/sleepy_test.exs` here, which is stdin, so nothing was written there. Paths are relative to this directory.
+- `eslint.json`: real output of `eslint -f json` (ESLint 10.16, eslint-plugin-playwright `flat/recommended` plus `no-magic-numbers`) on `test/fixtures/rules/e2e/`. ESLint prints absolute `filePath`s; the machine prefix was cut so the paths are relative to the repo root.
+- `biome.json`: written by hand to the shape of Biome 2's `--reporter=json`, which the docs mark experimental and do not show. The shape follows the reporter's source (`crates/biome_cli/src/reporter/json.rs` on main, December 2026): `diagnostics[]` with `severity`, `message`, `category` and `location {path, start, end}`, plus `command`, alongside summary members that bbyu does not read. Biome was not installed here, so no real run was possible. Check this fixture against a real `biome lint --reporter=json` before relying on it.

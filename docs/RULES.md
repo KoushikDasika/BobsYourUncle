@@ -21,6 +21,7 @@ Every rule is `static`: a pure function of the parsed file and its options. Leve
 | [`layer-reason`](#layer-reason) | layer | low | off | GdUnit4, Playwright |
 | [`layer-import`](#layer-import) | layer | medium | warn | ExUnit, GdUnit4, Playwright |
 | [`change-detector`](#change-detector) | oracle | low | warn | ExUnit, GdUnit4, Playwright |
+| [`skipped`](#skipped) | oracle | medium | warn | ExUnit, GdUnit4, Playwright |
 | [`allow-reason`](#allow-reason) | suppression | medium | warn | all (suppression comments) |
 | [`unused-allow`](#unused-allow) | suppression | low | warn | all (suppression comments) |
 
@@ -1466,6 +1467,106 @@ test('caps the cart', async ({ page }) => {
   await page.goto('/shop');
   await fillCart(page);
   await expect(page.getByTestId('cart-items')).toHaveText(String(MAX_ITEMS));
+});
+```
+
+
+## skipped
+
+A skipped or focused test checks nothing while it looks like coverage, and the run that skips it stays green.
+
+### ExUnit
+
+Idiom: Every test runs; one that needs a service carries its own tag, which `ExUnit.configure(exclude: ...)` leaves out locally and CI includes. [Docs](https://hexdocs.pm/ex_unit/ExUnit.html#configure/1)
+
+Reported: line 4, "`@tag :skip` leaves the test below it out of every run."; line 9, "`@tag skip: "flaky on CI"` leaves the test below it out of every run."
+
+```elixir
+defmodule MyApp.CartTest do
+  use ExUnit.Case, async: true
+
+  @tag :skip
+  test "totals" do
+    assert MyApp.Cart.total([3, 4]) == 7
+  end
+
+  @tag skip: "flaky on CI"
+  test "empties" do
+    assert MyApp.Cart.total([]) == 0
+  end
+end
+```
+
+Not reported:
+
+```elixir
+defmodule MyApp.CartTest do
+  use ExUnit.Case, async: true
+
+  @tag :integration
+  test "totals" do
+    assert MyApp.Cart.total([3, 4]) == 7
+  end
+end
+```
+
+### GdUnit4
+
+Idiom: Every case runs: no `do_skip`, and no prefix that hides a `test_` function. [Docs](https://godot-gdunit-labs.github.io/gdUnit4/latest/testing/test-case/)
+
+Reported: line 4, "`do_skip = true` leaves `test_score_adds` out of every run."; line 8, "`skip_test_score_resets` is a test the runner never finds: its `skip_` prefix hides it."
+
+```gdscript
+extends GdUnitTestSuite
+
+
+func test_score_adds(do_skip := true, skip_reason := "flaky") -> void:
+	assert_int(Score.add(3, 4)).is_equal(7)
+
+
+func skip_test_score_resets() -> void:
+	assert_int(Score.reset()).is_equal(0)
+```
+
+Not reported:
+
+```gdscript
+extends GdUnitTestSuite
+
+
+func test_score_adds() -> void:
+	assert_int(Score.add(3, 4)).is_equal(7)
+```
+
+### Playwright
+
+Idiom: A case that does not apply to a project skips itself at run time with a reason (`test.skip(condition, reason)`). [Docs](https://playwright.dev/docs/api/class-test#test-skip)
+
+Reported: line 3, "`test.skip` leaves this test out of every run."; line 8, "`test.only` stops every other test in the file from running."
+
+```js
+const { test, expect } = require('@playwright/test');
+
+test.skip('saves a note', async ({ page }) => {
+  await page.goto('/notes');
+  await expect(page.getByRole('status')).toHaveText('Saved');
+});
+
+test.only('opens notes', async ({ page }) => {
+  await page.goto('/notes');
+  await expect(page).toHaveTitle('Notes');
+});
+```
+
+Not reported:
+
+```js
+const { test, expect } = require('@playwright/test');
+
+test('saves a note', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the editor is desktop only');
+  await page.goto('/notes');
+  await expect(page.getByRole('status')).toHaveText('Saved');
 });
 ```
 

@@ -399,7 +399,35 @@ const changeDetector = rule(
   ],
 )
 
-export const ELIXIR_RULES: RuleImpl[] = [serialOnly, globalState, sleep, wallClock, unseededRandom, fsOutsideTmp, network, subprocess, sharedSetup, noAssert, weakAssert, generatedCount, layerImport, changeDetector]
+const SKIP_TAG = /^@(module|describe)?tag\b[\s(\[]*(?::skip\b|[^\n]*\bskip:)/
+
+const skipped = rule(
+  'skipped',
+  ({ file }) =>
+    descendants(file.root, (n) => n.type === 'unary_operator' && SKIP_TAG.test(n.text)).map((n) => {
+      const scope = SKIP_TAG.exec(n.text)![1]
+      const what = scope === 'module' ? 'every test in the module' : scope === 'describe' ? 'every test in the describe block' : 'the test below it'
+      return report(n, `\`${n.text.split('\n')[0]!.trim()}\` leaves ${what} out of every run.`, 'Fix the test or the code and remove the skip. A test that needs a service carries its own tag, which `ExUnit.configure(exclude: ...)` in `test_helper.exs` leaves out locally and CI includes.')
+    }),
+  [
+    { code: 'defmodule MyApp.CartTest do\n  use ExUnit.Case, async: true\n\n  @tag :integration\n  test "totals" do\n    assert MyApp.Cart.total([3, 4]) == 7\n  end\nend\n' },
+  ],
+  [
+    {
+      code: 'defmodule MyApp.CartTest do\n  use ExUnit.Case, async: true\n\n  @tag :skip\n  test "totals" do\n    assert MyApp.Cart.total([3, 4]) == 7\n  end\n\n  @tag skip: "flaky on CI"\n  test "empties" do\n    assert MyApp.Cart.total([]) == 0\n  end\nend\n',
+      errors: [
+        { line: 4, message: '`@tag :skip` leaves the test below it out of every run.' },
+        { line: 9, message: '`@tag skip: "flaky on CI"` leaves the test below it out of every run.' },
+      ],
+    },
+    {
+      code: 'defmodule MyApp.CartTest do\n  use ExUnit.Case, async: true\n  @moduletag :skip\n\n  test "totals" do\n    assert MyApp.Cart.total([3, 4]) == 7\n  end\nend\n',
+      errors: [{ line: 3, message: '`@moduletag :skip` leaves every test in the module out of every run.' }],
+    },
+  ],
+)
+
+export const ELIXIR_RULES: RuleImpl[] = [serialOnly, globalState, sleep, wallClock, unseededRandom, fsOutsideTmp, network, subprocess, sharedSetup, noAssert, weakAssert, generatedCount, layerImport, changeDetector, skipped]
 
 /** For the project index: which Elixir calls assert. */
 export const elixirIsAssert = isAssert

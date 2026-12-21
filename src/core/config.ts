@@ -66,6 +66,26 @@ export interface BbyuConfig {
   probe: ProbeConfig
   claims: ClaimsConfig
   advise: AdviseConfig
+  /** Native linters and formatters whose diagnostics bbyu reads (PLAN 6.0). */
+  lint_sources: LintSourceConfig[]
+}
+
+export const LINT_TOOLS = ['credo', 'eslint', 'biome'] as const
+export type LintTool = (typeof LINT_TOOLS)[number]
+
+export interface LintSourceConfig {
+  /** `credo`, `eslint` or `biome` for a linter; any name for a formatter. */
+  tool: string
+  /** `lint`: JSON diagnostics mapped to bbyu rules. `format`: a check that exits non-zero on an unformatted file. */
+  kind: 'lint' | 'format'
+  /** Linter: the command that prints the JSON report. Formatter: the check, with `{file}` for the file (appended when absent). */
+  run?: string
+  /** Directory the command runs in and report paths are relative to, from the project root. */
+  cwd: string
+  /** Native rule name to bbyu rule id, over the tool's default map. */
+  map: Record<string, string>
+  /** Globs (relative to cwd) of the files the tool covers; default: every file of its language. */
+  files: string[]
 }
 
 export interface AdviseConfig {
@@ -127,6 +147,7 @@ export function defaultConfig(): BbyuConfig {
     probe: { writable: [], seeds: 3, seed: 1, headless_variant: 'headless', shards: {}, memo: [] },
     claims: { threshold: 0.85, token_threshold: 0.5 },
     advise: { matrix_share: 0.1, shard_factor: 1.25 },
+    lint_sources: [],
   }
 }
 
@@ -217,10 +238,33 @@ function strMap(c: Ctx, key: string, v: unknown): Record<string, string> {
   return out
 }
 
-const TOP_KEYS = ['suites', 'budgets', 'ab', 'mutate', 'embeddings', 'inference', 'preset', 'rules', 'overrides', 'probe', 'claims', 'advise'] as const
+const TOP_KEYS = ['suites', 'budgets', 'ab', 'mutate', 'embeddings', 'inference', 'preset', 'rules', 'overrides', 'probe', 'claims', 'advise', 'lint_sources'] as const
 const SUITE_KEYS = ['runner', 'cwd', 'run', 'run_files', 'run_except', 'mutants', 'report', 'format', 'tests', 'code', 'layers', 'variants', 'env', 'timeout', 'workers'] as const
 const VARIANT_KEYS = ['run', 'run_files', 'run_except', 'report', 'format', 'env'] as const
 const RULE_LEVELS: readonly RuleLevel[] = ['off', 'warn', 'error']
+
+const LINT_SOURCE_KEYS = ['tool', 'kind', 'run', 'cwd', 'map', 'files'] as const
+
+function lintSource(c: Ctx, key: string, v: unknown): LintSourceConfig {
+  const o = obj(c, key, v, LINT_SOURCE_KEYS)
+  const kind = o.kind === undefined ? 'lint' : oneOf(c, `${key}.kind`, o.kind, ['lint', 'format'] as const)
+  const tool = kind === 'lint' ? oneOf(c, `${key}.tool`, o.tool, LINT_TOOLS) : str(c, `${key}.tool`, o.tool)
+  if (kind === 'format' && o.run === undefined) c.fail(`${key}.run`, 'a formatter needs the check command')
+  return {
+    tool,
+    kind,
+    ...(o.run !== undefined ? { run: str(c, `${key}.run`, o.run) } : {}),
+    cwd: o.cwd === undefined ? '.' : str(c, `${key}.cwd`, o.cwd),
+    map: o.map === undefined ? {} : strMap(c, `${key}.map`, o.map),
+    files: o.files === undefined ? [] : strList(c, `${key}.files`, o.files),
+  }
+}
+
+function lintSources(c: Ctx, v: unknown): LintSourceConfig[] {
+  if (v === undefined || v === null) return []
+  if (!Array.isArray(v)) c.fail('lint_sources', 'expected a list')
+  return v.map((x, i) => lintSource(c, `lint_sources[${i}]`, x))
+}
 
 function validate(raw: unknown, c: Ctx): BbyuConfig {
   const top = obj(c, '', raw, TOP_KEYS)
@@ -272,6 +316,7 @@ function validate(raw: unknown, c: Ctx): BbyuConfig {
     threshold: (k, v) => num(c, k, v, 0, 1),
     token_threshold: (k, v) => num(c, k, v, 0, 1),
   })
+  cfg.lint_sources = lintSources(c, top.lint_sources)
   section(c, 'advise', top.advise, cfg.advise, {
     matrix_share: (k, v) => num(c, k, v, 0, 1),
     shard_factor: (k, v) => num(c, k, v, 1),

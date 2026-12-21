@@ -289,6 +289,32 @@ that id and language, so nothing is reported twice.
 | JavaScript, TypeScript | ESLint JSON, Biome's JSON reporter | `eslint-plugin-playwright` already has `no-wait-for-timeout`, `expect-expect` and `no-skipped-test`. Biome 2 takes project rules as GritQL plugins |
 | GDScript | None | gdtoolkit's `gdlint` has a fixed rule set; gdstyle and gdck keep rules in a built-in registry. bbyu's own rules are the only route |
 
+As built (`byu-2ef.16`):
+
+- "Covered" means the files the report names plus the project files the
+  source's `files` globs select, by default every file in the tool's language
+  under its `cwd`. Credo and Biome list only files with issues, so the report
+  alone would leave bbyu's rule on for clean files and report nothing twice
+  only by luck.
+- A mapped native check replaces bbyu's even when it is narrower (Credo's
+  `TestMapKeyAssertionCheck` sees less than `weak-assert`). The map belongs to
+  the project; it decides which check speaks for an id.
+- Biome's `--reporter=json` is experimental and undocumented. Its shape comes
+  from `crates/biome_cli/src/reporter/json.rs`: `diagnostics[]` with
+  `category`, `message` and `location {path, start, end}`, 1-based, alongside
+  summary members. A diagnostic with no file (an internal error) is skipped.
+- `skipped` (6.1) is a bbyu rule in all three stacks, so bbyu's own check
+  covers a Playwright file when ESLint fails.
+- L (4.1) runs every source with a `run` command in both trees on the test
+  files that differ: the suite's `tests` globs and test-support files,
+  whatever their language. `{files}` and `{file}` in a command become those
+  paths. All native diagnostics count on L, mapped or not, because L asks
+  whether the project's own linter got worse. Diagnostics match on file,
+  source, rule and message, never line. A source configured without `run`, or
+  one that fails, leaves L unmeasured, which makes `bbyu ab` inconclusive. The
+  command runs in each arm's worktree, so a linter that needs compiled deps
+  (Credo in a fresh worktree) needs them there, or a `run` that points at them.
+
 ### 6.1 Tier 0: static, milliseconds
 
 All of these are `static`.
@@ -306,6 +332,7 @@ All of these are `static`.
 | `no-assert`, `weak-assert` | no assertion; only `assert {:ok, _} =` | no `assert_*`; print-only checks | no `expect`; screenshot only |
 | `generated-count` | parameterised cases per module | loops over stage × gun inside one case | loops that emit tests |
 | `layer-reason` | not applicable | file in `tests/unit` loads a scene | spec lacks a `// Browser: <reason>` line |
+| `skipped` | `@tag :skip`, `@moduletag :skip`, `@describetag :skip` | a `skip_`-prefixed case, `do_skip = true` | `test.skip`, `test.fixme` and `test.only` with no condition |
 | `weakened` (diff) | assertion removed or loosened, skip or exclude tag added, timeout or retries raised, test deleted while its code stays, expected value changed in the same commit as the code |||
 
 Prior art to reuse or port before writing rules: the harness's own checks in

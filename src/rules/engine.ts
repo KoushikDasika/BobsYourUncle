@@ -10,6 +10,8 @@ export interface LintConfig {
   preset: 'recommended' | 'strict'
   rules: Record<string, RuleSetting>
   overrides: { files: string[]; rules: Record<string, RuleSetting> }[]
+  /** Native sources: the bbyu ids their maps name must exist. */
+  lint_sources?: { map: Record<string, string> }[]
 }
 
 export interface Setting {
@@ -41,6 +43,7 @@ export function settingsFor(path: string, config: LintConfig): Map<string, Setti
 /** Unknown rule ids in config, so a typo is an error and not a silent no-op. */
 export function unknownRules(config: LintConfig): string[] {
   const ids = [config.rules, ...config.overrides.map((o) => o.rules)].flatMap((r) => Object.keys(r))
+  for (const s of config.lint_sources ?? []) ids.push(...Object.values(s.map))
   return [...new Set(ids.filter((id) => !META.has(id)))].sort()
 }
 

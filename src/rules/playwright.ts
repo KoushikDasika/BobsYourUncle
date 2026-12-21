@@ -1,6 +1,6 @@
 import type { Node } from '../lang/treesitter.js'
 import { asserts, callsIn, copiedConstants, copiedMessage, fileCalls, layerViolations, literalCount, mentions, num, report, resolveSpecifier, strings, taintedNames } from './common.js'
-import { comments, descendants, hooks, imports, stringValue, testCases, type Call } from './syntax.js'
+import { calls, comments, descendants, hooks, imports, stringValue, testCases, type Call } from './syntax.js'
 import type { ParsedFile, Report, RuleContext, RuleImpl } from './types.js'
 
 /** Playwright rules. Files are specs, their support modules and `playwright.config.*`. */
@@ -528,6 +528,30 @@ const changeDetector = rule(
   ],
 )
 
-export const PLAYWRIGHT_RULES: RuleImpl[] = [serialOnly, globalState, sleep, wallClock, unseededRandom, fsOutsideTmp, network, subprocess, sharedSetup, noAssert, weakAssert, generatedCount, layerReason, layerImport, changeDetector]
+const SKIP_CALLS = new Set(['test.skip', 'it.skip', 'test.fixme', 'test.only', 'it.only', 'describe.skip', 'describe.only', 'test.describe.skip', 'test.describe.only', 'test.describe.fixme', 'test.describe.serial.only'])
+
+const skipped = rule(
+  'skipped',
+  ({ file }) =>
+    calls(file.root, 'javascript')
+      .filter((c) => SKIP_CALLS.has(c.callee))
+      // A definition (`test.skip('title', fn)`) or a bare `test.skip()`; a conditional `test.skip(cond, reason)` decides at run time.
+      .filter((c) => c.args.length === 0 || ((c.args[0]?.type === 'string' || c.args[0]?.type === 'template_string') && /function|arrow_function/.test(c.args[c.args.length - 1]?.type ?? '')))
+      .map((c) => report(c.node, c.callee.endsWith('.only') ? `\`${c.callee}\` stops every other test in the file from running.` : `\`${c.callee}\` leaves ${c.callee.includes('describe') ? 'every test in the block' : 'this test'} out of every run.`, "Fix the test or the code and remove the mark. A case that does not apply to a project skips itself at run time with a reason: `test.skip(condition, reason)`.")),
+  [
+    { code: "const { test, expect } = require('@playwright/test');\n\ntest('saves a note', async ({ page, isMobile }) => {\n  test.skip(isMobile, 'the editor is desktop only');\n  await page.goto('/notes');\n  await expect(page.getByRole('status')).toHaveText('Saved');\n});\n" },
+  ],
+  [
+    {
+      code: "const { test, expect } = require('@playwright/test');\n\ntest.skip('saves a note', async ({ page }) => {\n  await page.goto('/notes');\n  await expect(page.getByRole('status')).toHaveText('Saved');\n});\n\ntest.only('opens notes', async ({ page }) => {\n  await page.goto('/notes');\n  await expect(page).toHaveTitle('Notes');\n});\n",
+      errors: [
+        { line: 3, message: '`test.skip` leaves this test out of every run.' },
+        { line: 8, message: '`test.only` stops every other test in the file from running.' },
+      ],
+    },
+  ],
+)
+
+export const PLAYWRIGHT_RULES: RuleImpl[] = [serialOnly, globalState, sleep, wallClock, unseededRandom, fsOutsideTmp, network, subprocess, sharedSetup, noAssert, weakAssert, generatedCount, layerReason, layerImport, changeDetector, skipped]
 
 export const playwrightIsAssert = isAssert

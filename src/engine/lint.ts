@@ -6,10 +6,13 @@ import { defaultBase } from '../core/git.js'
 import { matchAny, normalizePath } from '../core/glob.js'
 import { autoloadsOf, buildIndex, followable, resPath, type GodotProject } from '../lang/index.js'
 import { isTestPath, languageOf, parseSource } from '../lang/source.js'
-import { byPosition, lintParsed } from '../rules/engine.js'
+import { byPosition, lintParsed, settingsFor } from '../rules/engine.js'
+import { IDIOMS, RULE_NEED } from '../rules/idioms.js'
+import { META } from '../rules/registry.js'
+import { nativeSummary, switchedOff, type NativeResult } from '../ingest/lint.js'
 import type { LintResult } from '../rules/format.js'
 import { imports } from '../rules/syntax.js'
-import type { ParsedFile } from '../rules/types.js'
+import type { Diagnostic, ParsedFile } from '../rules/types.js'
 import { listFiles } from '../mutate/generate.js'
 
 /**
@@ -30,6 +33,8 @@ export interface LintOptions {
   sources?: Map<string, string>
   /** Parsed files to reuse across calls (`bbyu selftest` lints one changed file many times). Files in `sources` are always parsed afresh. */
   cache?: Map<string, ParsedFile | null>
+  /** Native linter diagnostics (`collectNative`): mapped ones join the result, and switch bbyu's own rule off where their tool covered the file. */
+  native?: NativeResult
 }
 
 const SKIP_DIRS = new Set(['node_modules', 'deps', '_build', '.git', '.bbyu', 'addons', '.godot'])
@@ -43,7 +48,7 @@ function walk(root: string, dir: string, out: string[]): void {
 }
 
 /** Every file in the project, from git when it is a repository, else from the disk. */
-function projectFiles(root: string): string[] {
+export function projectFiles(root: string): string[] {
   const listed = listFiles(root)
   if (listed.length) return listed
   const out: string[] = []
@@ -170,8 +175,43 @@ export async function lintProject(root: string, config: BbyuConfig, opts: LintOp
   const indexed = await indexFiles(root, config, parsed, godot, cache, sources)
   const code = await codeFiles(root, config, indexed, godot, cache, sources)
   const index = buildIndex(indexed, godot, code)
-  const diagnostics = parsed.flatMap((f) => lintParsed(f, config, index)).sort(byPosition)
-  return { files: parsed.length, diagnostics }
+  const own = parsed.flatMap((f) => lintParsed(f, config, index))
+  if (!opts.native) return { files: parsed.length, diagnostics: own.sort(byPosition) }
+  const native = opts.native
+  const kept = own.filter((d) => !switchedOff(native, d.file, d.rule))
+  const diagnostics = [...kept, ...nativeDiagnostics(native, new Set(parsed.map((f) => f.path)), config)].sort(byPosition)
+  return { files: parsed.length, diagnostics, native: nativeSummary(native) }
+}
+
+/** Mapped native diagnostics on the linted files, as bbyu diagnostics at the level the config gives their bbyu rule. */
+function nativeDiagnostics(native: NativeResult, files: Set<string>, config: BbyuConfig): Diagnostic[] {
+  const out: Diagnostic[] = []
+  const seen = new Map<string, number>()
+  for (const d of native.diagnostics) {
+    const lang = languageOf(d.file)?.lang
+    if (!files.has(d.file) || !lang) continue
+    const s = settingsFor(d.file, config).get(d.id)
+    if (!s || s.level === 'off') continue
+    const need = RULE_NEED[d.id]?.[lang]
+    const base = `${d.id}|${d.file}|${d.tool}:${d.rule}|${d.message.replace(/\s+/g, ' ').slice(0, 80)}`
+    const n = seen.get(base) ?? 0
+    seen.set(base, n + 1)
+    out.push({
+      rule: d.id,
+      file: d.file,
+      start: d.start,
+      end: d.end,
+      message: d.message,
+      fix: need ? `Do what ${d.tool}'s \`${d.rule}\` asks, in this stack's form: ${IDIOMS[need][lang].form}.` : `Do what ${d.tool}'s \`${d.rule}\` asks.`,
+      level: s.level,
+      severity: META.get(d.id)!.severity,
+      subject: n ? `${base}#${n}` : base,
+      value: 1,
+      source: d.tool,
+      native: d.rule,
+    })
+  }
+  return out
 }
 
 /** Targets, the project files they import (transitively), and Elixir test support modules. */

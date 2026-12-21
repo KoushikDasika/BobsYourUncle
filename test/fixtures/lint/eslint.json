@@ -1,0 +1,98 @@
+[
+  {
+    "filePath": "test/fixtures/rules/e2e/clean.spec.js",
+    "messages": [],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 0,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "test/fixtures/rules/e2e/notes.spec.js",
+    "messages": [
+      {
+        "ruleId": "playwright/no-wait-for-timeout",
+        "severity": 1,
+        "message": "Unexpected use of page.waitForTimeout().",
+        "line": 9,
+        "column": 9,
+        "messageId": "noWaitForTimeout",
+        "endLine": 9,
+        "endColumn": 33,
+        "suggestions": [
+          {
+            "fix": {
+              "range": [
+                339,
+                370
+              ],
+              "text": ""
+            },
+            "messageId": "removeWaitForTimeout",
+            "desc": "Remove the page.waitForTimeout() method."
+          }
+        ]
+      },
+      {
+        "ruleId": "no-magic-numbers",
+        "severity": 1,
+        "message": "No magic number: 500.",
+        "line": 9,
+        "column": 29,
+        "messageId": "noMagic",
+        "endLine": 9,
+        "endColumn": 32
+      }
+    ],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 2,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "source": "// Browser: the toast animates in after the save round-trip.\nconst { test, expect } = require('@playwright/test');\n\ntest('shows the toast', async ({ page }) => {\n  const text = `note ${Math.random()}`;\n  await page.goto('/notes');\n  await page.getByRole('textbox').fill(text);\n  await page.getByRole('button', { name: 'Save' }).click();\n  await page.waitForTimeout(500);\n  await expect(page.getByRole('status')).toHaveText('Saved');\n});\n",
+    "usedDeprecatedRules": []
+  },
+  {
+    "filePath": "test/fixtures/rules/e2e/skipped.spec.js",
+    "messages": [
+      {
+        "ruleId": "playwright/no-skipped-test",
+        "severity": 1,
+        "message": "Unexpected use of the `.skip()` annotation.",
+        "line": 4,
+        "column": 6,
+        "messageId": "noSkippedTest",
+        "endLine": 4,
+        "endColumn": 10,
+        "suggestions": [
+          {
+            "data": {
+              "annotation": "skip"
+            },
+            "fix": {
+              "range": [
+                115,
+                120
+              ],
+              "text": ""
+            },
+            "messageId": "removeAnnotation",
+            "desc": "Remove the `.skip()` annotation."
+          }
+        ]
+      }
+    ],
+    "suppressedMessages": [],
+    "errorCount": 0,
+    "fatalErrorCount": 0,
+    "warningCount": 1,
+    "fixableErrorCount": 0,
+    "fixableWarningCount": 0,
+    "source": "// Browser: the draft banner only shows after a reload.\nconst { test, expect } = require('@playwright/test');\n\ntest.skip('keeps a draft across a reload', async ({ page }) => {\n  await page.goto('/notes');\n  await page.reload();\n  await expect(page.getByRole('banner')).toHaveText('Draft');\n});\n",
+    "usedDeprecatedRules": []
+  }
+]

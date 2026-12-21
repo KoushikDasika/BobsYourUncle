@@ -1,6 +1,6 @@
 import os from 'node:os'
 import { execFileSync } from 'node:child_process'
-import { findConfigFile, loadConfig, type BbyuConfig, type SuiteConfig } from '../core/config.js'
+import { findConfigFile, loadConfig, type BbyuConfig, type LintSourceConfig, type SuiteConfig } from '../core/config.js'
 import { git } from '../core/git.js'
 import type { RunStatus, TestStatus } from '../core/model.js'
 import { bootstrapRatioOfMedians, median, type RatioEstimate } from '../core/stats.js'
@@ -9,7 +9,10 @@ import { applyWorkingChanges, createWorktree, removeWorktree, untrackedFiles } f
 import type { Store } from '../store/db.js'
 import { measureKillAxis } from '../mutate/kaxis.js'
 import { MutateError } from '../mutate/generate.js'
-import { codeChanges } from './code.js'
+import type { Exec } from '../ingest/lint.js'
+import { codeChanges, suiteTestChanges } from './code.js'
+import { isSupportFile } from './diff.js'
+import { measureLintAxis } from './laxis.js'
 import { countCases, formatOrderScore, measureReplayAxis, ReplayError, type OrderScore } from './replay.js'
 import { flakesAxis, outcomesAxis, testKey, unmeasuredAxis, type Axis, type AxisResult, type Outcomes } from './axes.js'
 
@@ -154,6 +157,8 @@ export interface AbOptions {
   kills?: boolean
   /** Measure R by replaying the recorded fixes in each arm (default true, when any case is recorded). */
   replay?: boolean
+  /** Runs the lint sources for L; injected for tests. */
+  exec?: Exec
 }
 
 /** The default repetition runner: `runSuite` in the arm's worktree. */
@@ -201,6 +206,9 @@ interface Setup {
   maxRetries: number
   commits: Record<ArmLabel, string | null>
   code: string[]
+  /** Test files that differ between the arms: what L lints. */
+  tests: string[]
+  lintSources: LintSourceConfig[]
 }
 
 /** Resolve refs and variants, and refuse arms whose non-test code differs. */
@@ -214,7 +222,8 @@ function setup(root: string, opts: AbOptions): Setup {
     if (sp.ref !== null && !commits[sp.label]) throw new AbError(`arm ${sp.label}: unknown ref ${sp.ref}`)
     if (sp.variant && !suite.variants[sp.variant]) throw new AbError(`arm ${sp.label}: suite ${opts.suite} has no variant ${sp.variant}`)
   }
-  const code = codeChanges(changedFiles(root, opts.a, opts.b), suite)
+  const changed = changedFiles(root, opts.a, opts.b)
+  const code = codeChanges(changed, suite)
   if (code.length && !opts.allowCodeDiff) {
     throw new AbError(
       `the arms differ in non-test files, so the experiment would not isolate the suite (PLAN 4.5):\n${code.map((f) => `  ${f}`).join('\n')}\n` +
@@ -222,7 +231,7 @@ function setup(root: string, opts: AbOptions): Setup {
     )
   }
   const { max_load: maxLoad, min_gain: minGain, max_retries: maxRetries } = cfg.ab
-  return { suite, reps: opts.reps ?? cfg.ab.reps, seed: opts.seed ?? cfg.ab.seed, maxLoad, minGain, maxRetries, commits, code }
+  return { suite, reps: opts.reps ?? cfg.ab.reps, seed: opts.seed ?? cfg.ab.seed, maxLoad, minGain, maxRetries, commits, code, tests: [...new Set([...suiteTestChanges(changed, suite), ...changed.filter((f) => isSupportFile(f, cfg))])].sort(), lintSources: cfg.lint_sources }
 }
 
 /** Cold run per arm, then the interleaved repetitions, each behind the load gate. */
@@ -253,13 +262,14 @@ async function execute(
 
 const unusable = (r: RepRecord) => r.result!.status === 'error' || r.result!.status === 'timeout'
 
-/** K is always required; R once a replay case is recorded; then O, F and any extra axes. */
-function axesFor(store: Store, suite: string, extra: Axis[] = []): Axis[] {
+/** K is always required; R once a replay case is recorded; then O, F, L (required once a lint source is configured) and any extra axes. */
+function axesFor(store: Store, suite: string, lintSources: LintSourceConfig[], extra: Axis[] = []): Axis[] {
   const replayCases = countCases(store, suite)
   const byId = new Map(extra.map((ax) => [ax.id, ax]))
   const k = byId.get('K') ?? unmeasuredAxis('K', true, 'not measured: no frozen mutant set was run for this experiment')
   const r = replayCases > 0 || byId.has('R') ? [byId.get('R') ?? unmeasuredAxis('R', true, `not measured: ${replayCases} replay case(s) are recorded but were not run`)] : []
-  return [k, ...r, outcomesAxis, flakesAxis, ...extra.filter((ax) => ax.id !== 'K' && ax.id !== 'R')]
+  const l = byId.get('L') ?? (lintSources.length ? unmeasuredAxis('L', true, 'not measured: the lint sources were not run for this experiment') : unmeasuredAxis('L', false, 'not measured: no lint_sources configured'))
+  return [k, ...r, outcomesAxis, flakesAxis, l, ...extra.filter((ax) => !['K', 'R', 'L'].includes(ax.id))]
 }
 
 /** Run the experiment (PLAN 4.3), evaluate the axes (4.2) and give the verdict (4.4). */
@@ -292,7 +302,7 @@ export async function runExperiment(root: string, store: Store, opts: AbOptions)
   const noise = run.noise ?? (broken.length ? `${broken.length} repetition(s) produced no usable report (${broken.map((r) => `${r.arm}${r.rep}: ${r.result!.status}`).join(', ')})` : null)
   const speed = speedReport(done, st.minGain, st.seed)
   const observe = (label: ArmLabel) => ({ reps: done.filter((r) => r.arm === label && !unusable(r)).map((r) => r.result!.outcomes) })
-  const results = axesFor(store, opts.suite, [...measured, ...(opts.axes ?? [])]).map((ax) => ax.evaluate({ suite: opts.suite, a: observe('A'), b: observe('B') }))
+  const results = axesFor(store, opts.suite, st.lintSources, [...measured, ...(opts.axes ?? [])]).map((ax) => ax.evaluate({ suite: opts.suite, a: observe('A'), b: observe('B') }))
   const { verdict, reason } = decide(results, speed, noise, !!opts.speedOnly)
   const record: ExperimentRecord = {
     id: expId,
@@ -324,12 +334,13 @@ export async function runExperiment(root: string, store: Store, opts: AbOptions)
   return record
 }
 
-/** The axes that need runs of their own: K (mutants) and R (replay cases), unless the caller supplied them. */
+/** The axes that need runs of their own: K (mutants), R (replay cases) and L (lint sources), unless the caller supplied them. */
 async function measureAxes(root: string, store: Store, opts: AbOptions, expId: number, arms: Record<ArmLabel, PreparedArm>, st: Setup): Promise<Axis[]> {
   const given = new Set((opts.axes ?? []).map((ax) => ax.id))
   const out: Axis[] = []
   if (opts.kills !== false && !given.has('K')) out.push(await killAxis(root, store, opts.suite, expId, arms, st))
   if (opts.replay !== false && !given.has('R') && countCases(store, opts.suite)) out.push(await replayAxis(root, store, opts.suite, expId, arms, opts.timeoutSeconds))
+  if (!given.has('L')) out.push(measureLintAxis(st.lintSources, { dir: arms.A.tree, files: st.tests }, { dir: arms.B.tree, files: st.tests }, opts.exec))
   return out
 }
 

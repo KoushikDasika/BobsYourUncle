@@ -1,6 +1,7 @@
 import type { BbyuConfig } from '../core/config.js'
 import { toFindings, type Finding } from '../core/findings.js'
 import type { Store } from '../store/db.js'
+import type { NativeResult } from '../ingest/lint.js'
 import { lintProject } from './lint.js'
 
 /**
@@ -18,11 +19,13 @@ export interface StoredFinding extends Finding {
 export interface ScanResult {
   findings: StoredFinding[]
   fixed: number
+  /** Native source lines (mapped, dropped, failed), when sources were read. */
+  native?: string[]
 }
 
 /** Lint the project and write the result to the store: new and changed findings open, vanished ones fixed. */
-export async function scan(root: string, store: Store, config: BbyuConfig, now = Date.now(), opts: { unconfirmed?: boolean } = {}): Promise<ScanResult> {
-  const result = await lintProject(root, config)
+export async function scan(root: string, store: Store, config: BbyuConfig, now = Date.now(), opts: { unconfirmed?: boolean; native?: NativeResult } = {}): Promise<ScanResult> {
+  const result = await lintProject(root, config, opts.native ? { native: opts.native } : {})
   const current = toFindings(result.diagnostics)
   const seen = new Set(current.map((f) => f.id))
   let fixed = 0
@@ -44,7 +47,7 @@ export async function scan(root: string, store: Store, config: BbyuConfig, now =
   // Measured findings come from the probes, not the lint: they stay as the last probe left them.
   // Unconfirmed nominations only with --unconfirmed: they never reach a gate.
   const shown = (f: StoredFinding) => seen.has(f.id) || (f.kind === 'measured' && f.status === 'open') || (!!opts.unconfirmed && f.kind === 'inferential' && f.status === 'open')
-  return { findings: storedFindings(store, opts).filter(shown), fixed }
+  return { findings: storedFindings(store, opts).filter(shown), fixed, ...(result.native ? { native: result.native } : {}) }
 }
 
 interface Row {

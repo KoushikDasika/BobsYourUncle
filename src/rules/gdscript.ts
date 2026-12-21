@@ -449,7 +449,35 @@ const changeDetector = rule(
   ],
 )
 
-export const GDSCRIPT_RULES: RuleImpl[] = [serialOnly, globalState, sleep, wallClock, unseededRandom, fsOutsideTmp, network, subprocess, sharedSetup, noAssert, weakAssert, generatedCount, layerReason, layerImport, changeDetector]
+const SKIP_FIX = 'Fix the case or the code and remove `do_skip`; every case is a `test_` function the runner finds.'
+
+const skipped = rule(
+  'skipped',
+  ({ file }) => {
+    const out: Report[] = []
+    for (const f of descendants(file.root, (x) => x.type === 'function_definition')) {
+      const name = f.childForFieldName('name')
+      if (name && /^skip_test/.test(name.text)) out.push(report(name, `\`${name.text}\` is a test the runner never finds: its \`skip_\` prefix hides it.`, SKIP_FIX))
+      for (const p of f.childForFieldName('parameters')?.namedChildren ?? []) {
+        if (!p || (p.type !== 'default_parameter' && p.type !== 'typed_default_parameter')) continue
+        if (p.namedChildren[0]?.text === 'do_skip' && p.namedChildren[p.namedChildren.length - 1]?.type === 'true') out.push(report(p, `\`do_skip = true\` leaves \`${name?.text ?? 'this case'}\` out of every run.`, SKIP_FIX))
+      }
+    }
+    return out
+  },
+  [{ code: 'extends GdUnitTestSuite\n\n\nfunc test_score_adds() -> void:\n\tassert_int(Score.add(3, 4)).is_equal(7)\n' }],
+  [
+    {
+      code: 'extends GdUnitTestSuite\n\n\nfunc test_score_adds(do_skip := true, skip_reason := "flaky") -> void:\n\tassert_int(Score.add(3, 4)).is_equal(7)\n\n\nfunc skip_test_score_resets() -> void:\n\tassert_int(Score.reset()).is_equal(0)\n',
+      errors: [
+        { line: 4, message: '`do_skip = true` leaves `test_score_adds` out of every run.' },
+        { line: 8, message: '`skip_test_score_resets` is a test the runner never finds: its `skip_` prefix hides it.' },
+      ],
+    },
+  ],
+)
+
+export const GDSCRIPT_RULES: RuleImpl[] = [serialOnly, globalState, sleep, wallClock, unseededRandom, fsOutsideTmp, network, subprocess, sharedSetup, noAssert, weakAssert, generatedCount, layerReason, layerImport, changeDetector, skipped]
 
 export const gdscriptIsAssert = isAssert
 

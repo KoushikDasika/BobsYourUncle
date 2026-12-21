@@ -13,7 +13,11 @@ import { playwrightIsAssert } from '../rules/playwright.js'
 import { fileView, type TestView } from '../rules/testview.js'
 import type { Diagnostic, ParsedFile } from '../rules/types.js'
 import { weakened, type CodeMap, type TestFileChange, type WeakenedEvent } from '../rules/weakened.js'
+import { createWorktree, removeWorktree } from '../runners/worktree.js'
 import { Store } from '../store/db.js'
+import type { Exec } from '../ingest/lint.js'
+import type { AxisResult } from './axes.js'
+import { measureLintAxis } from './laxis.js'
 import { lintProject, testFiles } from './lint.js'
 
 /**
@@ -67,6 +71,8 @@ export interface DiffReport {
   weakened: WeakenedEvent[]
   /** Null when no mutant set covers the changed code. */
   kills: NewTestKills[] | null
+  /** L: new diagnostics from the configured lint sources on the changed test files. */
+  lint: AxisResult
 }
 
 interface Entry {
@@ -284,7 +290,21 @@ async function testChanges(root: string, commit: string, s: Split, due: () => vo
   return out
 }
 
-export async function diffReport(root: string, config: BbyuConfig, ref?: string): Promise<DiffReport> {
+/** L between `commit` (in a worktree of its own, made only when a source is configured) and the working tree. */
+function lintAxis(root: string, config: BbyuConfig, commit: string, s: Split, exec?: Exec): AxisResult {
+  const before = s.tests.map((e) => e.before).filter((f): f is string => !!f)
+  const after = s.tests.map((e) => e.after).filter((f): f is string => !!f)
+  const evaluate = (dir: string) => measureLintAxis(config.lint_sources, { dir, files: before }, { dir: root, files: after }, exec).evaluate({ suite: '', a: { reps: [] }, b: { reps: [] } })
+  if (!config.lint_sources.length || !s.tests.length) return evaluate(root)
+  const dir = createWorktree(root, commit, `diff-${process.pid}`)
+  try {
+    return evaluate(dir)
+  } finally {
+    removeWorktree(root, dir)
+  }
+}
+
+export async function diffReport(root: string, config: BbyuConfig, ref?: string, opts: { exec?: Exec } = {}): Promise<DiffReport> {
   const commit = resolveCommit(root, ref)
   const s = split(root, config, commit)
   const changes = await testChanges(root, commit, s)
@@ -303,6 +323,7 @@ export async function diffReport(root: string, config: BbyuConfig, ref?: string)
       findings,
       weakened: events,
       kills: store ? newTestKills(root, store, config, commit, views, [...s.changedCode].filter((f) => s.working.has(f))) : null,
+      lint: lintAxis(root, config, commit, s, opts.exec),
     }
   } finally {
     store?.close()
@@ -548,6 +569,12 @@ export function formatDiff(r: DiffReport): string {
     out.push(`new tests against mutants: ${r.kills.length}`)
     for (const k of r.kills) out.push(`  ${k.file} ${k.test}: ${k.unique ? `kills ${k.unique} mutant${k.unique === 1 ? '' : 's'} on the changed lines that no other test kills` : k.kills ? `kills ${k.kills} mutant${k.kills === 1 ? '' : 's'} on the changed lines, all killed by other tests too` : 'kills no mutant on the changed lines'}`)
   }
+  out.push(...lintLines(r.lint))
   return out.join('\n') + '\n'
+}
+
+function lintLines(l: AxisResult): string[] {
+  const state = !l.measured ? l.summary : l.ok ? `ok, ${l.summary}` : `LOST, ${l.summary}`
+  return [`lint (L): ${state}`, ...l.items.map((it) => `  ${it}`)]
 }
 
