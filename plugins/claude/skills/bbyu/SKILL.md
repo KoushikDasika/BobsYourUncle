@@ -35,6 +35,14 @@ Each note is one line: what is wrong, where, and the fix.
 - A claim that the suite got faster at the same quality needs `bbyu ab`, which
   says "same quality" only when the kill axis was measured.
 
+## Making a suite faster
+
+`bbyu_advise` lists hot spots, slowest stake first. Each item names a strategy,
+the tests involved, the construct to use in this stack, and the `bbyu ab`
+command that proves the change. Apply one item at a time and run that command.
+Ship the change only on `same-quality-faster`. An item marked for a person to
+decide is not yours to apply. Never remove a test to make a suite faster.
+
 ## Claims: nominations a test run must confirm
 
 Only when the repo sets `inference: on`. You do the reading; bbyu stores what
@@ -63,6 +71,6 @@ it, at low severity).
 ## Tools
 
 `bbyu_prime`, `bbyu_status`, `bbyu_findings`, `bbyu_explain`, `bbyu_ack`,
-`bbyu_ledger`, `bbyu_diff`, `bbyu_ab_last`, `bbyu_claims_pending`, `bbyu_claims_set`,
+`bbyu_ledger`, `bbyu_diff`, `bbyu_ab_last`, `bbyu_advise`, `bbyu_claims_pending`, `bbyu_claims_set`,
 `bbyu_claims_pairs`, `bbyu_claims_judge`, `bbyu_weak_oracle`. Tests stay idiomatic to their stack
 (ExUnit, GdUnit4, Playwright); no project test imports bbyu.

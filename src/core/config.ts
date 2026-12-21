@@ -65,6 +65,14 @@ export interface BbyuConfig {
   overrides: { files: string[]; rules: Record<string, RuleSetting> }[]
   probe: ProbeConfig
   claims: ClaimsConfig
+  advise: AdviseConfig
+}
+
+export interface AdviseConfig {
+  /** collapse-matrix: share of suite time (0..1) a generated family must hold. */
+  matrix_share: number
+  /** shard-by-time: measured wall time over planned shard time (summed test time / workers) that counts as off plan. */
+  shard_factor: number
 }
 
 export interface ClaimsConfig {
@@ -118,6 +126,7 @@ export function defaultConfig(): BbyuConfig {
     overrides: [],
     probe: { writable: [], seeds: 3, seed: 1, headless_variant: 'headless', shards: {}, memo: [] },
     claims: { threshold: 0.85, token_threshold: 0.5 },
+    advise: { matrix_share: 0.1, shard_factor: 1.25 },
   }
 }
 
@@ -208,7 +217,7 @@ function strMap(c: Ctx, key: string, v: unknown): Record<string, string> {
   return out
 }
 
-const TOP_KEYS = ['suites', 'budgets', 'ab', 'mutate', 'embeddings', 'inference', 'preset', 'rules', 'overrides', 'probe', 'claims'] as const
+const TOP_KEYS = ['suites', 'budgets', 'ab', 'mutate', 'embeddings', 'inference', 'preset', 'rules', 'overrides', 'probe', 'claims', 'advise'] as const
 const SUITE_KEYS = ['runner', 'cwd', 'run', 'run_files', 'run_except', 'mutants', 'report', 'format', 'tests', 'code', 'layers', 'variants', 'env', 'timeout', 'workers'] as const
 const VARIANT_KEYS = ['run', 'run_files', 'run_except', 'report', 'format', 'env'] as const
 const RULE_LEVELS: readonly RuleLevel[] = ['off', 'warn', 'error']
@@ -262,6 +271,10 @@ function validate(raw: unknown, c: Ctx): BbyuConfig {
   section(c, 'claims', top.claims, cfg.claims, {
     threshold: (k, v) => num(c, k, v, 0, 1),
     token_threshold: (k, v) => num(c, k, v, 0, 1),
+  })
+  section(c, 'advise', top.advise, cfg.advise, {
+    matrix_share: (k, v) => num(c, k, v, 0, 1),
+    shard_factor: (k, v) => num(c, k, v, 1),
   })
   if (top.embeddings !== undefined && top.embeddings !== null) {
     const e = obj(c, 'embeddings', top.embeddings, ['url', 'model'])

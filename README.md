@@ -35,6 +35,7 @@ State lives in `.bbyu/` (git-ignored; `bbyu init` adds it to `.git/info/exclude`
 | `bbyu mutate [--suite S] [--since ref] [--cap N] [--json]` | Freeze a mutant set for the code tree and run it: killed, timed out, survived, invalid |
 | `bbyu mutate --matrix [--suite S] [--sample N] [--cap N] [--json]` | Kill matrix: every mapped test on each sampled mutant, no early stop; unique kills per second, greedy order, budget curve, dead weight |
 | `bbyu ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--json]` | A/B experiment: speed-up with a 95% interval and the quality axes |
+| `bbyu advise [--suite S] [--top N] [--last N] [--json]` | Hot spots mapped to the strategy playbook (PLAN 13), slowest stake first: the tests, the seconds at stake, the native construct for the suite's stack, and the `bbyu ab` command with the axes its risk class needs. See [`bbyu advise`](#bbyu-advise) |
 | `bbyu diff [ref] [--json]` | Verdict on a change against `ref` (default: the merge base with the default branch): seconds added per suite, new findings, weakened tests, and whether each new test kills a mutant on the changed lines that no other test kills |
 | `bbyu lint [paths] [--changed] [--stdin --stdin-filename F] [--format text\|json\|sarif\|github]` | Static rules on test files, like a linter; writes nothing. `--print-docs` prints `docs/RULES.md` |
 | `bbyu scan` | Lint every test file and record findings in the store |
@@ -393,6 +394,43 @@ suites:
     runner: command
     run: "./run-tests --junit {report_dir}/junit.xml"
     run_except: "./run-tests --junit {report_dir}/junit.xml --skip {tests:%t}"
+```
+
+### `bbyu advise`
+
+`bbyu advise` reads the ledger and the open findings and names the strategy
+(PLAN 13) that fits each hot spot. It asks no model. Each item gives:
+
+- the strategy id and its risk class;
+- the tests, and the seconds at stake (the time in those tests);
+- why it fired;
+- one instruction in the suite's own idiom (`setup_all` for ExUnit,
+  `before()` for GdUnit4, a worker-scoped fixture for Playwright);
+- the `bbyu ab` command that would prove it, with the axes that command must
+  measure.
+
+Advice is a hypothesis. bbyu prints the seconds "at stake", never "saved",
+and only `bbyu ab` decides whether a change kept quality.
+
+| Detector | Fires on |
+|---|---|
+| `compute-once` | Several cases in one file over `budgets.medium_ms` whose times are within 20% of each other |
+| `collapse-matrix` | A generated title family, or titles repeated across Playwright projects, holding at least `advise.matrix_share` of suite time |
+| `push-down` | A file in the `unit` layer whose median case is over the medium limit |
+| `isolate-parallel` | Open `serial-only` findings; a suite-wide setting puts the whole suite at stake |
+| `no-wait` | Open `sleep` findings |
+| `lean-process` | A GdUnit4 suite with no run of the `probe.headless_variant` variant (stake not measured) |
+| `shard-by-time` | A timed run whose wall time is over `advise.shard_factor` × summed test time / workers |
+| `drop-dead-weight` | Tests with no kill in the greedy cover of the last kill matrix. Only when a matrix exists, and as a proposal for a person: bbyu never removes a test |
+
+Axes: class 1 needs O, F and P, and class 2 adds K and R (PLAN 13.1).
+`bbyu ab` always requires K, and R once replay cases exist, so the item lists
+those too. An item says which axis cannot be measured yet and how to make it
+measurable: `bbyu mutate` for K, `bbyu replay add` for R. P has no `bbyu ab`
+axis yet (run `bbyu probe pollution` on each arm).
+
+```yaml
+advise: { matrix_share: 0.1, shard_factor: 1.25 }   # the defaults
 ```
 
 ### `bbyu ledger --json`

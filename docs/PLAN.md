@@ -543,7 +543,7 @@ bbyu replay add <fix-commit> [--paths …] | list | suggest | run
 bbyu ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--json]
 bbyu lint [paths] [--changed] [--stdin] [--format text|json|sarif|github]
 bbyu scan | findings [--new] [--unconfirmed] | explain <id> | ack <id> <reason> | baseline | check [--new] [--json]
-bbyu advise [--suite S] [--top N]
+bbyu advise [--suite S] [--top N] [--last N] [--json]
 bbyu diff [ref]
 bbyu probe hermetic|order|pollution|display|memo [--suite S] [--seeds K] [--json]   (docs/PROBES.md)
 bbyu claims pending | set | pairs [--cross-layer] | judge | convict --id N|--all | weak-oracle | nominations
@@ -748,6 +748,28 @@ experiment: arm A is today, arm B applies the strategy, and it ships only on
 `same-quality-faster`. `bbyu advise` (ticket `byu-2ef.15`) maps ledger hot spots
 to these ids and prints the `bbyu ab` command for each.
 
+As built in byu-2ef.15:
+
+- **Where the catalogue lives.** It is `src/core/strategies.ts`. Each
+  instruction draws on its PLAN 13.7 row from `src/rules/idioms.ts`. Three
+  rows were added there: start from a state, select and reorder, and split
+  across machines. One row is new to the playbook: start only what is needed,
+  for `lean-process`.
+- **Detectors.** Eight detectors read the ledger and the confirmed open
+  findings: compute-once, collapse-matrix, push-down, isolate-parallel,
+  no-wait, lean-process, shard-by-time and drop-dead-weight. The rest of the
+  catalogue (in-memory, warm-ci, snapshot-start, thin-setup and class 3) has
+  no detector yet.
+- **Axes.** Each item lists its class's axes plus what `bbyu ab` itself
+  requires: K always, and R once replay cases exist. A class 1 item therefore
+  names K, even though class 1 is safe by construction. That keeps the rule
+  that no verdict says "same quality" without K.
+- **P.** There is no `bbyu ab` axis for P yet. Advice tells the user to run
+  `bbyu probe pollution` on each arm.
+- **Pilot fixtures.** compute-once ranks `backup_test.gd` first at 335 s
+  (18%). collapse-matrix finds the theme × page family at 184 s (43.2%) and
+  the five-project layout repeat at 96.5 s (22.6%).
+
 ### 13.1 Three risk classes
 
 | Class | What changes | What could be lost | Proof needed |
@@ -834,7 +856,8 @@ every `fix` sentence draw from this table (`src/rules/idioms.ts`).
 | Fake a boundary | Mox or Hammox behind a behaviour | `mock()` and `spy()`; an injected store | `page.route` |
 | Compute once | `setup_all` returning immutable data into the context | `before()` filling a read-only array or dictionary | A worker-scoped fixture |
 | Parameterise | `parameterize:` on the case, or a `for` over data at compile time | `test_parameters` on the case | A loop that emits `test(...)`, or projects |
-| Start from a state | A factory with the state built in | A saved Resource loaded into the scene | `storageState`, `addInitScript` |
+| Start from a state | A factory with the state built in | A Resource file with the state built in, loaded with `ResourceLoader.load` | `storageState`, `addInitScript` |
+| Start only what is needed | A plain `ExUnit.Case` for pure logic, no endpoint, Repo or app boot | `--headless` for suites that need no display | One browser per worker, a fresh `browser.newContext()` per test |
 | Select and reorder | `mix test --stale`, `--failed`, `--slowest` | The static `preload` graph (bbyu) | `--only-changed`, `--last-failed` |
 | Split across machines | `--partitions` with `MIX_TEST_PARTITION` | The project's shard script | `--shard=i/n` |
 | Replayable randomness | `:rand.seed/2` with a fixed seed (ExUnit already seeds per run) | A `RandomNumberGenerator` with a fixed `seed` | Derive values from `testInfo.testId`, or seed a generator |

@@ -11,7 +11,9 @@ import { readFileSync as readText } from 'node:fs'
 import { REPORT_FORMATS, type ReportFormat } from '../core/model.js'
 import { parseReport, ParseError } from '../ingest/index.js'
 import { runSuite, RunError } from '../runners/run.js'
-import { AbError, defaultBaseRef, formatExperiment, lastExperiment, parseArm, runExperiment } from '../engine/ab.js'
+import { AbError, defaultBaseRef, formatExperiment, lastExperiment, runExperiment } from '../engine/ab.js'
+import { parseAbArgs } from './abargs.js'
+import { adviseCommand, ADVISE_USAGE } from './advise.js'
 import { WorktreeError } from '../runners/worktree.js'
 import { MUTATION_FORMATS, parseMuex, parseStryker, storeImported, type MutationFormat } from '../ingest/mutation.js'
 import { formatMutate, mutateSuite } from '../mutate/report.js'
@@ -65,7 +67,7 @@ Usage: bbyu <command> [options]
   ledger [--suite S] [--top N] [--last N] [--value] [--json]
                              measured cost: concentration, slowest, layers, sizes, generated groups;
                              --value adds what each test is worth from the last kill matrix
-  diff [ref] [--json]        verdict on a change against ref (default: the merge base): seconds added,
+${ADVISE_USAGE}  diff [ref] [--json]        verdict on a change against ref (default: the merge base): seconds added,
                              new findings, weakened tests, and what new tests kill
   prime [--files a b ...]    start-of-task brief: suite cost, budgets, rules, top findings,
                              and the tests that already reach the named files
@@ -76,7 +78,7 @@ Usage: bbyu <command> [options]
                              --write lets the hooray install add \`bbyu check --new\` to hooray.json
   uninstall <harness>        take out what install wrote
   mcp                        MCP server over stdio (bbyu_prime, bbyu_status, bbyu_findings, bbyu_explain,
-                             bbyu_ack, bbyu_ledger, bbyu_diff, bbyu_ab_last)
+                             bbyu_ack, bbyu_ledger, bbyu_diff, bbyu_ab_last, bbyu_advise)
 ${REPLAY_USAGE}${CLAIMS_USAGE}${PROBE_USAGE}${LINT_USAGE}${SELFTEST_USAGE}  help, --help               this text
   version, --version         print the version
 
@@ -169,57 +171,34 @@ const COMMANDS: Record<string, Command> = {
   },
 
   async ab({ args, root, io }) {
-    const suite = args.opt('--suite')
-    const aSpec = args.opt('--a')
-    const bSpec = args.opt('--b')
-    const repsOpt = args.opt('--reps')
-    const seedOpt = args.opt('--seed')
-    const timeout = args.opt('--timeout')
-    const speedOnly = args.flag('--speed-only')
-    const allowCodeDiff = args.flag('--allow-code-diff')
-    const keepWorktrees = args.flag('--keep')
-    const json = args.flag('--json')
-    const last = args.flag('--last')
-    args.done()
-    if (last) {
-      const store = new Store(root)
-      try {
-        const record = lastExperiment(store, suite)
-        if (!record) line(io, `no finished experiment${suite ? ` for suite ${suite}` : ''} yet; run bbyu ab`)
-        else io.out(json ? JSON.stringify(record, null, 2) + '\n' : formatExperiment(record))
-        return 0
-      } finally {
-        store.close()
-      }
-    }
-    if (!suite) throw new UsageError('ab needs --suite')
-    const whole = (name: string, v: string | undefined, min: number) => {
-      if (v === undefined) return undefined
-      const n = Number(v)
-      if (!Number.isInteger(n) || n < min) throw new UsageError(`${name} expects a whole number of at least ${min}`)
-      return n
-    }
-    const timeoutSeconds = timeout === undefined ? undefined : Number(timeout)
-    if (timeoutSeconds !== undefined && !(timeoutSeconds > 0)) throw new UsageError('--timeout expects seconds above 0')
+    const o = parseAbArgs(args)
     const store = new Store(root)
     try {
+      if (o.last) {
+        const record = lastExperiment(store, o.suite)
+        if (!record) line(io, `no finished experiment${o.suite ? ` for suite ${o.suite}` : ''} yet; run bbyu ab`)
+        else io.out(o.json ? JSON.stringify(record, null, 2) + '\n' : formatExperiment(record))
+        return 0
+      }
       const record = await runExperiment(root, store, {
-        suite,
-        a: aSpec !== undefined ? parseArm('A', aSpec) : { label: 'A', ref: defaultBaseRef(root), variant: null },
-        b: bSpec !== undefined ? parseArm('B', bSpec) : { label: 'B', ref: null, variant: null },
-        reps: whole('--reps', repsOpt, 1),
-        seed: whole('--seed', seedOpt, 0),
-        speedOnly,
-        allowCodeDiff,
-        keepWorktrees,
-        timeoutSeconds,
+        suite: o.suite!,
+        a: o.a ?? { label: 'A', ref: defaultBaseRef(root), variant: null },
+        b: o.b ?? { label: 'B', ref: null, variant: null },
+        reps: o.reps,
+        seed: o.seed,
+        speedOnly: o.speedOnly,
+        allowCodeDiff: o.allowCodeDiff,
+        keepWorktrees: o.keepWorktrees,
+        timeoutSeconds: o.timeoutSeconds,
       })
-      io.out(json ? JSON.stringify(record, null, 2) + '\n' : formatExperiment(record))
+      io.out(o.json ? JSON.stringify(record, null, 2) + '\n' : formatExperiment(record))
       return record.exitCode
     } finally {
       store.close()
     }
   },
+
+  advise: (ctx) => adviseCommand(ctx),
 
   probe: (ctx) => probeCommand(ctx),
 

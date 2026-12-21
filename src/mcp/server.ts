@@ -67,6 +67,13 @@ export const TOOLS: Tool[] = [
     argv: (a) => ['ab', '--last', ...opt('--suite', a.suite)],
   },
   {
+    name: 'bbyu_advise',
+    description:
+      'Hot spots mapped to speed-up strategies, slowest stake first: the tests, the seconds at stake, the native construct to use in this stack, and the bbyu ab command (with the axes it must measure) that would prove the change kept quality. A hypothesis, not a saving; it never proposes removing a test.',
+    inputSchema: schema({ suite: str('The suite; every suite when left out.'), top: { type: 'integer', minimum: 1, description: 'At most this many items per suite.' } }),
+    argv: (a) => ['advise', ...opt('--suite', a.suite), ...opt('--top', a.top)],
+  },
+  {
     name: 'bbyu_claims_pending',
     description:
       'Tests with no claim for their current source, with that source and the claim format (needs inference: on). Read each test and answer with bbyu_claims_set: given, when, observable, and the code files it pins down.',

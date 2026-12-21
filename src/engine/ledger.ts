@@ -188,6 +188,11 @@ function masks(n: number): number[][] {
  * varying tokens, then to the key text, so the result is deterministic.
  */
 export function titleGroups(tests: LedgerTest[]): TitleGroup[] {
+  return titleGroupMembers(tests).map(({ members: _members, ...g }) => g)
+}
+
+/** `titleGroups` with each group's member tests. */
+export function titleGroupMembers(tests: LedgerTest[]): (TitleGroup & { members: LedgerTest[] })[] {
   const keys = new Map<string, { file: string; pattern: string; masked: number; members: number[] }>()
   tests.forEach((t, idx) => {
     const tok = titleTokens(t.case)
@@ -205,7 +210,7 @@ export function titleGroups(tests: LedgerTest[]): TitleGroup[] {
     sizeA !== sizeB ? sizeA > sizeB : a[1].masked !== b[1].masked ? a[1].masked < b[1].masked : a[0] < b[0]
 
   const assigned = new Set<number>()
-  const out: TitleGroup[] = []
+  const out: (TitleGroup & { members: LedgerTest[] })[] = []
   for (;;) {
     let best: (typeof candidates)[number] | null = null
     let bestMembers: number[] = []
@@ -225,6 +230,7 @@ export function titleGroups(tests: LedgerTest[]): TitleGroup[] {
       titles: distinctTitles(bestMembers),
       tests: bestMembers.length,
       seconds: round(bestMembers.reduce((s, i) => s + tests[i].seconds, 0)),
+      members: bestMembers.map((i) => tests[i]),
     })
   }
   return out.sort((a, b) => b.seconds - a.seconds || a.file.localeCompare(b.file) || a.pattern.localeCompare(b.pattern))

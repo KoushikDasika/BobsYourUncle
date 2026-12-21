@@ -27,6 +27,10 @@ export type Need =
   | 'restore'
   | 'process'
   | 'reason'
+  | 'state'
+  | 'select'
+  | 'split'
+  | 'lean'
 
 const HEX = 'https://hexdocs.pm'
 const GD = 'https://godot-gdunit-labs.github.io/gdUnit4/latest'
@@ -97,6 +101,26 @@ export const IDIOMS: Record<Need, Record<Lang, Idiom>> = {
     elixir: { construct: 'Mox', form: 'Fake the boundary with Mox, or move the test to the layer that owns it', docs: `${HEX}/mox/Mox.html` },
     gdscript: { construct: 'tests/integration', form: 'Scenes and the scene runner belong in `tests/integration`; a unit case builds plain objects', docs: `${GD}/testing/integration-testing/` },
     javascript: { construct: '// Browser:', form: 'A `// Browser: <reason>` line at the top of the spec says what only a browser can check (the project convention)', docs: `${PW}/best-practices` },
+  },
+  state: {
+    elixir: { construct: 'ExMachina', form: 'A factory with the state built in (ExMachina `build` with the fields set)', docs: `${HEX}/ex_machina/ExMachina.html` },
+    gdscript: { construct: 'ResourceLoader.load', form: 'A Resource file with the state built in, loaded into the scene with `ResourceLoader.load`', docs: 'https://docs.godotengine.org/en/stable/classes/class_resourceloader.html' },
+    javascript: { construct: 'storageState', form: '`storageState`, or `addInitScript` for a seeded save', docs: `${PW}/auth` },
+  },
+  select: {
+    elixir: { construct: 'mix test --stale', form: '`mix test --stale`, `--failed`, `--slowest`', docs: `${HEX}/mix/Mix.Tasks.Test.html` },
+    gdscript: { construct: 'preload', form: 'The static `preload` graph from the changed scripts to the suites that load them', docs: 'https://docs.godotengine.org/en/stable/tutorials/scripting/gdscript/gdscript_basics.html#preload' },
+    javascript: { construct: '--only-changed', form: '`--only-changed`, `--last-failed`', docs: `${PW}/test-cli` },
+  },
+  split: {
+    elixir: { construct: '--partitions', form: '`mix test --partitions N` with `MIX_TEST_PARTITION`', docs: `${HEX}/mix/Mix.Tasks.Test.html` },
+    gdscript: { construct: 'shard script', form: "The project's shard script, fed measured times longest first", docs: `${GD}/advanced_testing/cmd/` },
+    javascript: { construct: '--shard', form: '`--shard=i/n`', docs: `${PW}/test-sharding` },
+  },
+  lean: {
+    elixir: { construct: 'ExUnit.Case', form: 'A plain `ExUnit.Case` for pure logic, with no endpoint, Repo or app boot', docs: `${HEX}/ex_unit/ExUnit.Case.html` },
+    gdscript: { construct: '--headless', form: 'Run suites that need no display under `--headless`, with no Xvfb', docs: 'https://docs.godotengine.org/en/stable/tutorials/editor/command_line_tutorial.html' },
+    javascript: { construct: 'browser.newContext()', form: 'One browser per worker and a fresh `browser.newContext()` per test; `webServer` starts the app once', docs: `${PW}/browser-contexts` },
   },
 }
 
