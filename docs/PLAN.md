@@ -112,7 +112,11 @@ failed builds, more than mutant metrics predicted (Shi et al. 2018).
 Arm B has the same quality as arm A when all of these hold:
 
 - `K_B ⊇ K_A`, apart from mutants a person waived with a reason;
-- `R_B ⊇ R_A`;
+- `R_B ⊇ R_A`. A case is caught when a test that passed on the unpatched
+  tree fails with the fix reverted, or the run times out; a case whose patch
+  no longer applies is `stale`, and one that applies but leaves the suite
+  without a report is `error`. Neither counts, and both are listed. A loss
+  is re-checked on A once, as for K;
 - no test present in both arms changed outcome;
 - `F_B ≤ F_A`, and `P_B ≤ P_A` where measured;
 - arm B's test files add no diagnostic from the project's own linter or
@@ -136,7 +140,9 @@ A missing required axis makes the verdict `inconclusive`. bbyu never prints
   paired repetitions. B is faster when the interval's lower bound clears
   `1 + ab.min_gain` (default 0.10).
 - Also report time to first failure and APFD on the replay cases, so ordering
-  changes are visible (Shopify's Test Budget work uses both).
+  changes are visible (Shopify's Test Budget work uses both). APFD follows
+  Rothermel et al. 2001 over the cases each arm catches, with tests in report
+  order; time to first failure is the summed test time up to the first catcher.
 
 ### 4.4 Verdict
 
@@ -494,7 +500,7 @@ bbyu run <suite> [--variant V] [--reps N]
 bbyu ingest <report> --suite S --format junit|playwright-json|playwright-list|shard-times|stryker|muex
 bbyu ledger [--suite S] [--top N] [--json]
 bbyu mutate [--suite S] [--since ref] [--cap N] [--json]   (--matrix lands with byu-2ef.6)
-bbyu replay add <fix-commit> | list | run
+bbyu replay add <fix-commit> [--paths …] | list | suggest | run
 bbyu ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--json]
 bbyu lint [paths] [--changed] [--stdin] [--format text|json|sarif|github]
 bbyu scan | findings [--new] | explain <id> | ack <id> <reason> | baseline | check [--new]

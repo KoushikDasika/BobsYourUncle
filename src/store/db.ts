@@ -195,6 +195,21 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX probes_suite ON probes (suite, kind);
   `,
+  // 5: replay cases carry their reverse patch; one row per case and tree (PLAN 4.1)
+  `
+  ALTER TABLE replay_cases ADD COLUMN patch TEXT NOT NULL DEFAULT '';
+  CREATE TABLE replay_results (
+    id INTEGER PRIMARY KEY,
+    case_id INTEGER NOT NULL REFERENCES replay_cases(id) ON DELETE CASCADE,
+    context TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    catchers TEXT NOT NULL DEFAULT '[]',
+    detail TEXT,
+    run_id INTEGER,
+    at INTEGER NOT NULL
+  );
+  CREATE INDEX replay_results_case ON replay_results (case_id, context);
+  `,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length
@@ -208,6 +223,7 @@ export const TABLES = [
   'mutants',
   'kills',
   'replay_cases',
+  'replay_results',
   'resources',
   'touches',
   'claims',

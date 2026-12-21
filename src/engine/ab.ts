@@ -1,9 +1,7 @@
 import os from 'node:os'
-import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { findConfigFile, loadConfig, type BbyuConfig, type SuiteConfig } from '../core/config.js'
 import { git } from '../core/git.js'
-import { matchAny, normalizePath } from '../core/glob.js'
 import type { RunStatus, TestStatus } from '../core/model.js'
 import { bootstrapRatioOfMedians, median, type RatioEstimate } from '../core/stats.js'
 import { runSuite } from '../runners/run.js'
@@ -11,6 +9,8 @@ import { applyWorkingChanges, createWorktree, removeWorktree, untrackedFiles } f
 import type { Store } from '../store/db.js'
 import { measureKillAxis } from '../mutate/kaxis.js'
 import { MutateError } from '../mutate/generate.js'
+import { codeChanges } from './code.js'
+import { countCases, formatOrderScore, measureReplayAxis, ReplayError, type OrderScore } from './replay.js'
 import { flakesAxis, outcomesAxis, testKey, unmeasuredAxis, type Axis, type AxisResult, type Outcomes } from './axes.js'
 
 export class AbError extends Error {
@@ -69,17 +69,6 @@ export function changedFiles(root: string, a: ArmSpec, b: ArmSpec): string[] {
     for (const f of untrackedFiles(root)) out.add(f)
   }
   return [...out].sort()
-}
-
-/** Changed files that are non-test code for this suite (PLAN 4.5). */
-export function codeChanges(files: string[], suite: SuiteConfig): string[] {
-  return files.filter((f) => {
-    const rel = normalizePath(path.relative(suite.cwd, f))
-    if (matchAny(suite.tests, rel)) return false
-    if (suite.code.length) return !rel.startsWith('../') && matchAny(suite.code, rel)
-    // No `code` globs: anything that is not a test file counts, except bbyu's own config.
-    return !/^(bbyu\.config\.ya?ml|\.bbyu\/)/.test(f)
-  })
 }
 
 /** What one repetition produced. */
@@ -163,6 +152,8 @@ export interface AbOptions {
   axes?: Axis[]
   /** Measure K by running the frozen mutant set (default true; off with --speed-only). */
   kills?: boolean
+  /** Measure R by replaying the recorded fixes in each arm (default true, when any case is recorded). */
+  replay?: boolean
 }
 
 /** The default repetition runner: `runSuite` in the arm's worktree. */
@@ -264,7 +255,7 @@ const unusable = (r: RepRecord) => r.result!.status === 'error' || r.result!.sta
 
 /** K is always required; R once a replay case is recorded; then O, F and any extra axes. */
 function axesFor(store: Store, suite: string, extra: Axis[] = []): Axis[] {
-  const replayCases = Number((store.db.prepare('SELECT COUNT(*) n FROM replay_cases WHERE suite=?').get(suite) as { n: number }).n)
+  const replayCases = countCases(store, suite)
   const byId = new Map(extra.map((ax) => [ax.id, ax]))
   const k = byId.get('K') ?? unmeasuredAxis('K', true, 'not measured: no frozen mutant set was run for this experiment')
   const r = replayCases > 0 || byId.has('R') ? [byId.get('R') ?? unmeasuredAxis('R', true, `not measured: ${replayCases} replay case(s) are recorded but were not run`)] : []
@@ -287,11 +278,11 @@ export async function runExperiment(root: string, store: Store, opts: AbOptions)
     return { spec, tree: dir, commit: st.commits[spec.label], config: armConfig(root, dir) }
   }
   let run: Awaited<ReturnType<typeof execute>>
-  let kAxis: Axis | null = null
+  let measured: Axis[] = []
   try {
     const arms = { A: prepare(opts.a), B: prepare(opts.b) }
     run = await execute(arms, st, expId, opts.runRep ?? suiteRepRunner(root, opts.suite, store, opts.timeoutSeconds), opts.load ?? (() => os.loadavg()[0]), opts.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))
-    if (!opts.speedOnly && opts.kills !== false && !run.noise && !opts.axes?.some((ax) => ax.id === 'K')) kAxis = await killAxis(root, store, opts.suite, expId, arms, st)
+    if (!opts.speedOnly && !run.noise) measured = await measureAxes(root, store, opts, expId, arms, st)
   } finally {
     if (!opts.keepWorktrees) for (const t of trees) removeWorktree(root, t)
   }
@@ -301,7 +292,7 @@ export async function runExperiment(root: string, store: Store, opts: AbOptions)
   const noise = run.noise ?? (broken.length ? `${broken.length} repetition(s) produced no usable report (${broken.map((r) => `${r.arm}${r.rep}: ${r.result!.status}`).join(', ')})` : null)
   const speed = speedReport(done, st.minGain, st.seed)
   const observe = (label: ArmLabel) => ({ reps: done.filter((r) => r.arm === label && !unusable(r)).map((r) => r.result!.outcomes) })
-  const results = axesFor(store, opts.suite, [...(kAxis ? [kAxis] : []), ...(opts.axes ?? [])]).map((ax) => ax.evaluate({ suite: opts.suite, a: observe('A'), b: observe('B') }))
+  const results = axesFor(store, opts.suite, [...measured, ...(opts.axes ?? [])]).map((ax) => ax.evaluate({ suite: opts.suite, a: observe('A'), b: observe('B') }))
   const { verdict, reason } = decide(results, speed, noise, !!opts.speedOnly)
   const record: ExperimentRecord = {
     id: expId,
@@ -333,6 +324,15 @@ export async function runExperiment(root: string, store: Store, opts: AbOptions)
   return record
 }
 
+/** The axes that need runs of their own: K (mutants) and R (replay cases), unless the caller supplied them. */
+async function measureAxes(root: string, store: Store, opts: AbOptions, expId: number, arms: Record<ArmLabel, PreparedArm>, st: Setup): Promise<Axis[]> {
+  const given = new Set((opts.axes ?? []).map((ax) => ax.id))
+  const out: Axis[] = []
+  if (opts.kills !== false && !given.has('K')) out.push(await killAxis(root, store, opts.suite, expId, arms, st))
+  if (opts.replay !== false && !given.has('R') && countCases(store, opts.suite)) out.push(await replayAxis(root, store, opts.suite, expId, arms, opts.timeoutSeconds))
+  return out
+}
+
 /** K from the frozen mutant set; a failure to measure leaves K unmeasured, with the reason. */
 async function killAxis(root: string, store: Store, suite: string, expId: number, arms: Record<ArmLabel, PreparedArm>, st: Setup): Promise<Axis> {
   const src = (p: PreparedArm) => ({ label: p.spec.label, ref: p.spec.ref, variant: p.spec.variant, tree: p.tree, config: p.config })
@@ -342,6 +342,17 @@ async function killAxis(root: string, store: Store, suite: string, expId: number
   } catch (e) {
     if (!(e instanceof MutateError)) throw e
     return unmeasuredAxis('K', true, `not measured: ${e.message}`)
+  }
+}
+
+/** R from the replay cases; a failure to measure leaves R unmeasured, with the reason. */
+async function replayAxis(root: string, store: Store, suite: string, expId: number, arms: Record<ArmLabel, PreparedArm>, timeoutSeconds?: number): Promise<Axis> {
+  const src = (p: PreparedArm) => ({ label: p.spec.label, tree: p.tree, config: p.config, variant: p.spec.variant })
+  try {
+    return await measureReplayAxis(root, store, suite, expId, src(arms.A), src(arms.B), timeoutSeconds)
+  } catch (e) {
+    if (!(e instanceof ReplayError)) throw e
+    return unmeasuredAxis('R', true, `not measured: ${e.message}`)
   }
 }
 
@@ -429,6 +440,8 @@ export function formatExperiment(r: ExperimentRecord): string {
     for (const a of r.axes) {
       const state = !a.measured ? (a.required ? 'NOT MEASURED' : 'not measured') : a.ok ? 'ok' : 'LOST'
       L.push(`  ${a.axis} ${a.name}: ${state}, ${a.summary}`)
+      const order = a.data?.order as Record<ArmLabel, OrderScore> | undefined
+      if (order) L.push(`    order on the replay cases: A ${formatOrderScore(order.A)} · B ${formatOrderScore(order.B)}`)
       for (const it of a.items.slice(0, 10)) L.push(`    - ${it}`)
       if (a.items.length > 10) L.push(`    … ${a.items.length - 10} more (--json)`)
     }

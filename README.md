@@ -48,6 +48,9 @@ State lives in `.bbyu/` (git-ignored; `bbyu init` adds it to `.git/info/exclude`
 | `bbyu hook <event> --harness H` | The hook contract: reads the harness's JSON on stdin, prints its envelope, never blocks, always exits 0 |
 | `bbyu install <harness> [--shared] [--write]` | Wire bbyu into Claude Code, Codex, OpenCode, Grok Build or HoorayHarness. Local by default |
 | `bbyu uninstall <harness>` | Take out exactly what install wrote |
+| `bbyu replay add <fix-commit> [--suite S] [--paths p …]` | Record a past bug fix as a replay case: the reverse patch of its non-test part |
+| `bbyu replay suggest [--limit N] [--json]` | Commits that look like fixes (subject says fix, bug or regress; changes tests and code), for a person to confirm. Records nothing |
+| `bbyu replay run [--suite S] [--timeout S] [--json]` · `replay list` | Revert each fix in a scratch worktree and run its tests: `caught`, `missed`, `stale` or `error` (broken). Exit 1 when a case is missed |
 | `bbyu probe hermetic\|order\|pollution\|display [--suite S] [--seeds K] [--json]` | Runtime probes: a sandbox with no network or writable disk, shuffled order with victim and polluter named, state a test leaves behind, which GdUnit4 files pass headless. Findings are `measured`; see [docs/PROBES.md](docs/PROBES.md) |
 | `bbyu mcp` | MCP server over stdio: `bbyu_prime`, `bbyu_status`, `bbyu_findings`, `bbyu_explain`, `bbyu_ack`, `bbyu_ledger`, `bbyu_diff`, `bbyu_ab_last` |
 
@@ -81,6 +84,34 @@ code, or an imported Stryker or Muex set whose files still hash the same). A
 kill lost in B is re-checked on A once; one that does not repeat is reported as
 unstable and left out. With no mutants for the suite, K stays unmeasured and the
 verdict is `inconclusive`.
+
+The R axis replays every recorded fix in arm A's worktree, then the cases A
+caught in arm B's. A case B misses is replayed on A again; one A no longer
+catches is reported as unstable and left out. A case A catches that no longer
+applies to B, or a set of cases none of which applies to A, leaves R unmeasured.
+The R line also gives APFD and the median time to first failure on the replay
+cases for each arm, so a reordering shows up.
+
+### `bbyu replay`
+
+A replay case is a past fix kept as `git diff --no-renames <fix> <fix>^` over
+the fix's non-test files (the suite's `code` globs, or anything that is not a
+test). `replay run` makes a worktree of the current tree (HEAD plus uncommitted
+changes), runs the suite once unpatched, then for each case applies the patch,
+runs the tests mapped to the reverted files (`mutate.map`, the GDScript map, or
+the whole suite), and puts the files back.
+
+| Outcome | Meaning |
+|---|---|
+| `caught` | A test that passed without the patch fails with it, or the run times out |
+| `missed` | No such test: the suite no longer protects against this bug |
+| `stale` | The patch no longer applies; reported with its commit, never dropped |
+| `error` | The patch applies but the suite gives no report (it no longer builds); not counted |
+
+APFD over the caught cases is `1 - (TF1 + … + TFm) / (n·m) + 1/(2n)`, with the
+tests in the unpatched run's report order and TFi the position of the first
+test that catches case i. Time to first failure is the test time up to and
+including that test.
 
 ### `bbyu mutate`
 
