@@ -13,9 +13,15 @@
   "id": "byu-2ef.20",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Decisions: (1) No info level exists, so valid quarantines are not diagnostics: bbyu check/lint list them after findings (check --json adds quarantined/held only when non-empty, keeping the old output byte-identical). (2) retry-enabled: severity low/warn in recommended (never blocks), RuleMeta.strict raises it to high/error in strict; reads Playwright configs and test.describe.configure({retries}); GdUnit4 flaky_check_enable lives in project.godot, which no rule reads yet. (3) Quarantine budget and config entries are checked only on a whole-project lint and reported on the config file. Config entries parse loosely (only test required) so the rule can report a missing ticket/date. (4) sleep-added and serial-made are opt-in weakened kinds (verify only); bbyu diff already reports them via sleep/serial-only. (5) verify refuses events in the flaky test's file plus file-wide events anywhere; commit from the hunt runs' commit_sha, else HEAD. After a failure it runs on to the hunt's own count so the rate compares. Above verify_max it does not run. Verified fixes are probe records kind flake-verify; bbyu flakes reopens only for a flip after verification. (6) Unreliable = quarantined in either arm ∪ open flaky findings; killOne/replay ignore them (early stop continues); A's kills by unreliable tests only are re-run on A with them ignored (context exp:N:A-reliable), since stored kills stop at the first failing group. (7) F flake record = flips in earlier runs of the same variant on the arm's tree, the experiment's own runs excluded (they count as mixed). Floor uses the smaller arm's rep count incl. cold and flake reps. (8) Flake reps run ABBA after the timed reps with seed ab.seed+i (ExUnit --seed, else run_seed; a variant arm keeps its command); stored in experiment_reps.reason, no migration. PLAN 4.2 updated to F_B ⊆ F_A.",
+      "timestamp": "2026-12-21T04:15:40Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Flake verify, quarantine, and the F axis as a set rule",
   "type": "feature",
-  "updated_at": "2026-12-21T03:42:54Z"
+  "updated_at": "2026-12-21T04:15:40Z"
 }
