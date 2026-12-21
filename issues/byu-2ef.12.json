@@ -13,9 +13,15 @@
   "id": "byu-2ef.12",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Decisions: (1) inference default stays off everywhere (config.test expects off; satisfies 'default when CI is set'). (2) Nominations live in their own table plus a findings row kind=inferential confirmed=0, low severity, hidden unless --unconfirmed. (3) Pair input hash excludes the model, so a pair is judged once whichever model asks; alt: include model (would re-ask on model change). (4) The host agent is the judge via claims pairs/judge over MCP; Judge interface kept for injection. (5) convictions.id is the experiment id a confirmed finding cites. (6) Runs without a test use the whole suite (kills by any other test count), via native filters: ExUnit --exclude test:\u003cname\u003e, GdUnit4 -i file:test, Playwright --grep-invert; command suites need run_except {tests:\u003cfmt\u003e}. (7) weak-oracle convicts immediately (explicit-list provider). (8) Confirmed findings show in check regardless of the toggle (PLAN 6.0). (9) change-detector: exact-value asserts only; numbers \u003e=10 or 2 decimals; numbers also need a shared name word between subject and constant (pilots: from 34 raw hits, about half chance, to 6 plausible: hooray-harness 1, hooray-games 5); strings match on value. Code files reached by Elixir lib/ layout and GDScript class_name scan, indexed for defines+constants only so layer-import's import graph is unchanged. (10) repeated-setup = bbyu probe memo: wrapper rename in a scratch worktree + GdUnit session hook; argument and result hashes via var_to_str; same args different result = nondeterministic, not reported; saved = total minus one cheapest call. Verified on Godot 4.7.2 + GdUnit4 under Xvfb (scratch project).",
+      "timestamp": "2026-12-21T00:50:11Z"
+    }
+  ],
   "priority": 2,
   "status": "closed",
   "title": "Claims: semantic nominations confirmed by experiment",
   "type": "feature",
-  "updated_at": "2026-12-21T00:49:39Z"
+  "updated_at": "2026-12-21T00:50:11Z"
 }
