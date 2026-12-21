@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T21:23:53Z",
+  "description": "### Why\nbbyu ab stays inconclusive without mutants (the K axis). The user's stacks include Python and PHP, and bbyu makes none for them (2026-12-21).\n\n### What\nRead the reports of an existing tool per language (Infection for PHP; mutmut or cosmic-ray for Python), as bbyu does for Stryker and Muex. Check each tool's report format on a real run first.",
+  "id": "byu-50v",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "Mutants for Python and PHP, so ab can reach a verdict",
+  "type": "feature",
+  "updated_at": "2026-12-21T21:23:53Z"
+}
