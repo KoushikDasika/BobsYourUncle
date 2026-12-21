@@ -1,6 +1,6 @@
 # Runtime probes
 
-`bbyu probe hermetic|order|pollution|display [--suite S] [--json]` runs a suite
+`bbyu probe hermetic|order|pollution|display [--suite S] [--alone] [--json]` runs a suite
 in ways its normal runs do not, and turns what it measured into `measured`
 findings (PLAN 6.0 and 6.2). Static rules catch what a test says it does; the
 probes catch what it does. Rerunning a suite until something flakes is too
@@ -138,6 +138,15 @@ suites:
         run: "bash addons/gdUnit4/runtest.sh --headless --ignoreHeadlessMode -a res://tests -rd {report_dir}"
         run_files: "bash addons/gdUnit4/runtest.sh --headless --ignoreHeadlessMode {files:-a res://%} -rd {report_dir}"
 ```
+
+`--alone` skips the whole-suite headless run and runs every file alone
+headless, each with a limit of 120 s plus five times its normal time (capped at
+the suite's `timeout`). Use it when one crashing file sinks the whole headless
+run: on Overdrive that run hung after 40 minutes with 171 errors and no usable
+report (docs/PILOT.md section 3). The probe resumes. A run of the same command
+(report directory aside) on the same code tree, from an earlier probe or suite
+run, is reused rather than run again, so a probe that stopped part way picks
+up where it left off. The text says how many runs it reused.
 
 **Cannot see.** Rendering differences that no assertion checks: a file passes
 headless when its tests pass, not when its frames look the same.

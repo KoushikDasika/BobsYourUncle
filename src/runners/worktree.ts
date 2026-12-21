@@ -86,8 +86,12 @@ export function applyWorkingChanges(root: string, dir: string): { patched: boole
   return { patched: diff.length > 0, untracked }
 }
 
-/** Untracked files git does not ignore, relative to the repo root. */
+/**
+ * Untracked files git does not ignore, relative to the repo root. bbyu's own
+ * `.bbyu/` never counts, ignored or not: it holds the store and the worktrees
+ * themselves, so copying it would copy a worktree into itself.
+ */
 export function untrackedFiles(root: string): string[] {
-  const out = execFileSync('git', ['ls-files', '--others', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8' })
+  const out = execFileSync('git', ['ls-files', '--others', '--exclude-standard', '-z', '--', '.', ':(exclude).bbyu'], { cwd: root, encoding: 'utf8' })
   return out.split('\0').filter(Boolean)
 }

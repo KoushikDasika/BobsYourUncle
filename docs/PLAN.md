@@ -31,14 +31,16 @@ sessions, plus CI. The tool must work in all of them (§8).
 
 ## 2. Pilot measurements (2026-12-20)
 
-Taken from existing logs and report files. Neither suite was run for this.
+First taken by hand from existing logs; the table below is bbyu's own
+measurement from the pilot (`byu-2ef.14`, [PILOT.md](PILOT.md)), which also
+lists the hand-read numbers it replaces and why they differ.
 
 | Suite | Size | Time | Where the time goes |
 |---|---|---|---|
-| hooray-harness, ExUnit | 4,350 tests, 492 files, every module `async: true` | 43 s wall on 20 cores, 0 s sync | Already near the floor |
-| hooray-harness, Playwright | 458 tests | 427 s of test time, 2.1 min wall on 4 workers | `theme.spec.js` is 256 tests and 272 s (64%). Its theme × page contrast loop is 240 tests and 184 s (43%). Layout specs repeated on 5 screens are 165 tests and 103 s (24%) |
-| Overdrive, GdUnit4 | 1,296 cases, 87 suites | 394 s wall on 8 Xvfb shards, 8 × 267 s planned | Of the 895 cases in `tests/shard_times.txt` (1,865 s): 22 cases (2%) take 50%, 61 cases (7%) take 80%, 610 cases (68%) finish within 0.1 s and total 10 s |
-| Overdrive, web journeys | 3 journeys, one 1,921-line spec | 1.8, 2.3 and 2.5 min, run side by side | Journey two replays an attract demo, a resume and two full stages that GdUnit4 already asserts natively |
+| hooray-harness, ExUnit | 5,040 tests (13 doctests) in 570 files, 75 excluded, every module `async: true` | 62.2 s wall on 20 cores (44 to 56 s in gate logs), 0 s sync; 1,228 s summed | Near the floor: 183 tests make half the summed time |
+| hooray-harness, Playwright | 542 tests, 60 skipped per screen | 746 s of test time, 3.6 to 3.9 min wall on 4 workers | `theme.spec.js` is 337 tests and 524 s (70%). Its contrast family is 312 tests and 392 s (53%). Layout specs repeated on 5 screens are 32 titles and 121 s (16%) |
+| Overdrive, GdUnit4 | 1,296 cases in 125 files | 2,577 s of case time on 8 Xvfb shards of 286 to 350 s, against 267 s planned | 41 cases (3%) take 50%, 131 (10%) take 80%, 779 (60%) finish within 0.1 s and total 12 s |
+| Overdrive, web journeys | 3 journeys, one spec | 1.6 to 1.8, 2.3 to 2.4 and 2.5 to 2.9 min, run side by side | Journey two replays an attract demo, a resume and two full stages that GdUnit4 already asserts natively |
 
 Other facts that shaped the plan:
 
@@ -51,15 +53,17 @@ Other facts that shaped the plan:
 - The harness's Playwright tests each run in their own database transaction
   through `/sandbox`, against a fake LLM, on ports and a database claimed per
   run. `fullyParallel`, no retries, no `waitForTimeout`.
-- Overdrive's `tests/unit` averages 2.39 s a case and `tests/integration`
-  1.22 s. `tests/unit/backup_test.gd` is 27 cases and 336 s: each case replays
+- Overdrive's `tests/unit` averages 2.24 s a case and `tests/integration`
+  1.30 s. `tests/unit/backup_test.gd` is 27 cases and 279 s: each case replays
   whole boss fights, then repeats them for every gun.
 - Overdrive needs one Xvfb and one XDG data directory per shard because
   `user://` saves would collide.
 - Four of five games run Playwright with `workers: 1`. pixel-fill's spec has 8
   `waitForTimeout` calls and test timeouts of 600 and 900 s.
-- Harness residue: 43 test files read the wall clock, 33 have assertions that
-  only match `{:ok, _}` (116 hits), 30 shell out (98 hits), 29 use `setup_all`.
+- Harness residue, as bbyu counts it: 47 test files read the wall clock (84
+  calls), 40 shell out (107), 4 tests assert only a shape such as `{:ok, _}`
+  (the hand count of 116 matches counted every such line, bbyu counts a test
+  whose every assertion is one), none builds data in `setup_all`.
 
 Conclusion: the harness is the clean baseline for guards. The time is in
 repetition and misfiled tests, which only a ledger of measured cost can see.
@@ -314,6 +318,11 @@ As built (`byu-2ef.16`):
   one that fails, leaves L unmeasured, which makes `bbyu ab` inconclusive. The
   command runs in each arm's worktree, so a linter that needs compiled deps
   (Credo in a fresh worktree) needs them there, or a `run` that points at them.
+- From the pilot (`byu-2ef.14`): a tool's output can carry other lines
+  before the report (`mix` compiling, a logger line with `[debug]`), so the
+  report is the first line starting with `{` or `[` from which the rest
+  parses. `{files}` in a source's command becomes the files it covers, in
+  `bbyu scan` as in the L axis.
 
 ### 6.1 Tier 0: static, milliseconds
 

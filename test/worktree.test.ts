@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { createWorktree, insideWorktrees, removeWorktree, worktreesDir } from '../src/runners/worktree.js'
+import { applyWorkingChanges, createWorktree, insideWorktrees, removeWorktree, untrackedFiles, worktreesDir } from '../src/runners/worktree.js'
 import { tempDir } from './helpers/tmp.js'
 import { toyProject } from './helpers/toy.js'
 
@@ -24,6 +24,22 @@ describe('worktrees', () => {
     expect(existsSync(wt)).toBe(false)
     expect(execFileSync('git', ['worktree', 'list'], { cwd: root, encoding: 'utf8' })).not.toContain('arm-a')
     expect(readFileSync(path.join(root, 'src/sum.txt'), 'utf8')).toBe('dirty\n')
+  })
+
+  it('never copies .bbyu into a worktree, even where git does not ignore it', () => {
+    const root = toyProject()
+    writeFileSync(path.join(root, '.gitignore'), '.toy-runs\n')
+    execFileSync('git', ['commit', '-qam', 'track no .bbyu ignore'], { cwd: root })
+    writeFileSync(path.join(root, 'notes.txt'), 'new\n')
+    mkdirSync(path.join(root, '.bbyu'), { recursive: true })
+    writeFileSync(path.join(root, '.bbyu/bbyu.db'), 'store')
+    const first = createWorktree(root, 'HEAD', 'mut-1')
+    const wt = createWorktree(root, 'HEAD', 'mut-2')
+    expect(untrackedFiles(root)).toEqual(['notes.txt'])
+    expect(applyWorkingChanges(root, wt).untracked).toEqual(['notes.txt'])
+    expect(readFileSync(path.join(wt, 'notes.txt'), 'utf8')).toBe('new\n')
+    expect(existsSync(path.join(wt, '.bbyu'))).toBe(false)
+    expect(existsSync(first)).toBe(true)
   })
 
   it('replaces a worktree of the same name', () => {

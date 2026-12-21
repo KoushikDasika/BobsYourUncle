@@ -264,6 +264,17 @@ describe('bbyu advise from the store', () => {
     noSaving((await bbyu(root, 'advise', '--top', '20')).stdout)
   })
 
+  it("leaves another suite's findings out, even when the suites share a cwd", async () => {
+    const root = toyProject()
+    writeFileSync(path.join(root, 'bbyu.config.yaml'), readFileSync(path.join(root, 'bbyu.config.yaml'), 'utf8').replace('suites:\n', 'suites:\n  other:\n    runner: command\n    run: "true"\n    report: "{report_dir}/r.xml"\n    tests: ["other/**/*.tests"]\n'))
+    expect((await bbyu(root, 'run', 'toy')).code).toBe(0)
+    const s = new Store(root)
+    s.db.prepare("INSERT INTO findings (id, rule, kind, subject, file, line, severity, message, fix, first_seen, last_seen) VALUES ('bbyu-1', 'sleep', 'static', 's', 'other/slow.tests', 3, 'medium', 'waits', 'f', 0, 0)").run()
+    s.close()
+    const [r] = await advised(root, '--suite', 'toy', '--top', '20')
+    expect(r!.items.map((a) => a.strategy)).not.toContain('no-wait')
+  })
+
   it('takes its thresholds from config and refuses a bad one', async () => {
     const root = await ingested('harness/e2e.list.log', 'e2e', 'playwright-list')
     writeFileSync(path.join(root, 'bbyu.config.yaml'), 'advise:\n  matrix_share: 0.5\n')

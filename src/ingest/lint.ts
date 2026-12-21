@@ -74,14 +74,24 @@ function rootPath(root: string, base: string, p: string): string {
   return normalizePath(path.relative(root, abs))
 }
 
+/**
+ * The JSON report in a tool's output. Tools print other lines first (`mix`
+ * compiles and logs, `npx` warns), and a log line can hold a bracket
+ * (`[debug]`), so the report is the first line starting with `{` or `[` from
+ * which the rest of the output parses.
+ */
 function json(text: string, tool: string): unknown {
-  const start = text.search(/[[{]/)
-  if (start < 0) throw new LintSourceError(`${tool} printed no JSON report`)
-  try {
-    return JSON.parse(text.slice(start))
-  } catch (e) {
-    throw new LintSourceError(`${tool} printed output that is not a JSON report (${(e as Error).message})`)
+  const starts = [...text.matchAll(/^[ \t]*[[{]/gm)].map((m) => m.index! + m[0].length - 1)
+  if (!starts.length) throw new LintSourceError(`${tool} printed no JSON report`)
+  let first: Error | null = null
+  for (const start of starts) {
+    try {
+      return JSON.parse(text.slice(start))
+    } catch (e) {
+      first ??= e as Error
+    }
   }
+  throw new LintSourceError(`${tool} printed output that is not a JSON report (${first!.message})`)
 }
 
 /** The files a report names and its diagnostics. */
@@ -207,7 +217,7 @@ export function collectNative(root: string, config: BbyuConfig, opts: CollectOpt
     const outcome: SourceOutcome = { tool, ok: false, warning: null, mapped: 0, unmapped: 0, covered: new Set(), ids: new Set(Object.values(map)) }
     out.sources.push(outcome)
     try {
-      const text = report ? readReport(root, report, tool) : runSource(root, s, opts.exec ?? shellExec)
+      const text = report ? readReport(root, report, tool) : runSource(root, s, opts.exec ?? shellExec, withFiles(root, s, [...covered([], opts.files, s, base, TOOL_LANG[tool])]))
       const parsed = PARSERS[tool](text, root, base)
       for (const d of parsed.diagnostics) {
         const id = mapRule(map, tool, d.rule)
@@ -240,11 +250,8 @@ export const shellQuote = (p: string) => (/^[\w./@+=:-]+$/.test(p) ? p : `'${p.r
  * Every diagnostic is kept, mapped or not.
  */
 export function runLintIn(dir: string, s: LintSourceConfig, files: string[], exec: Exec): NativeDiagnostic[] {
-  const base = normalizePath(s.cwd)
-  const cwd = path.resolve(dir, base)
-  const run = s.run?.includes('{files}') ? s.run.replaceAll('{files}', files.map((f) => shellQuote(normalizePath(path.relative(cwd, path.resolve(dir, f))))).join(' ')) : s.run
   const want = new Set(files)
-  return PARSERS[s.tool as LintTool](runSource(dir, { ...s, run }, exec), dir, base).diagnostics.filter((d) => want.has(d.file))
+  return PARSERS[s.tool as LintTool](runSource(dir, s, exec, withFiles(dir, s, files)), dir, normalizePath(s.cwd)).diagnostics.filter((d) => want.has(d.file))
 }
 
 /** One diagnostic per file a formatter would change: exit 1 means "not formatted", any other non-zero exit is a failure. */
@@ -262,9 +269,18 @@ export function runFormatIn(dir: string, s: LintSourceConfig, files: string[], e
   return out
 }
 
-function runSource(root: string, s: LintSourceConfig, exec: Exec): string {
-  if (!s.run) throw new LintSourceError(`${s.tool}: no run command configured and no --lint-report given`)
-  const r = exec(s.run, path.resolve(root, normalizePath(s.cwd)))
+/** The source with `{files}` in its command replaced by `files` (relative to the root), each relative to the source's cwd. */
+function withFiles(root: string, s: LintSourceConfig, files: string[]): string | undefined {
+  if (!s.run?.includes('{files}')) return s.run
+  const cwd = path.resolve(root, normalizePath(s.cwd))
+  const args = files.length ? files.map((f) => shellQuote(normalizePath(path.relative(cwd, path.resolve(root, f))))).join(' ') : '.'
+  return s.run.replaceAll('{files}', args)
+}
+
+/** Run a source's command (`run`: its configured command with `{files}` filled in) and return what it printed; errors name the configured command. */
+function runSource(root: string, s: LintSourceConfig, exec: Exec, run = s.run): string {
+  if (!s.run || !run) throw new LintSourceError(`${s.tool}: no run command configured and no --lint-report given`)
+  const r = exec(run, path.resolve(root, normalizePath(s.cwd)))
   if (!r.stdout.trim()) throw new LintSourceError(`${s.tool}: \`${s.run}\` exited ${r.status ?? 'on a signal'} and printed no report${r.stderr.trim() ? `: ${r.stderr.trim().split('\n')[0]}` : ''}`)
   return r.stdout
 }

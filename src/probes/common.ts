@@ -51,6 +51,8 @@ export interface Outcome {
   file: string
   status: TestStatus
   message: string | null
+  /** Seconds of its final attempt. */
+  seconds?: number
 }
 
 /** `file › name [project]`, as every report prints a test. */
@@ -59,10 +61,10 @@ export const label = (t: { file: string; name: string; project: string }) => `${
 /** Each test's final status in a run, by label. */
 export function outcomes(store: Store, runId: number): Map<string, Outcome> {
   const rows = store.db
-    .prepare('SELECT r.test_id, r.status, r.message, t.file, t.name, t.project FROM results r JOIN tests t ON t.id = r.test_id WHERE r.run_id=? ORDER BY r.rowid')
-    .all(runId) as { test_id: number; status: TestStatus; message: string | null; file: string; name: string; project: string }[]
+    .prepare('SELECT r.test_id, r.status, r.message, r.seconds, t.file, t.name, t.project FROM results r JOIN tests t ON t.id = r.test_id WHERE r.run_id=? ORDER BY r.rowid')
+    .all(runId) as { test_id: number; status: TestStatus; message: string | null; seconds: number; file: string; name: string; project: string }[]
   const out = new Map<string, Outcome>()
-  for (const r of rows) out.set(label(r), { id: Number(r.test_id), label: label(r), file: r.file, status: r.status, message: r.message })
+  for (const r of rows) out.set(label(r), { id: Number(r.test_id), label: label(r), file: r.file, status: r.status, message: r.message, seconds: Number(r.seconds) || 0 })
   return out
 }
 

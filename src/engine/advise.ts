@@ -16,6 +16,7 @@ import type { Lang } from '../rules/types.js'
 import { latestMatrix } from '../mutate/matrix.js'
 import type { Store } from '../store/db.js'
 import { analyzeFlakes, openHunts, verifiedAt } from './flakes.js'
+import { suiteTestChanges } from './code.js'
 import { buildLedger, loadLedgerTests, titleGroupMembers, type LedgerReport, type LedgerTest } from './ledger.js'
 import { countCases } from './replay.js'
 
@@ -434,7 +435,10 @@ export function loadAdviseInput(store: Store, config: BbyuConfig, suite: string,
   const ledger = buildLedger(tests, { suite, runs, budgets: config.budgets, layers, top: 10 })
   const cwd = sc?.cwd && sc.cwd !== '.' ? sc.cwd.replace(/\/+$/, '') + '/' : ''
   const rows = store.db.prepare("SELECT rule, file, line, message FROM findings WHERE status='open' AND confirmed=1 AND file IS NOT NULL ORDER BY file, line").all() as { rule: string; file: string; line: number | null; message: string }[]
-  const findings = rows.filter((f) => f.file.startsWith(cwd)).map((f) => ({ rule: f.rule, file: f.file.slice(cwd.length), line: f.line === null ? null : Number(f.line), message: f.message }))
+  // A finding in a test file of another suite under the same cwd is that suite's, not a suite-wide setting of this one.
+  const others = Object.entries(config.suites).filter(([name]) => name !== suite).map(([, o]) => o)
+  const elsewhere = (file: string) => !!sc && !suiteTestChanges([file], sc).length && others.some((o) => suiteTestChanges([file], o).length)
+  const findings = rows.filter((f) => f.file.startsWith(cwd) && !elsewhere(f.file)).map((f) => ({ rule: f.rule, file: f.file.slice(cwd.length), line: f.line === null ? null : Number(f.line), message: f.message }))
   const variants = (store.db.prepare('SELECT DISTINCT COALESCE(variant, \'\') v FROM runs WHERE suite=?').all(suite) as { v: string }[]).map((r) => r.v)
   const latest = store.getRun(runs.at(-1)!)
   const summed = Number((store.db.prepare('SELECT COALESCE(SUM(seconds), 0) s FROM results WHERE run_id=?').get(latest!.id) as { s: number }).s)

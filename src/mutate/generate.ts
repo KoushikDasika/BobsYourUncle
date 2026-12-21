@@ -94,7 +94,10 @@ export async function stillParses(file: string, text: string): Promise<boolean> 
 
 /**
  * Stratified, seeded sample: each file's mutants are ordered extreme first, then
- * shuffled; files are visited round-robin in path order until the cap is reached.
+ * shuffled; files are visited round-robin, in an order shuffled with the same
+ * seed, until the cap is reached. Path order would hand a sample smaller than
+ * the file count to the files that sort first (the Overdrive pilot's 16 of 200
+ * all came from `arcade.gd` to `boss_*.gd`, none from `ride.gd`).
  */
 export function sampleMutants(candidates: Mutant[], cap: number, seed: number): Mutant[] {
   const rand = prng(seed)
@@ -102,7 +105,7 @@ export function sampleMutants(candidates: Mutant[], cap: number, seed: number): 
   for (const m of [...candidates].sort((a, b) => a.file.localeCompare(b.file) || a.start - b.start || a.operator.localeCompare(b.operator))) {
     byFile.set(m.file, [...(byFile.get(m.file) ?? []), m])
   }
-  const queues = [...byFile.keys()].sort().map((f) => {
+  const queues = shuffled([...byFile.keys()].sort(), rand).map((f) => {
     const ms = byFile.get(f)!
     return [...shuffled(ms.filter((m) => m.extreme), rand), ...shuffled(ms.filter((m) => !m.extreme), rand)]
   })

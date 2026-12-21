@@ -90,10 +90,22 @@ describe('frozen mutant sets', () => {
     const calc = await gdscriptMutants('calc.gd', readFileSync(path.join(GD, 'calc.gd'), 'utf8'))
     const rider = await gdscriptMutants('rider.gd', readFileSync(path.join(GD, 'rider.gd'), 'utf8'))
     const pick = sampleMutants([...rider, ...calc], 6, 1)
-    expect(pick.map((m) => m.file)).toEqual(['calc.gd', 'rider.gd', 'calc.gd', 'rider.gd', 'calc.gd', 'rider.gd'])
+    // One from each file per round, the files in a seeded order.
+    for (let i = 0; i < 6; i += 2) expect(new Set(pick.slice(i, i + 2).map((m) => m.file))).toEqual(new Set(['calc.gd', 'rider.gd']))
     expect(pick.every((m) => m.extreme)).toBe(true)
     expect(sampleMutants([...calc, ...rider], 6, 1)).toEqual(pick)
     expect(sampleMutants([...calc, ...rider], 1000, 1)).toHaveLength(calc.length + rider.length)
+  })
+
+  it('spreads a sample smaller than the file count over files in seeded order, not path order', async () => {
+    const calc = await gdscriptMutants('calc.gd', readFileSync(path.join(GD, 'calc.gd'), 'utf8'))
+    const files = Array.from({ length: 20 }, (_, i) => `core/f${String(i).padStart(2, '0')}.gd`)
+    const one = files.map((file) => ({ ...calc[0]!, file }))
+    const first5 = files.slice(0, 5).join()
+    const picks = [1, 2, 3, 4, 5].map((seed) => sampleMutants(one, 5, seed).map((m) => m.file))
+    for (const p of picks) expect(new Set(p).size).toBe(5)
+    expect(picks.some((p) => [...p].sort().join() !== first5)).toBe(true)
+    expect(new Set(picks.flat()).size).toBeGreaterThan(5)
   })
 
   it('reads an explicit list with 1-based ranges', () => {

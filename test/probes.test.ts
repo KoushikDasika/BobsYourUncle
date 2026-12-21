@@ -358,6 +358,30 @@ describe('bbyu probe display', () => {
     expect(measured(root)).toEqual([])
   })
 
+  it('resumes from earlier runs of the same code tree, and --alone runs every file alone', async () => {
+    const root = toyWith({ 'scene.tests': 'draws 5 display\n' }, headless)
+    const first = await json(root, 'probe', 'display')
+    expect(first.runs).toHaveLength(3)
+    expect(first.reused).toEqual([])
+    const again = await json(root, 'probe', 'display')
+    expect(again.runs).toEqual([])
+    expect(again.reused).toEqual(first.runs)
+    expect(again.files).toEqual(first.files)
+    const alone = await json(root, 'probe', 'display', '--alone')
+    expect(alone.alone).toBe(true)
+    // The normal run and scene's alone run are reused; math and text run alone for the first time.
+    expect(alone.reused).toEqual([first.runs[0], first.runs[2]])
+    expect(alone.runs).toHaveLength(2)
+    expect(alone.files.map((f: { headless: string }) => f.headless)).toEqual(['same', 'differs', 'same'])
+    const text = await bbyu(root, 'probe', 'display', '--alone')
+    expect(text.stdout).toContain('every file ran alone headless (--alone)')
+    expect(text.stdout).toContain('reused 4 run(s) from earlier probes')
+    // A changed test file is another tree: nothing of the old one is reused.
+    writeFileSync(path.join(root, 'tests/scene.tests'), 'draws 6 display\n')
+    expect((await json(root, 'probe', 'display')).reused).toEqual([])
+    expect((await bbyu(root, 'probe', 'order', '--alone')).code).toBe(2)
+  })
+
   it('needs a headless variant', async () => {
     const r = await bbyu(toyWith({}), 'probe', 'display')
     expect(r.code).toBe(1)

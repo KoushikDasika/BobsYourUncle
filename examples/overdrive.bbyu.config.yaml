@@ -1,0 +1,50 @@
+# bbyu config for Overdrive in hooray-games (pilot, docs/PILOT.md). Copy to the
+# repo root as bbyu.config.yaml. GODOT_BIN names the Godot 4.7 binary; Xvfb
+# must be on PATH (HoorayHarness keeps one under ~/.local/share/hooray/godot/xvfb).
+suites:
+  od-unit:
+    runner: gdunit4
+    cwd: games/overdrive/game
+    # Xvfb, not --headless: render-measuring cases need a real viewport. The
+    # import step first: a bbyu worktree has no .godot/ cache (it is gitignored),
+    # and without it GdUnit4's class names do not resolve.
+    run: "$GODOT_BIN --headless --path . --import >/dev/null 2>&1; xvfb-run -a $GODOT_BIN --path . -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd -a res://tests/unit -a res://tests/integration -rd {report_dir} -c"
+    run_files: "$GODOT_BIN --headless --path . --import >/dev/null 2>&1; xvfb-run -a $GODOT_BIN --path . -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd {files:-a res://%} -rd {report_dir} -c"
+    report: "{report_dir}/report_1/results.xml"
+    format: junit
+    tests: ["tests/**/*_test.gd"]
+    code: ["scripts/**/*.gd"]
+    layers: { unit: "tests/unit/**", integration: "tests/integration/**" }
+    # user:// saves go to the XDG data directory: one per run, so runs never share them.
+    env: { XDG_DATA_HOME: "{report_dir}/xdg" }
+    workers: 8
+    timeout: 3600
+    variants:
+      headless:
+        run: "$GODOT_BIN --headless --path . --import >/dev/null 2>&1; $GODOT_BIN --headless --path . -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd --ignoreHeadlessMode -a res://tests/unit -a res://tests/integration -rd {report_dir} -c"
+        run_files: "$GODOT_BIN --headless --path . --import >/dev/null 2>&1; $GODOT_BIN --headless --path . -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd --ignoreHeadlessMode {files:-a res://%} -rd {report_dir} -c"
+  # One suite of balance cases for `bbyu ledger --value` (docs/PILOT.md section 4).
+  od-balance:
+    runner: gdunit4
+    cwd: games/overdrive/game
+    run: "$GODOT_BIN --headless --path . --import >/dev/null 2>&1; xvfb-run -a $GODOT_BIN --path . -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd -a res://tests/unit/balance_test.gd -rd {report_dir} -c"
+    run_files: "$GODOT_BIN --headless --path . --import >/dev/null 2>&1; xvfb-run -a $GODOT_BIN --path . -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd {files:-a res://%} -rd {report_dir} -c"
+    report: "{report_dir}/report_1/results.xml"
+    format: junit
+    tests: ["tests/unit/balance_test.gd"]
+    code: ["scripts/core/**/*.gd"]
+    env: { XDG_DATA_HOME: "{report_dir}/xdg" }
+    timeout: 900
+  od-web:
+    runner: playwright
+    cwd: games/overdrive/game
+    # The journeys play an exported web build: export it first (the gate does).
+    run: "npx playwright test -c e2e"
+    tests: ["e2e/*.spec.js"]
+    code: ["scripts/**", "build/**"]
+    workers: 2
+    timeout: 1800
+budgets: { small_ms: 100, medium_ms: 2000, top_percent: 1, slow_factor: 3 }
+ab: { reps: 5, max_load: 4.0, min_gain: 0.10 }
+mutate: { cap: 200, seed: 1 }
+inference: off

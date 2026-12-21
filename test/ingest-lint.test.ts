@@ -69,6 +69,11 @@ describe('native report parsers', () => {
     expect(shellExec(`node -e "process.stdout.write('[1]'); process.stderr.write('found 1'); process.exit(1)"`, REPO)).toEqual({ stdout: '[1]', stderr: 'found 1', status: 1 })
   })
 
+  it('finds the report after the lines a tool prints first, brackets in log lines included', () => {
+    const noisy = `Compiling 663 files (.ex)\n\n15:45:04.374 [debug] system prompt assembly: input=7108 characters\nGenerated hooray_harness app\n${fixture('credo.json')}`
+    expect(parseCredo(noisy, REPO, 'test/fixtures/lint').diagnostics).toHaveLength(6)
+  })
+
   it('names the tool when its output is not a report', () => {
     expect(() => parseEslint('Segmentation fault', REPO)).toThrow(/^eslint printed no JSON report$/)
     expect(() => parseCredo('{"issues": [', REPO)).toThrow(/^credo printed output that is not a JSON report/)
@@ -115,6 +120,13 @@ describe('bbyu lint with native sources', () => {
       expect(sleeps[0]!.source).toBeUndefined()
       expect(r.native).toEqual([`warning: ${warning}; bbyu's own rules stay on`])
     }
+  })
+
+  it('fills {files} with the project files a source covers, relative to its cwd', () => {
+    const config = parseConfig('lint_sources:\n  - { tool: eslint, cwd: test/fixtures/rules, run: "eslint -f json {files}", files: ["e2e/**/*.spec.js"] }\n')
+    const calls: string[] = []
+    collectNative(REPO, config, { run: true, exec: (command) => (calls.push(command), { stdout: '[]', stderr: '', status: 0 }), files: projectFiles(REPO) })
+    expect(calls).toEqual(['eslint -f json e2e/clean.spec.js e2e/notes.spec.js e2e/skipped.spec.js'])
   })
 
   it('runs a configured Credo source and replaces the overlapping bbyu rules for the files it covered', async () => {
