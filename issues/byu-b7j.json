@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T22:02:24Z",
+  "description": "### Why\nOn 2026-12-21 the test 'never calls two identical arms faster' failed once on a loaded host: two identical arms of the 0.13 s toy suite, 3 repetitions, were called faster. With 3 pairs the bootstrap interval is as wide as the pairs themselves, and at 5% a few milliseconds of jitter is enough.\n\n### What\nDecide a floor for sub-second suites or few repetitions: a minimum number of pairs for a faster verdict, or an absolute difference the gain must exceed. Measure the false-positive rate of A against A before and after.\n\n### Now\nThe toy fixture's bar is 0.2, so bbyu's own tests do not flake on it.",
+  "id": "byu-b7j",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "ab: a speed-up smaller than the timing noise of a very short suite can clear the 5% bar",
+  "type": "bug",
+  "updated_at": "2026-12-21T22:02:24Z"
+}
