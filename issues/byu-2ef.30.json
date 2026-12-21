@@ -7,9 +7,15 @@
   "id": "byu-2ef.30",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Decisions: (1) One test per pair would be 577 tests (\u003e 312), so B checks each (palette, fg, bg, expected ratio) pair once via a greedy page cover per palette; both sun themes keep all 12 pages. Pairs came from axe's passing nodes in an instrumented A (10,514 pass, 11,028 incomplete, 0 fail). (2) K from mechanical mutant lists (contrast: 15 palette + 15 template; layout: 2 per breakpoint prefix), seeded, each mapped (mutate.map) only to the spec its experiment changes; other specs are identical in both arms, so the map can only understate B. (3) ab.max_retries raised to 60 in the pilot configs: 10 retries (110 s of backoff) gave up after a cold compile. (4) The first layout K was discarded: byu-2ef.38 bugs (timeout without start-up overhead under parallel workers; orphaned webServers); re-run after the fix. (5) Results: contrast same-quality-faster 1.27x [1.19-1.30]; layout same-quality-not-faster 1.09x [1.08-1.11]. Combined not measured. (6) On hooray-harness main (34 commits later) 17 of 25 palettes' covers differ: a PR there needs re-measured pairs or a measurement-independent page set, and its own bbyu ab (tracked as hooray-harness-mth).",
+      "timestamp": "2026-12-21T17:49:18Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Harness e2e: A/B the contrast and layout reductions",
   "type": "task",
-  "updated_at": "2026-12-21T15:41:54Z"
+  "updated_at": "2026-12-21T17:49:18Z"
 }
