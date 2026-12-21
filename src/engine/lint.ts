@@ -28,6 +28,8 @@ export interface LintOptions {
   stdin?: { text: string; filename: string }
   /** Lint these files with these texts instead of what is on disk: `bbyu diff` lints the base version this way. */
   sources?: Map<string, string>
+  /** Parsed files to reuse across calls (`bbyu selftest` lints one changed file many times). Files in `sources` are always parsed afresh. */
+  cache?: Map<string, ParsedFile | null>
 }
 
 const SKIP_DIRS = new Set(['node_modules', 'deps', '_build', '.git', '.bbyu', 'addons', '.godot'])
@@ -144,12 +146,21 @@ async function readParsed(root: string, file: string, config: BbyuConfig, cache:
   return parsed
 }
 
+/** The caller's parse cache without the files `sources` replaces; a fresh one when there is none. */
+function sharedCache(shared: Map<string, ParsedFile | null> | undefined, sources: Map<string, string> | undefined): Map<string, ParsedFile | null> {
+  if (!shared) return new Map()
+  if (!sources) return shared
+  const out = new Map(shared)
+  for (const f of sources.keys()) out.delete(f)
+  return out
+}
+
 /** Lint the project, or the given files. Same tree and config, same result. */
 export async function lintProject(root: string, config: BbyuConfig, opts: LintOptions = {}): Promise<LintResult> {
   const stdinFile = opts.stdin ? normalizePath(path.relative(root, path.resolve(root, opts.stdin.filename))) : null
   const sources = opts.sources ?? (opts.stdin ? new Map([[stdinFile!, opts.stdin.text]]) : undefined)
   const targets = sources ? [...sources.keys()].sort() : lintTargets(root, config, opts)
-  const cache = new Map<string, ParsedFile | null>()
+  const cache = sharedCache(opts.cache, sources)
   const godot = godotProjects(root, targets)
   const parsed: ParsedFile[] = []
   for (const t of targets) {

@@ -548,7 +548,7 @@ bbyu diff [ref]
 bbyu probe hermetic|order|pollution|display|memo [--suite S] [--seeds K] [--json]   (docs/PROBES.md)
 bbyu claims pending | set | pairs [--cross-layer] | judge | convict --id N|--all | weak-oracle | nominations
 bbyu hook <event> --harness <name> | install <name> | mcp
-bbyu selftest
+bbyu selftest --target <repo> [--rules a,b] [--max-files N] | selftest judge [--labels file]
 ```
 
 ## 8. Harnesses and the feature lifecycle
@@ -615,6 +615,32 @@ deduplicated, never more than a few lines in band. Report only. Blocking is for
 
 Defences against gaming: mutants the agent never sees, the replay axis, the
 `weakened` guard, and no automatic deletion.
+
+As built in byu-2ef.13 ([docs/EVALS.md](EVALS.md)):
+
+- **Injected smells.** `bbyu selftest --target <repo>` copies the target's
+  git-listed source files to a temp directory, so the target is only read. It
+  turns every injected rule on with no overrides and counts every diagnostic
+  on the untouched copy as a false positive. It then plants one fault per
+  rule per sampled file (40 by default), in the first suitable case, and lints
+  each alone.
+  - Eleven rules have injectors. generated-count, layer-reason, layer-import
+    and change-detector do not: they depend on config or on the code under
+    test, and their snippets in `src/rules/` cover them.
+  - A rule whose precision is below 0.90 stays advisory.
+  - On the pilots, recall was 1.00 for every rule on both. The precision lists
+    are mostly real smells in the suites.
+  - The runs found one rule bug, now fixed: `isPlaywright` took `node:test`
+    files under `e2e/` for Playwright.
+  - The copy-a-LiveView-test injection from item 1 is not built. It would
+    need a two-file plant, and duplicate-claim is a nomination that `selftest
+    judge` scores.
+- **Judge calibration.** `bbyu selftest judge` scores the stored
+  `duplicate-claim` and `weak-oracle` nominations against
+  `eval/labels/pairs.jsonl`, as TPR and TNR per rule, model and prompt
+  version. For weak-oracle, a test with a claim and no proposed bug counts as
+  the judge saying strong. The label file ships empty, because labels need a
+  person who has read the tests.
 
 ## 10. Decisions and the alternatives
 

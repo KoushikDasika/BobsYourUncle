@@ -1,0 +1,11 @@
+# Judge-calibration labels for test/selftest.test.ts. The rates it expects are worked out by hand there.
+
+{"kind":"pair","a":"test/a_test.exs › adds","b":"test/a_test.exs › adds again","label":"duplicate"}
+{"kind":"pair","a":"test/a_test.exs › totals","b":"test/a_test.exs › sums","label":"duplicate"}
+{"kind":"pair","a":"test/a_test.exs › empty","b":"test/a_test.exs › full","label":"distinct"}
+{"kind":"pair","a":"test/a_test.exs › tea","b":"test/a_test.exs › cake","label":"distinct"}
+{"kind":"pair","a":"test/a_test.exs › one","b":"test/a_test.exs › two","label":"distinct"}
+{"kind":"oracle","test":"test/a_test.exs › adds","label":"weak"}
+{"kind":"oracle","test":"test/a_test.exs › totals","label":"weak"}
+{"kind":"oracle","test":"test/a_test.exs › empty","label":"strong"}
+{"kind":"oracle","test":"test/a_test.exs › tea","label":"strong"}

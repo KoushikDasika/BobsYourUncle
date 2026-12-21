@@ -8,9 +8,14 @@ import type { ParsedFile, Report, RuleContext, RuleImpl } from './types.js'
 const CONFIG = 'playwright.config.js'
 
 /** True for a file Playwright reads: it imports `@playwright/test`, or is a spec, e2e module or config. */
+/** Test runners other than Playwright: a file that imports one is not a Playwright spec, wherever it sits. */
+const OTHER_RUNNERS = new Set(['node:test', 'vitest', 'mocha', 'jest', '@jest/globals', 'ava', 'tap', 'uvu'])
+
 export function isPlaywright(file: ParsedFile): boolean {
-  if (/(^|\/)playwright\.config\.[cm]?[jt]s$/.test(file.path) || /\.spec\.[cm]?[jt]sx?$/.test(file.path) || /(^|\/)e2e\//.test(file.path)) return true
-  return imports(file).some((i) => i === '@playwright/test' || i.startsWith('@playwright/'))
+  const imported = imports(file)
+  if (imported.some((i) => i === '@playwright/test' || i.startsWith('@playwright/'))) return true
+  if (imported.some((i) => OTHER_RUNNERS.has(i))) return false
+  return /(^|\/)playwright\.config\.[cm]?[jt]s$/.test(file.path) || /\.spec\.[cm]?[jt]sx?$/.test(file.path) || /(^|\/)e2e\//.test(file.path)
 }
 
 function rule(id: string, check: (ctx: RuleContext) => Report[], valid: RuleImpl['valid'], invalid: RuleImpl['invalid']): RuleImpl {
@@ -319,7 +324,8 @@ const sharedSetup = rule(
 const isAssert = (c: Call) => c.callee === 'expect' || c.receiver === 'expect'
 
 /** Names a file imports from a relative module: unknown helpers may assert, so they count as asserting. */
-function relativeImports(file: ParsedFile): Set<string> {
+/** Names a file binds from relative modules: helpers bbyu may not be able to follow. */
+export function relativeImports(file: ParsedFile): Set<string> {
   const out = new Set<string>()
   for (const n of descendants(file.root, (x) => x.type === 'variable_declarator' || x.type === 'import_statement')) {
     const src = n.type === 'import_statement' ? stringValue(n.childForFieldName('source')) : /require\(\s*['"]([^'"]+)['"]\s*\)/.exec(n.childForFieldName('value')?.text ?? '')?.[1]
@@ -341,6 +347,8 @@ const noAssert = rule(
   [
     { code: "const { test, expect } = require('@playwright/test');\n\ntest('saves a note', async ({ page }) => {\n  await page.goto('/notes');\n  await page.getByRole('button', { name: 'Save' }).click();\n  await expect(page.getByRole('status')).toHaveText('Saved');\n});\n" },
     { code: "const { test } = require('@playwright/test');\nconst { saved } = require('../support/checks');\n\ntest('saves a note', async ({ page }) => {\n  await page.goto('/notes');\n  await page.getByRole('button', { name: 'Save' }).click();\n  await saved(page);\n});\n" },
+    // A node:test file under e2e/ is not a Playwright spec, whatever its path says.
+    { filename: 'e2e/serve.spec.js', code: "const { test } = require('node:test');\nconst assert = require('node:assert');\n\ntest('serves the index', async () => {\n  const res = await fetch('http://localhost:4000/');\n  assert.equal(res.status, 200);\n});\n" },
   ],
   [
     {
