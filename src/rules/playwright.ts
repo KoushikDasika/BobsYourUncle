@@ -212,7 +212,8 @@ function fsWrites(file: ParsedFile): { call: Call; target: Node | undefined }[] 
 const fsOutsideTmp = rule(
   'fs-outside-tmp',
   ({ file, options }) => {
-    const tmp = taintedNames(file, strings(options, 'tmp', ['outputPath', 'outputDir']))
+    // Playwright's own per-test paths always count; `tmp` adds a project's helpers to them, it does not replace them.
+    const tmp = taintedNames(file, ['outputPath', 'outputDir', ...strings(options, 'tmp')])
     return fsWrites(file)
       .filter(({ target }) => target && ![...tmp].some((t) => mentions(target.text, t)))
       .map(({ call }) => report(call.node, `\`${call.callee}\` writes outside the test's output directory, so the file outlives the test.`, 'Write under `testInfo.outputPath()`; Playwright gives each test its own directory.'))
@@ -223,6 +224,11 @@ const fsOutsideTmp = rule(
     },
     {
       code: "const { test, expect } = require('@playwright/test');\n\ntest('renders the menu', async ({ page }, testInfo) => {\n  await page.goto('/menu');\n  await page.screenshot({ path: testInfo.outputPath('menu.png') });\n  await expect(page.getByRole('list')).toBeVisible();\n});\n",
+    },
+    {
+      // With a project's own temp names configured, and through test.info().
+      code: "const { test, expect } = require('@playwright/test');\n\ntest('passes color contrast', async ({ page }, testInfo) => {\n  await page.goto('/themes');\n  await page.screenshot({ path: testInfo.outputPath('dusk.png') });\n  const main = page.getByRole('main');\n  await main.screenshot({ path: test.info().outputPath('main.png') });\n  await expect(main).toBeVisible();\n});\n",
+      options: { tmp: ['tmp_dir', 'ram_dir'] },
     },
   ],
   [

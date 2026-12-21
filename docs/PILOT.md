@@ -165,6 +165,8 @@ findings, bbyu alone:
 | `shared-setup` | Overdrive | 1, 1 | 0 | `checkpoint_test.gd`'s `before()`: no case writes what it built |
 | `generated-count` | Overdrive | 71, 186 | 64, 146 | Loops that assert nothing are steps; a list of objects under one assertion is not a dimension. `partner_loss_test.gd` 60 to none, `gauntlet_test.gd` 48 to 24 (3 × 8), `partner_scene_test.gd` 4,032 to 1,344, `attract_test.gd` 2 × 2 × 6 to 2 × 4 × 2 (the phone sizes, read from the file's constant) |
 | `generated-count` | harness | 4, 6 | 4, 6 | Playwright, unchanged |
+| `fs-outside-tmp` | harness | 98, 662 | 1, 2 | Only provably shared paths: literals, `File.cwd!()`, `Application.app_dir`, `:code.priv_dir` (byu-2ef.25). Helper, context and parameter paths are unknown and not reported. The 2 left are true: `test/support/suite/tmp.ex` writes the shared `tmp/test` base under `File.cwd!()`. The Playwright screenshot is gone: `outputPath` is trusted even when `tmp` is configured |
+| `fs-outside-tmp` | Overdrive | 49, 70 | 49, 72 | The message now says `user://` is shared by the run's cases and by parallel runs that share an XDG data directory, not every shard. `Image.save_png` now counts as a write: +2, both true writes into `res://reports/` (`boss_uniqueness_test.gd:315`, `partner_loss_scene_test.gd:175`) |
 
 One correction to the table above. `balance_test.gd:72`, counted as a true
 2 × 7 × 4 matrix, builds a printed table in those loops and asserts nothing

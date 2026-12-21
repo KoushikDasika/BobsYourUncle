@@ -155,15 +155,85 @@ const unseededRandom = rule(
 
 const FILE_WRITES = new Set(['write', 'write!', 'mkdir', 'mkdir!', 'mkdir_p', 'mkdir_p!', 'rm', 'rm!', 'rm_rf', 'rm_rf!', 'cp', 'cp!', 'cp_r', 'cp_r!', 'rename', 'rename!', 'touch', 'touch!', 'ln_s', 'ln_s!', 'copy', 'copy!'])
 
+/** A call's arguments with a piped-in value first: `dir |> File.write!("a")` writes to `dir`. */
+function pipedArgs(c: Call): (Node | undefined)[] {
+  const p = c.node.parent
+  const piped = p?.type === 'binary_operator' && p.childForFieldName('operator')?.text === '|>' && p.childForFieldName('right')?.id === c.node.id
+  return piped ? [p.childForFieldName('left') ?? undefined, ...c.args] : c.args
+}
+
+/** Roots that name the project itself, wherever they appear in a path. */
+const PROJECT_ROOT = /File\.cwd!?\(\)|Application\.app_dir\(|:code\.priv_dir\(|__DIR__|Mix\.Project\.(app_path|build_path|deps_path)\(/
+const PATH_BUILDERS = new Set(['Path.join', 'Path.expand', 'Path.absname', 'Path.relative_to_cwd'])
+
+/** The last `name = value` before `use` in a block that holds it: a test's own binding. */
+function boundValue(file: RuleContext['file'], use: Node): Node | null {
+  let found: Node | null = null
+  for (const n of descendants(file.root, (x) => x.type === 'binary_operator' && x.childForFieldName('operator')?.text === '=')) {
+    const left = n.childForFieldName('left')
+    if (left?.type !== 'identifier' || left.text !== use.text || n.endIndex > use.startIndex) continue
+    // The binding's block must enclose the use: a binding in another test says nothing.
+    let block = n.parent
+    while (block && block.type !== 'do_block' && block.type !== 'stab_clause') block = block.parent
+    if (block && block.startIndex <= use.startIndex && use.endIndex <= block.endIndex && (!found || n.startIndex > found.startIndex)) found = n
+  }
+  return found?.childForFieldName('right') ?? null
+}
+
+/** The value of module attribute `@name`, from its definition in the file. */
+function attributeValue(file: RuleContext['file'], name: string): Node | null {
+  for (const n of descendants(file.root, (x) => x.type === 'unary_operator' && x.text.startsWith('@'))) {
+    const def = n.namedChildren[0]
+    if (def?.type === 'call' && def.namedChildren[0]?.text === name) return def.childForFieldName('arguments')?.namedChildren[0] ?? def.namedChildren[1]?.namedChildren[0] ?? null
+  }
+  return null
+}
+
+/**
+ * Whether a path is provably not a per-test directory: a literal path
+ * (`"tmp/report.csv"`, `"priv/#{name}"`), one built from the project's own
+ * root (`File.cwd!()`, `Application.app_dir`, `:code.priv_dir`), or a
+ * binding or module attribute holding one. A path from a helper call, a
+ * setup context or a function parameter is unknown, and unknown is not
+ * reported: in a project with its own temp helpers it is nearly always one.
+ */
+function provablyShared(file: RuleContext['file'], node: Node | null | undefined, calls: Map<number, Call>, depth = 0): boolean {
+  if (!node || depth > 8) return false
+  if (PROJECT_ROOT.test(node.text)) return true
+  const next = (n: Node | null | undefined) => provablyShared(file, n, calls, depth + 1)
+  switch (node.type) {
+    case 'string':
+      // A literal path, or one whose literal head says where it lands.
+      return node.namedChildren[0]?.type !== 'interpolation'
+    case 'identifier':
+      return next(boundValue(file, node))
+    case 'unary_operator':
+      return node.text.startsWith('@') && node.namedChildren[0]?.type === 'identifier' && next(attributeValue(file, node.namedChildren[0].text))
+    case 'binary_operator':
+      return node.childForFieldName('operator')?.text === '|>' && next(node.childForFieldName('left'))
+    case 'list':
+      return next(node.namedChildren[0])
+    case 'call': {
+      const c = calls.get(node.id)
+      return !!c && PATH_BUILDERS.has(c.callee) && next(pipedArgs(c)[0])
+    }
+    default:
+      return false
+  }
+}
+
 const fsOutsideTmp = rule(
   'fs-outside-tmp',
   ({ file, options }) => {
     const tmp = taintedNames(file, strings(options, 'tmp', ['tmp_dir']))
-    return fileCalls(file)
+    const all = fileCalls(file)
+    const byId = new Map(all.map((c) => [c.node.id, c]))
+    return all
       .filter((c) => c.receiver === 'File' && FILE_WRITES.has(c.name))
       .filter((c) => {
-        const target = c.name.startsWith('cp') || c.name.startsWith('rename') || c.name.startsWith('ln') || c.name.startsWith('copy') ? c.args[1] : c.args[0]
-        return target && ![...tmp].some((t) => mentions(target.text, t))
+        const args = pipedArgs(c)
+        const target = c.name.startsWith('cp') || c.name.startsWith('rename') || c.name.startsWith('ln') || c.name.startsWith('copy') ? args[1] : args[0]
+        return target && ![...tmp].some((t) => mentions(target.text, t)) && provablyShared(file, target, byId)
       })
       .map((c) => report(c.node, `\`${c.callee}\` writes outside the test's \`tmp_dir\`, so the file outlives the test.`, 'Tag the test `@tag :tmp_dir` and write under the `tmp_dir` path the context holds; ExUnit gives each test its own.'))
   },
@@ -171,11 +241,26 @@ const fsOutsideTmp = rule(
     {
       code: 'defmodule MyApp.ExportTest do\n  use ExUnit.Case, async: true\n\n  @tag :tmp_dir\n  test "writes the report", %{tmp_dir: dir} do\n    path = Path.join(dir, "report.csv")\n    File.write!(path, "a,b")\n    assert Export.read(path) == [["a", "b"]]\n  end\nend\n',
     },
+    {
+      // The project's own per-test directories, reached through a helper, a setup context key and a parameter: unknown, so not reported.
+      code: 'defmodule MyApp.WorkspaceTest do\n  use ExUnit.Case, async: true\n\n  alias MyApp.TestTmp\n\n  setup do\n    %{root: TestTmp.mkdir!()}\n  end\n\n  test "checkpoints the workspace", %{root: root} do\n    workspace = Path.join(root, "ws")\n    File.mkdir_p!(workspace)\n    File.write!(Path.join(workspace, "lib/a.ex"), "a2")\n    File.ln_s!(Path.join(root, "lib"), Path.join(root, "docs/out"))\n    for n <- 1..3, do: File.touch!(Path.join(root, "f#{n}.ex"))\n    seed(workspace, "AGENTS.md")\n    assert Checkpoints.list(workspace) != []\n  end\n\n  test "builds an asset" do\n    asset = TestTmp.asset!()\n    File.mkdir_p!(asset.folder)\n    File.mkdir_p!(asset.paths[:cache])\n    "#{asset.folder}/mesh.blend" |> File.write!("x")\n    assert Asset.ready?(asset)\n  end\n\n  defp seed(dir, name), do: File.write!(Path.join(dir, name), "seed")\nend\n',
+    },
   ],
   [
     {
       code: 'defmodule MyApp.ExportTest do\n  use ExUnit.Case, async: true\n\n  test "writes the report" do\n    File.write!("tmp/report.csv", "a,b")\n    assert Export.read("tmp/report.csv") == [["a", "b"]]\n  end\nend\n',
       errors: [{ line: 5, message: "`File.write!` writes outside the test's `tmp_dir`, so the file outlives the test." }],
+    },
+    {
+      // Into the project itself: priv/ through a module attribute, the working directory, and a pipe.
+      code: 'defmodule MyApp.CatalogTest do\n  use ExUnit.Case, async: true\n\n  @cache "priv/catalog"\n\n  test "caches the catalog" do\n    File.mkdir_p!(@cache)\n    out = Path.join(File.cwd!(), "catalog.json")\n    File.write!(out, "{}")\n    "test/fixtures/catalog.bin" |> File.write!("x")\n    Path.join(["priv", "static"]) |> File.mkdir_p!()\n    out |> Path.join("index") |> File.write!("[]")\n    assert Catalog.load(out) == %{}\n  end\nend\n',
+      errors: [
+        { line: 7, message: "`File.mkdir_p!` writes outside the test's `tmp_dir`, so the file outlives the test." },
+        { line: 9, message: "`File.write!` writes outside the test's `tmp_dir`, so the file outlives the test." },
+        { line: 10, message: "`File.write!` writes outside the test's `tmp_dir`, so the file outlives the test." },
+        { line: 11, message: "`File.mkdir_p!` writes outside the test's `tmp_dir`, so the file outlives the test." },
+        { line: 12, message: "`File.write!` writes outside the test's `tmp_dir`, so the file outlives the test." },
+      ],
     },
   ],
 )

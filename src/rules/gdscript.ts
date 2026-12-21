@@ -208,6 +208,7 @@ function writeTargets(file: RuleContext['file']): { call: Call; target: Node | u
   for (const c of fileCalls(file)) {
     if (c.callee === 'FileAccess.open' && /WRITE/.test(c.args[1]?.text ?? '')) out.push({ call: c, target: c.args[0] })
     else if (c.callee === 'ResourceSaver.save') out.push({ call: c, target: c.args[1] })
+    else if (c.receiver && /^save_(png|jpg|webp|exr)$/.test(c.name)) out.push({ call: c, target: c.args[0] })
     else if ((c.receiver === 'DirAccess' || dirs.has(c.receiver)) && DIR_WRITES.has(c.name)) out.push({ call: c, target: c.name.startsWith('copy') || c.name.startsWith('rename') ? c.args[1] : c.args[0] })
   }
   return out
@@ -219,7 +220,7 @@ const fsOutsideTmp = rule(
     const tmp = taintedNames(file, strings(options, 'tmp', ['create_temp_dir']))
     return writeTargets(file)
       .filter(({ target }) => target && !([...tmp].some((t) => mentions(target.text, t)) || /^"user:\/\/tmp\//.test(target.text)))
-      .map(({ call }) => report(call.node, `\`${call.callee}\` touches files outside \`create_temp_dir()\`, which every case and shard shares.`, 'Write under the path `create_temp_dir()` returns; GdUnit4 removes it with `clean_temp_dir()`.'))
+      .map(({ call }) => report(call.node, `\`${call.callee}\` touches files outside \`create_temp_dir()\`, which every case in the run shares, and every parallel run that shares its XDG data directory.`, 'Write under the path `create_temp_dir()` returns; GdUnit4 removes it with `clean_temp_dir()`.'))
   },
   [
     {
@@ -229,7 +230,12 @@ const fsOutsideTmp = rule(
   [
     {
       code: 'extends GdUnitTestSuite\n\n\nfunc test_save_round_trips() -> void:\n\tvar file := FileAccess.open("user://slot1.json", FileAccess.WRITE)\n\tfile.store_string("{}")\n\tfile.close()\n\tassert_file("user://slot1.json").exists()\n',
-      errors: [{ line: 5, message: '`FileAccess.open` touches files outside `create_temp_dir()`, which every case and shard shares.' }],
+      errors: [{ line: 5, message: '`FileAccess.open` touches files outside `create_temp_dir()`, which every case in the run shares, and every parallel run that shares its XDG data directory.' }],
+    },
+    {
+      // Into the project itself: a picture for a person to look at, left in res://.
+      code: 'extends GdUnitTestSuite\n\n\nfunc test_boss_lineup_is_distinct() -> void:\n\tvar image := Lineup.render()\n\tassert_int(image.save_png("res://reports/boss-lineup.png")).is_equal(OK)\n',
+      errors: [{ line: 6, message: '`image.save_png` touches files outside `create_temp_dir()`, which every case in the run shares, and every parallel run that shares its XDG data directory.' }],
     },
   ],
 )

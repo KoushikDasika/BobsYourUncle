@@ -543,7 +543,7 @@ end
 
 Idiom: `create_temp_dir()`, `clean_temp_dir()`. [Docs](https://godot-gdunit-labs.github.io/gdUnit4/latest/advanced_testing/tools/)
 
-Reported: line 5, "`FileAccess.open` touches files outside `create_temp_dir()`, which every case and shard shares."
+Reported: line 5, "`FileAccess.open` touches files outside `create_temp_dir()`, which every case in the run shares, and every parallel run that shares its XDG data directory."
 
 ```gdscript
 extends GdUnitTestSuite
