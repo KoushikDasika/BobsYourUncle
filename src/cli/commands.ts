@@ -488,11 +488,17 @@ export function allHelp(): string {
 /** A Markdown table cell: one line, its pipes escaped. */
 const cell = (s: string) => s.replace(/\s+/g, ' ').replace(/\|/g, '\\|')
 
-/** README's command section: the groups and their commands (`bbyu help --markdown`). */
-export function commandsMarkdown(): string {
+/** README's overview: the groups, their subcommands and the shortcuts. */
+export function groupsMarkdown(): string {
   const L = ['| Group | Subcommands | Answers |', '|---|---|---|']
   for (const g of GROUPS) L.push(`| **${g.name}** | ${inGroup(g.name).map((x) => x.name).join(', ')} | ${g.question} |`)
-  L.push('', `Shortcuts: ${TABLE.filter((x) => x.shortcut).map((x) => `\`bbyu ${x.name}\``).join(', ')}.`, '', '| Command | What it does |', '|---|---|')
+  L.push('', `Shortcuts: ${TABLE.filter((x) => x.shortcut).map((x) => `\`bbyu ${x.name}\``).join(', ')}.`)
+  return L.join('\n') + '\n'
+}
+
+/** README's command table: every command with its usage (`bbyu help --markdown`). */
+export function commandsMarkdown(): string {
+  const L = ['| Command | What it does |', '|---|---|']
   for (const g of GROUPS) {
     L.push(`| **${g.name}** | ${g.question} |`)
     for (const x of inGroup(g.name)) L.push(`| \`${cell(`${spelling(x)} ${x.usage[0]![0]}`.trim())}\`${x.shortcut ? ` (shortcut \`bbyu ${x.name}\`)` : ''} | ${cell(x.summary)} |`)
