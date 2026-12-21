@@ -12,9 +12,15 @@
   "id": "byu-2ef.15",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Decisions (byu-2ef.15):\n- compute-once 'within 20% of each other': greedy runs over the file's cases above medium_ms, slowest first; a run holds cases \u003e= 0.8x its slowest, runs of one dropped; one item per file with all its runs. Alternative (all slow cases within 20% pairwise) rejected: backup_test.gd's 10 ride cases span 19.5-57.6 s in three tiers.\n- collapse-matrix: per generated title family (ledger titleGroups, now with members) plus one suite-wide item for titles repeated across Playwright projects; threshold advise.matrix_share (0.1). Gives theme x page 184 s / 43.2% and layout x 5 projects 96.5 s / 22.6% (PLAN 2 numbers).\n- Axes per item = class axes (PLAN 13.1) plus what bbyu ab enforces: K always, R once replay cases exist. So class-1 items name K too; keeps the 'no same-quality without K' rule honest. P has no ab axis yet: every item says run bbyu probe pollution on each arm.\n- isolate-parallel/no-wait read only confirmed open findings; nominations never become advice. A finding outside the suite's test files (playwright.config workers:1) puts the whole suite at stake.\n- lean-process: runner gdunit4, or a command/unknown runner whose files are mostly .gd, with no run of probe.headless_variant; stake null (unmeasured), ranked last; B arm WORKTREE@headless.\n- shard-by-time: planned = summed test time / suite workers; fires when wall \u003e advise.shard_factor (1.25) x planned; stake = wall - planned.\n- drop-dead-weight only with a kill matrix, forPerson=true, instruction says a person decides and bbyu never removes a test.\n- Command: 'bbyu ab --suite S --a HEAD --b WORKTREE' (apply the change uncommitted); parseAbArgs extracted from main so tests parse every printed command with the real reader.\n- Text output: one 'not measurable yet' list per suite, not per item.\n- 'saved' appeared via the GdUnit state idiom ('A saved Resource'): reworded idiom and PLAN 13.7 row.\n- Added PLAN 13.7 row 'Start only what is needed' (lean-process) and IDIOMS needs state/select/split/lean.\n- Config: advise: {matrix_share: 0.1, shard_factor: 1.25} (config.ts not in Files; thresholds 'set in config' per ticket).",
+      "timestamp": "2026-12-21T01:41:39Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "bbyu advise: map hot spots to strategies and print the A/B experiment",
   "type": "feature",
-  "updated_at": "2026-12-21T01:27:04Z"
+  "updated_at": "2026-12-21T01:41:39Z"
 }
