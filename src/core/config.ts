@@ -66,6 +66,8 @@ export interface BbyuConfig {
   probe: ProbeConfig
   claims: ClaimsConfig
   advise: AdviseConfig
+  /** The flake record (docs/FLAKINESS.md 5): co-failure clusters join tests within this Jaccard distance. */
+  flake: { cluster_distance: number }
   /** Native linters and formatters whose diagnostics bbyu reads (PLAN 6.0). */
   lint_sources: LintSourceConfig[]
 }
@@ -147,6 +149,7 @@ export function defaultConfig(): BbyuConfig {
     probe: { writable: [], seeds: 3, seed: 1, headless_variant: 'headless', shards: {}, memo: [] },
     claims: { threshold: 0.85, token_threshold: 0.5 },
     advise: { matrix_share: 0.1, shard_factor: 1.25 },
+    flake: { cluster_distance: 0.5 },
     lint_sources: [],
   }
 }
@@ -238,7 +241,7 @@ function strMap(c: Ctx, key: string, v: unknown): Record<string, string> {
   return out
 }
 
-const TOP_KEYS = ['suites', 'budgets', 'ab', 'mutate', 'embeddings', 'inference', 'preset', 'rules', 'overrides', 'probe', 'claims', 'advise', 'lint_sources'] as const
+const TOP_KEYS = ['suites', 'budgets', 'ab', 'mutate', 'embeddings', 'inference', 'preset', 'rules', 'overrides', 'probe', 'claims', 'advise', 'flake', 'lint_sources'] as const
 const SUITE_KEYS = ['runner', 'cwd', 'run', 'run_files', 'run_except', 'mutants', 'report', 'format', 'tests', 'code', 'layers', 'variants', 'env', 'timeout', 'workers'] as const
 const VARIANT_KEYS = ['run', 'run_files', 'run_except', 'report', 'format', 'env'] as const
 const RULE_LEVELS: readonly RuleLevel[] = ['off', 'warn', 'error']
@@ -320,6 +323,9 @@ function validate(raw: unknown, c: Ctx): BbyuConfig {
   section(c, 'advise', top.advise, cfg.advise, {
     matrix_share: (k, v) => num(c, k, v, 0, 1),
     shard_factor: (k, v) => num(c, k, v, 1),
+  })
+  section(c, 'flake', top.flake, cfg.flake, {
+    cluster_distance: (k, v) => num(c, k, v, 0, 1),
   })
   if (top.embeddings !== undefined && top.embeddings !== null) {
     const e = obj(c, 'embeddings', top.embeddings, ['url', 'model'])

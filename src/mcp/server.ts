@@ -55,6 +55,12 @@ export const TOOLS: Tool[] = [
     argv: (a) => ['ledger', ...opt('--suite', a.suite), ...opt('--top', a.top)],
   },
   {
+    name: 'bbyu_flakes',
+    description: 'The flake record from stored runs: tests that passed and failed on the same code, flip rates with 95% intervals, seconds lost, co-failure clusters and conditions, and how strong a clean result is (the detection floor).',
+    inputSchema: schema({ suite: str('The suite; every suite when left out.') }),
+    argv: (a) => ['flakes', ...opt('--suite', a.suite)],
+  },
+  {
     name: 'bbyu_diff',
     description: 'Verdict on the change against a ref (default: the merge base): seconds added, new findings, weakened tests, and what new tests kill.',
     inputSchema: schema({ ref: str('The git ref to compare against.') }),

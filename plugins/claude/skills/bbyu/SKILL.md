@@ -71,6 +71,6 @@ it, at low severity).
 ## Tools
 
 `bbyu_prime`, `bbyu_status`, `bbyu_findings`, `bbyu_explain`, `bbyu_ack`,
-`bbyu_ledger`, `bbyu_diff`, `bbyu_ab_last`, `bbyu_advise`, `bbyu_claims_pending`, `bbyu_claims_set`,
+`bbyu_ledger`, `bbyu_flakes`, `bbyu_diff`, `bbyu_ab_last`, `bbyu_advise`, `bbyu_claims_pending`, `bbyu_claims_set`,
 `bbyu_claims_pairs`, `bbyu_claims_judge`, `bbyu_weak_oracle`. Tests stay idiomatic to their stack
 (ExUnit, GdUnit4, Playwright); no project test imports bbyu.

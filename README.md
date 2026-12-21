@@ -29,9 +29,10 @@ State lives in `.bbyu/` (git-ignored; `bbyu init` adds it to `.git/info/exclude`
 | `bbyu init [--local] [--force]` | Write `bbyu.config.yaml` (or `.bbyu/config.yaml` with `--local`) with detected ExUnit, GdUnit4 and Playwright suites |
 | `bbyu doctor` | Check Node, config, store and each suite's `cwd` |
 | `bbyu status` | One line: suites, tests, runs, open findings |
-| `bbyu ingest <report> --suite S --format F` | Store one run from a report. Formats: `junit`, `playwright-json`, `playwright-list`, `shard-times`; `stryker` and `muex` store a mutant set with its kills |
+| `bbyu ingest <report> --suite S --format F [--commit SHA]` | Store one run from a report; `--commit` joins a CI report to the history of that commit's tree (see [`bbyu flakes`](#bbyu-flakes)). Formats: `junit`, `playwright-json`, `playwright-list`, `shard-times`; `stryker` and `muex` store a mutant set with its kills |
 | `bbyu ledger [--suite S] [--top N] [--last N] [--value] [--json]` | Measured cost per suite; `--value` adds what each test is worth from the last kill matrix |
-| `bbyu run <suite> [--variant V] [--reps N] [--timeout S]` | Run a suite, record wall and CPU time, load, cores and commit, ingest its report |
+| `bbyu run <suite> [--variant V] [--reps N] [--timeout S]` | Run a suite, record wall and CPU time, load, cores, commit and code tree, ingest its report |
+| `bbyu flakes [--suite S] [--json]` | The flake record from stored runs: flip rates with 95% intervals, seconds lost, co-failure clusters, conditions, and the detection floor. See [`bbyu flakes`](#bbyu-flakes) |
 | `bbyu mutate [--suite S] [--since ref] [--cap N] [--json]` | Freeze a mutant set for the code tree and run it: killed, timed out, survived, invalid |
 | `bbyu mutate --matrix [--suite S] [--sample N] [--cap N] [--json]` | Kill matrix: every mapped test on each sampled mutant, no early stop; unique kills per second, greedy order, budget curve, dead weight |
 | `bbyu ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--json]` | A/B experiment: speed-up with a 95% interval and the quality axes |
@@ -55,7 +56,7 @@ State lives in `.bbyu/` (git-ignored; `bbyu init` adds it to `.git/info/exclude`
 | `bbyu probe hermetic\|order\|pollution\|display\|memo [--suite S] [--seeds K] [--json]` | Runtime probes: a sandbox with no network or writable disk, shuffled order with victim and polluter named, state a test leaves behind, which GdUnit4 files pass headless, results GdUnit4 cases recompute (`probe.memo`). Findings are `measured`; see [docs/PROBES.md](docs/PROBES.md) |
 | `bbyu claims pending\|set\|pairs\|judge\|convict\|weak-oracle\|nominations [--suite S] [--json]` | Semantic nominations the host agent makes over MCP, each confirmed or dropped by a run. Needs `inference: on` |
 | `bbyu selftest --target <repo> [--rules a,b] [--max-files N] [--json]` · `selftest judge [--labels file]` | bbyu's own evals: precision and recall per static rule from smells planted in a temp copy of the repo (the repo is only read), and the semantic judge's true-positive and true-negative rates against hand labels. See [docs/EVALS.md](docs/EVALS.md) |
-| `bbyu mcp` | MCP server over stdio: `bbyu_prime`, `bbyu_status`, `bbyu_findings`, `bbyu_explain`, `bbyu_ack`, `bbyu_ledger`, `bbyu_diff`, `bbyu_ab_last`, and the claim tools `bbyu_claims_pending`, `bbyu_claims_set`, `bbyu_claims_pairs`, `bbyu_claims_judge`, `bbyu_weak_oracle` |
+| `bbyu mcp` | MCP server over stdio: `bbyu_prime`, `bbyu_status`, `bbyu_findings`, `bbyu_explain`, `bbyu_ack`, `bbyu_ledger`, `bbyu_flakes`, `bbyu_diff`, `bbyu_ab_last`, and the claim tools `bbyu_claims_pending`, `bbyu_claims_set`, `bbyu_claims_pairs`, `bbyu_claims_judge`, `bbyu_weak_oracle` |
 
 Exit codes: 0 ok, 1 a check or gate failed, 2 usage error.
 
@@ -551,6 +552,49 @@ only in `skipped`.
     "projects": [{ "file": "tests/layout/pages.spec.js", "projects": ["iphone18promax", "…"], "titles": 15, "tests": 72, "seconds": 26.7 }]
   },
   // misfiled-size candidates: declared layer `unit`, measured above medium_ms
-  "misfiled": [{ "file": "…", "case": "…", "project": "", "seconds": 81.5, "layer": "unit" }]
+  "misfiled": [{ "file": "…", "case": "…", "project": "", "seconds": 81.5, "layer": "unit" }],
+  // the flake record in one line (see bbyu flakes)
+  "flakes": "flakes: none seen; 12 runs of 895 tests, 8 on trees run more than once: …"
 }
+```
+
+### `bbyu flakes`
+
+The flake record, built from runs already in the store (docs/FLAKINESS.md
+sections 3, 5 and 9). Nothing is run.
+
+- **Same code.** Every run carries `tree_hash`: HEAD's git tree, plus a hash of
+  the working diff and untracked files when the tree is dirty (`.bbyu` left
+  out). `bbyu ingest --commit <sha>` gives a CI report the tree of that commit,
+  or `commit:<sha>` when this clone lacks it, so reports of one commit meet.
+- **Flaky.** A test is flaky on a (variant, tree) that saw it both fail and
+  pass, across runs or as a pass on a retry inside one run. A test that only
+  ever failed on a tree is broken there, not flaky. Mutant, probe and replay
+  runs change the code or the conditions, so they are left out; A/B
+  repetitions count, each on the tree its arm checked out.
+- **Flip rate.** Failed first attempts over runs on trees where the test passed,
+  with a 95% Wilson interval.
+- **Seconds lost.** A failed run whose every failing test flipped counts its
+  whole wall time; otherwise the flipping tests' failed attempts and retries.
+- **Fingerprint.** Each failure's message, with numbers, hex, pids, uuids,
+  paths, ports and durations replaced by placeholders, plus the first stack
+  frame outside the test framework, hashed at ingest. Reports keep the stack
+  for this: Playwright's `error.stack`, the JUnit failure body, and the ExUnit
+  shim's stacktrace.
+- **Clusters.** Tests whose sets of failing runs are within a Jaccard distance
+  of `flake.cluster_distance` (single linkage) form a cluster; the rest are
+  grouped by fingerprint.
+- **Conditions.** Load average, cores, variant, and cold or warm start, reported
+  only when they separate a test's failing runs from its passing ones without
+  overlap, over at least two of each, and worded as an association.
+- **Detection floor.** Every report says how strong a clean result is: over `n`
+  runs on trees run more than once, a flip rate above `1 − 0.05^(1/n)` would
+  have shown with 95% probability.
+
+Each run of `bbyu flakes` records measured findings: `flaky` per test (value:
+its flip rate) and `flaky-cluster` per cluster. They close when the record no
+longer shows them. `bbyu ledger` prints the record in one line.
+
+```yaml
+flake: { cluster_distance: 0.5 }   # the default
 ```

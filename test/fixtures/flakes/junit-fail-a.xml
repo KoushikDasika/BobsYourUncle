@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="2" failures="1">
+  <testsuite name="MyApp.CartTest" tests="2" failures="1">
+    <testcase name="test adds an item" classname="MyApp.CartTest" file="test/my_app/cart_test.exs" time="0.412">
+      <failure message="** (MatchError) no match of right hand side value: {:error, :econnrefused} from #PID&lt;0.412.0&gt; on localhost:4001 after 30ms reading /tmp/run-8f3a/cart.db">     (my_app 0.1.0) lib/my_app/cart.ex:42: MyApp.Cart.add/2
+     test/my_app/cart_test.exs:9: (test)
+     (ex_unit 1.18.0) lib/ex_unit/runner.ex:511: ExUnit.Runner.exec_test/1</failure>
+    </testcase>
+    <testcase name="test empties" classname="MyApp.CartTest" file="test/my_app/cart_test.exs" time="0.010"/>
+  </testsuite>
+</testsuites>

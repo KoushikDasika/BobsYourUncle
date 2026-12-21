@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="2" failures="0">
+  <testsuite name="MyApp.CartTest" tests="2" failures="0">
+    <testcase name="test adds an item" classname="MyApp.CartTest" file="test/my_app/cart_test.exs" time="0.120"/>
+    <testcase name="test empties" classname="MyApp.CartTest" file="test/my_app/cart_test.exs" time="0.011"/>
+  </testsuite>
+</testsuites>

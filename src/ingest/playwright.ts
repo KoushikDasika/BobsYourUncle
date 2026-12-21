@@ -24,7 +24,7 @@ interface PwResult {
   status?: string
   duration?: number
   retry?: number
-  error?: { message?: string }
+  error?: { message?: string; stack?: string }
 }
 interface PwTest {
   projectName?: string
@@ -65,6 +65,7 @@ function specResults(spec: PwSpec, suite: string, file: string, name: string): T
   return (spec.tests ?? []).flatMap((t) =>
     (t.results ?? []).map((r) => {
       const msg = r.error?.message?.split('\n')[0]
+      const detail = r.error?.stack ?? r.error?.message
       return {
         suite,
         file,
@@ -74,6 +75,7 @@ function specResults(spec: PwSpec, suite: string, file: string, name: string): T
         seconds: (r.duration ?? 0) / 1000,
         attempt: (r.retry ?? 0) + 1,
         ...(msg ? { message: msg } : {}),
+        ...(detail ? { detail } : {}),
       }
     }),
   )

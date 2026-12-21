@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { BbyuConfig, SuiteConfig, VariantConfig } from '../core/config.js'
-import { gitDirty, gitHead } from '../core/git.js'
+import { gitDirty, gitHead, gitTreeHash } from '../core/git.js'
 import type { ReportFormat, RunPurpose, RunStatus } from '../core/model.js'
 import { parseReport } from '../ingest/index.js'
 import type { Store } from '../store/db.js'
@@ -281,6 +281,7 @@ export async function runSuite(root: string, config: BbyuConfig, name: string, s
       cores: os.availableParallelism(),
       commit: gitHead(tree),
       dirty: gitDirty(tree),
+      treeHash: gitTreeHash(tree),
       source: path.relative(root, report),
       format: cmd.format,
       command,

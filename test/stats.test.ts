@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bootstrapRatioOfMedians, median, prng, quantile } from '../src/core/stats.js'
+import { bootstrapRatioOfMedians, detectionFloor, median, prng, quantile, runsToConfirm, wilson } from '../src/core/stats.js'
 
 describe('median and quantile', () => {
   it('handles odd, even and empty input', () => {
@@ -50,5 +50,29 @@ describe('bootstrapRatioOfMedians', () => {
   it('pairs only as many repetitions as the shorter arm has', () => {
     expect(bootstrapRatioOfMedians([1, 1, 1, 9], [1, 1, 1], { seed: 1 }).pairs).toBe(3)
     expect(() => bootstrapRatioOfMedians([], [1], { seed: 1 })).toThrow()
+  })
+})
+
+describe('flake statistics (docs/FLAKINESS.md 3)', () => {
+  it('gives the 95% Wilson interval', () => {
+    // Hand-computed with z = 1.96: p = 0.2, n = 10.
+    const w = wilson(2, 10)
+    expect(w.low).toBeCloseTo(0.0567, 4)
+    expect(w.high).toBeCloseTo(0.5098, 4)
+    expect(wilson(0, 5).low).toBe(0)
+    expect(wilson(0, 5).high).toBeCloseTo(0.4345, 4)
+    expect(wilson(5, 5).low).toBeCloseTo(0.5655, 4)
+    expect(wilson(5, 5).high).toBe(1)
+    expect(wilson(0, 0)).toEqual({ low: 0, high: 1 })
+  })
+
+  it('gives the detection floor and the runs needed to confirm a rate', () => {
+    expect(detectionFloor(5).toFixed(3)).toBe('0.451')
+    expect(detectionFloor(59).toFixed(3)).toBe('0.050')
+    expect(detectionFloor(0)).toBe(1)
+    expect(runsToConfirm(0.05).toFixed(0)).toBe('59')
+    expect(runsToConfirm(0.01)).toBe(299)
+    expect(runsToConfirm(1)).toBe(1)
+    expect(runsToConfirm(0)).toBe(Infinity)
   })
 })

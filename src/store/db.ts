@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
+import { fingerprint } from '../core/fingerprint.js'
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import type { RunInfo, RunPurpose, TestKey, TestResult, TestStatus } from '../core/model.js'
@@ -238,6 +239,12 @@ export const MIGRATIONS: readonly string[] = [
     at INTEGER NOT NULL
   );
   `,
+  // 7: the code tree a run saw, and a failure's fingerprint (docs/FLAKINESS.md 3, 5)
+  `
+  ALTER TABLE runs ADD COLUMN tree_hash TEXT;
+  ALTER TABLE results ADD COLUMN fingerprint TEXT;
+  CREATE INDEX runs_tree ON runs (suite, tree_hash);
+  `,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length
@@ -315,6 +322,7 @@ export interface RunRow {
   cwd: string | null
   experiment_id: number | null
   purpose: string
+  tree_hash: string | null
 }
 
 export interface ResultRow {
@@ -324,6 +332,7 @@ export interface ResultRow {
   status: TestStatus
   seconds: number
   message: string | null
+  fingerprint: string | null
 }
 
 /** The SQLite store at `<root>/.bbyu/bbyu.db`. */
@@ -401,8 +410,8 @@ export class Store {
   insertRun(r: RunInfo): number {
     const res = this.db
       .prepare(
-        `INSERT INTO runs(suite,variant,started_at,finished_at,wall_s,cpu_s,exit_code,status,load_before,load_after,cores,commit_sha,dirty,source,format,command,cwd,experiment_id,purpose)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO runs(suite,variant,started_at,finished_at,wall_s,cpu_s,exit_code,status,load_before,load_after,cores,commit_sha,dirty,source,format,command,cwd,experiment_id,purpose,tree_hash)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         ...[
@@ -425,6 +434,7 @@ export class Store {
           r.cwd,
           r.experimentId,
           r.purpose ?? 'suite',
+          r.treeHash,
         ].map((v) => v ?? null),
       )
     return Number(res.lastInsertRowid)
@@ -432,12 +442,13 @@ export class Store {
 
   /** Store a run's results; tests are upserted. Returns the number of result rows written. */
   insertResults(runId: number, results: TestResult[]): number {
-    const st = this.db.prepare('INSERT OR REPLACE INTO results(run_id,test_id,attempt,status,seconds,message) VALUES(?,?,?,?,?,?)')
+    const st = this.db.prepare('INSERT OR REPLACE INTO results(run_id,test_id,attempt,status,seconds,message,fingerprint) VALUES(?,?,?,?,?,?,?)')
     let n = 0
     this.tx(() => {
       for (const t of results) {
         const id = this.upsertTest({ suite: t.suite, file: t.file, case: t.case, project: t.project ?? '' })
-        st.run(runId, id, t.attempt, t.status, t.seconds, t.message ?? null)
+        const failed = t.status === 'failed' || t.status === 'error'
+        st.run(runId, id, t.attempt, t.status, t.seconds, t.message ?? null, failed ? fingerprint(t.message, t.detail) : null)
         n += 1
       }
     })

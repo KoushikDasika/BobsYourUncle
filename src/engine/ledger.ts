@@ -57,6 +57,8 @@ export interface LedgerReport {
   misfiled: { file: string; case: string; project: string; seconds: number; layer: string }[]
   /** Parallel efficiency of the latest run; absent when not computed. */
   parallel?: ParallelEfficiency | null
+  /** The flake record in one line (docs/FLAKINESS.md 9); absent when not computed. */
+  flakes?: string
 }
 
 export interface ParallelEfficiency {
@@ -309,6 +311,7 @@ export function formatLedger(r: LedgerReport): string {
     `  concentration: ${c.n50} tests make 50% of the time, ${c.n80} make 80%; slowest 1% (${c.top1.tests}) hold ${pct(c.top1.share)}, slowest 5% (${c.top5.tests}) hold ${pct(c.top5.share)}`,
     `  sizes: small ≤${s.limits.small_ms} ms ${s.small.tests} tests ${s.small.seconds.toFixed(1)} s · medium ≤${s.limits.medium_ms} ms ${s.medium.tests} tests ${s.medium.seconds.toFixed(1)} s · large ${s.large.tests} tests ${s.large.seconds.toFixed(1)} s`,
     ...(r.parallel ? [`  parallel efficiency: ${pct(r.parallel.efficiency)} (${r.parallel.summed.toFixed(1)} s of test time over ${r.parallel.wall.toFixed(1)} s wall × ${r.parallel.workers} worker${r.parallel.workers === 1 ? '' : 's'}, run ${r.parallel.run})`] : []),
+    ...(r.flakes ? [`  ${r.flakes}`] : []),
     ...(hasLayers ? ['  layers: ' + r.layers.map((l) => `${l.layer} ${l.tests} tests ${l.seconds.toFixed(1)} s mean ${l.mean.toFixed(2)} s`).join(' · ')] : []),
     ...section('slowest files:', r.slowestFiles, Infinity, (f) => `${f.seconds.toFixed(1).padStart(8)} s  ${f.tests} tests  ${f.file}`),
     ...section('slowest tests:', r.slowest, Infinity, (t) => `${t.seconds.toFixed(2).padStart(8)} s  ${t.file} › ${t.case}${t.project ? ` [${t.project}]` : ''}`),

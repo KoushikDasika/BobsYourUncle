@@ -22,6 +22,8 @@ export interface TestResult {
   /** 1 for the first attempt; Playwright retries count up. */
   attempt: number
   message?: string
+  /** The failure's full text (stack, report body); only its fingerprint is stored. */
+  detail?: string
 }
 
 /** A test's identity is suite, file, case and project. */
@@ -58,6 +60,8 @@ export interface RunInfo {
   cwd?: string | null
   experimentId?: number | null
   purpose?: RunPurpose
+  /** Git tree of the code under test, with a hash of the working diff when dirty (docs/FLAKINESS.md 3). */
+  treeHash?: string | null
 }
 
 export type Severity = 'high' | 'medium' | 'low'

@@ -3,6 +3,7 @@ import type { Readable, Writable } from 'node:stream'
 import path from 'node:path'
 import { ConfigError, loadConfig } from '../core/config.js'
 import { findRoot } from '../engine/project.js'
+import { commitTreeHash } from '../core/git.js'
 import { initProject } from '../engine/init.js'
 import { doctor } from '../report/doctor.js'
 import { Store } from '../store/db.js'
@@ -19,6 +20,7 @@ import { MUTATION_FORMATS, parseMuex, parseStryker, storeImported, type Mutation
 import { formatMutate, mutateSuite } from '../mutate/report.js'
 import { MutateError } from '../mutate/generate.js'
 import { buildLedger, formatLedger, loadLedgerTests, runParallel } from '../engine/ledger.js'
+import { analyzeFlakes, flakeSummary, formatFlakes, recordFlakes } from '../engine/flakes.js'
 import { formatMatrix, formatValue } from '../engine/matrix.js'
 import { latestMatrix, matrixSuite } from '../mutate/matrix.js'
 import { LINT_COMMANDS, LINT_USAGE } from './lint.js'
@@ -47,7 +49,7 @@ Usage: bbyu <command> [options]
   init [--local] [--force]   write a starter config and exclude .bbyu/ from git
   doctor                     check Node, config, store and each suite's cwd
   status                     one-line summary
-  ingest <report> --suite S --format junit|playwright-json|playwright-list|shard-times [--variant V]
+  ingest <report> --suite S --format junit|playwright-json|playwright-list|shard-times [--variant V] [--commit SHA]
                              store one run and its results
   ingest <report> --suite S --format stryker|muex
                              import a mutation report: mutants, outcomes and killing tests
@@ -68,6 +70,10 @@ Usage: bbyu <command> [options]
   ledger [--suite S] [--top N] [--last N] [--value] [--json]
                              measured cost: concentration, slowest, layers, sizes, generated groups;
                              --value adds what each test is worth from the last kill matrix
+  flakes [--suite S] [--json]
+                             flake record from stored runs: tests that passed and failed on the same
+                             code tree (or on a retry), flip rates with 95% intervals, seconds lost,
+                             co-failure clusters, conditions, and the detection floor
 ${ADVISE_USAGE}  diff [ref] [--json]        verdict on a change against ref (default: the merge base): seconds added,
                              new findings, weakened tests, and what new tests kill
   prime [--files a b ...]    start-of-task brief: suite cost, budgets, rules, top findings,
@@ -79,7 +85,7 @@ ${ADVISE_USAGE}  diff [ref] [--json]        verdict on a change against ref (def
                              --write lets the hooray install add \`bbyu check --new\` to hooray.json
   uninstall <harness>        take out what install wrote
   mcp                        MCP server over stdio (bbyu_prime, bbyu_status, bbyu_findings, bbyu_explain,
-                             bbyu_ack, bbyu_ledger, bbyu_diff, bbyu_ab_last, bbyu_advise)
+                             bbyu_ack, bbyu_ledger, bbyu_flakes, bbyu_diff, bbyu_ab_last, bbyu_advise)
 ${REPLAY_USAGE}${CLAIMS_USAGE}${PROBE_USAGE}${LINT_USAGE}${SELFTEST_USAGE}  help, --help               this text
   version, --version         print the version
 
@@ -115,8 +121,10 @@ const COMMANDS: Record<string, Command> = {
     const suite = args.opt('--suite')
     const format = args.opt('--format')
     const variant = args.opt('--variant')
+    const commit = args.opt('--commit')
     const [report, ...extra] = args.positionals()
     if (!report || extra.length) throw new UsageError('ingest takes exactly one report file')
+    if (commit !== undefined && !/^[0-9a-f]{7,64}$/i.test(commit)) throw new UsageError('--commit takes a commit id (hex)')
     if (!suite) throw new UsageError('ingest needs --suite')
     if (!format || ![...REPORT_FORMATS, ...MUTATION_FORMATS].includes(format as ReportFormat)) throw new UsageError(`--format must be one of: ${[...REPORT_FORMATS, ...MUTATION_FORMATS].join(', ')}`)
     const { config } = loadConfig(root)
@@ -138,7 +146,19 @@ const COMMANDS: Record<string, Command> = {
     const store = new Store(root)
     try {
       const now = Date.now()
-      const id = store.recordRun({ suite, variant: variant ?? null, startedAt: now, finishedAt: now, status: 'ingested', source: path.relative(root, file), format: format as ReportFormat }, results)
+      const id = store.recordRun(
+        {
+          suite,
+          variant: variant ?? null,
+          startedAt: now,
+          finishedAt: now,
+          status: 'ingested',
+          source: path.relative(root, file),
+          format: format as ReportFormat,
+          ...(commit ? { commit, treeHash: commitTreeHash(root, commit) } : {}),
+        },
+        results,
+      )
       line(io, `run #${id}: ${results.length} results into suite ${suite} (${store.countTests(suite)} tests known)`)
     } finally {
       store.close()
@@ -319,11 +339,31 @@ const COMMANDS: Record<string, Command> = {
       const reports = suites.map((suite) => {
         const { runs, tests } = loadLedgerTests(store, suite, last)
         if (!runs.length) throw new UsageError(`no runs for suite ${suite}; use bbyu ingest or bbyu run first`)
-        const ledger = { ...buildLedger(tests, { suite, runs, budgets: config.budgets, layers: config.suites[suite]?.layers ?? {}, top }), parallel: runParallel(store, runs.at(-1)!, config.suites[suite]?.workers ?? 1) }
+        const flakes = flakeSummary(analyzeFlakes(store, suite, { clusterDistance: config.flake.cluster_distance }))
+        const ledger = { ...buildLedger(tests, { suite, runs, budgets: config.budgets, layers: config.suites[suite]?.layers ?? {}, top }), parallel: runParallel(store, runs.at(-1)!, config.suites[suite]?.workers ?? 1), flakes }
         return value ? { ...ledger, value: latestMatrix(store, suite) } : ledger
       })
       if (json) io.out(JSON.stringify(only ? reports[0] : reports, null, 2) + '\n')
       else io.out(reports.length ? reports.map((r) => formatLedger(r) + ('value' in r ? formatValue(r.value, r.slowest, top) : '')).join('\n') : 'no runs yet; use bbyu ingest or bbyu run\n')
+    } finally {
+      store.close()
+    }
+    return 0
+  },
+
+  flakes({ args, root, io }) {
+    const only = args.opt('--suite')
+    const json = args.flag('--json')
+    args.done()
+    const { config } = loadConfig(root)
+    const store = new Store(root)
+    try {
+      const suites = only ? [only] : [...new Set(store.runs().map((r) => r.suite))].sort()
+      if (!suites.length) throw new UsageError('no runs yet; use bbyu ingest or bbyu run first')
+      const reports = suites.map((suite) => analyzeFlakes(store, suite, { clusterDistance: config.flake.cluster_distance }))
+      for (const r of reports) recordFlakes(store, r)
+      if (json) io.out(JSON.stringify(only ? reports[0] : reports, null, 2) + '\n')
+      else io.out(reports.map(formatFlakes).join('\n'))
     } finally {
       store.close()
     }

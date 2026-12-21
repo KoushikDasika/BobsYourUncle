@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { copyFileSync, rmSync } from 'node:fs'
 
 /** Run git in `cwd`; returns trimmed stdout or null when git fails. */
@@ -56,4 +57,30 @@ export function snapshotCommit(cwd: string, scratch: string): string | null {
   } finally {
     rmSync(scratch, { force: true })
   }
+}
+
+/**
+ * The code a run saw: HEAD's tree, plus a hash of the working diff and the
+ * untracked files when the tree is dirty; null outside a repository. bbyu's own
+ * state under `.bbyu` is left out. Nothing is written to the object store.
+ */
+export function gitTreeHash(cwd: string): string | null {
+  const tree = git(cwd, ['rev-parse', '--verify', '--quiet', 'HEAD^{tree}'])
+  if (!tree) return null
+  const own = ':(exclude,top).bbyu'
+  const diff = git(cwd, ['diff', 'HEAD', '--binary', '--', '.', own])
+  const untracked = git(cwd, ['ls-files', '--others', '--exclude-standard', '--full-name', '--', '.', own])
+  if (diff === null || untracked === null) return null
+  if (!diff && !untracked) return tree
+  const h = createHash('sha1').update(diff)
+  const top = gitToplevel(cwd)
+  for (const f of untracked.split('\n').filter(Boolean).sort()) {
+    h.update(`\0${f}\0${(top && git(top, ['hash-object', '--', f])) ?? ''}`)
+  }
+  return `${tree}+${h.digest('hex').slice(0, 16)}`
+}
+
+/** The tree of `commit` when this repository has it, else `commit:<sha>` so reports of one commit still group. */
+export function commitTreeHash(cwd: string, commit: string): string {
+  return git(cwd, ['rev-parse', '--verify', '--quiet', `${commit}^{tree}`]) ?? `commit:${commit}`
 }

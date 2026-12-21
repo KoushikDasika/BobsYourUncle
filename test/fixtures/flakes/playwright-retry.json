@@ -1,0 +1,37 @@
+{
+  "config": { "rootDir": "/repo/e2e" },
+  "suites": [
+    {
+      "title": "notes.spec.js",
+      "file": "notes.spec.js",
+      "specs": [
+        {
+          "title": "saves a note",
+          "file": "notes.spec.js",
+          "tests": [
+            {
+              "projectName": "chromium",
+              "results": [
+                {
+                  "status": "failed",
+                  "duration": 5100,
+                  "retry": 0,
+                  "error": {
+                    "message": "Error: expect(locator).toBeVisible() failed\nLocator: getByText('Saved')\nTimeout: 5000ms",
+                    "stack": "Error: expect(locator).toBeVisible() failed\n    at /home/ci/work/e2e/node_modules/playwright/lib/matchers/matchers.js:12:3\n    at /home/ci/work/e2e/notes.spec.js:14:40"
+                  }
+                },
+                { "status": "passed", "duration": 900, "retry": 1 }
+              ]
+            }
+          ]
+        },
+        {
+          "title": "lists notes",
+          "file": "notes.spec.js",
+          "tests": [{ "projectName": "chromium", "results": [{ "status": "passed", "duration": 700, "retry": 0 }] }]
+        }
+      ]
+    }
+  ]
+}

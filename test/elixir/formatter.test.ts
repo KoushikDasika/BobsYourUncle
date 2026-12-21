@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import { bbyu } from '../helpers/cli.js'
@@ -81,5 +81,30 @@ describe('ExUnit formatter shim', () => {
     expect(rows[2].seconds).toBeGreaterThanOrEqual(0.03)
 
     expect(execFileSync('git', ['status', '--porcelain', '--ignored=no'], { cwd: root, encoding: 'utf8' })).toBe('')
+  })
+
+  it('puts the stacktrace in the failure body, so two runs of one failure share a fingerprint', async () => {
+    const root = mixProject()
+    writeFileSync(
+      path.join(root, 'app/test/fail_test.exs'),
+      `defmodule FailTest do
+  use ExUnit.Case, async: true
+
+  test "talks to a pid" do
+    pid = spawn(fn -> :ok end)
+    raise "no reply from #{inspect(pid)} after #{System.unique_integer([:positive])}ms"
+  end
+end
+`,
+    )
+    for (let i = 0; i < 2; i++) expect((await bbyu(root, 'run', 'unit')).stdout).toMatch(/failed, 4 results/)
+    const s = new Store(root)
+    const report = readFileSync(path.join(root, s.runs('unit')[0]!.source!), 'utf8')
+    const prints = s.db.prepare("SELECT r.fingerprint FROM results r JOIN tests t ON t.id = r.test_id WHERE t.name = 'test talks to a pid' ORDER BY r.run_id").all() as { fingerprint: string | null }[]
+    s.close()
+    expect(report).toMatch(/<failure message="[^"]*#PID&lt;[^"]*">[^<]*test\/fail_test\.exs:\d+/)
+    expect(prints).toHaveLength(2)
+    expect(prints[0]!.fingerprint).toMatch(/^[0-9a-f]{16}$/)
+    expect(prints[1]!.fingerprint).toBe(prints[0]!.fingerprint)
   })
 })

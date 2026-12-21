@@ -1,0 +1,387 @@
+/**
+ * The flake record (docs/FLAKINESS.md sections 3, 5 and 9), built from runs the
+ * store already holds. A test is flaky on a code tree when that tree saw it both
+ * fail and pass, in two runs or in one run's retries. Nothing here runs a test.
+ */
+import type { TestStatus } from '../core/model.js'
+import { detectionFloor, wilson } from '../core/stats.js'
+import { createHash } from 'node:crypto'
+import type { Store } from '../store/db.js'
+import { label, recordMeasured, type MeasuredFinding } from '../probes/common.js'
+
+/**
+ * Runs that ran the code as it is. Mutant, probe and replay runs change the code
+ * or the conditions on purpose, so they are left out. A/B repetitions are kept:
+ * each carries the tree its arm checked out, and only runs of one tree meet.
+ */
+export const FLAKE_PURPOSES = ['suite', 'experiment', 'baseline'] as const
+
+export interface FlakeOptions {
+  /** Single-linkage threshold on Jaccard distance between tests' failing runs. */
+  clusterDistance: number
+}
+
+export interface Condition {
+  /** load_before, cores, variant or start. */
+  name: string
+  /** One sentence, worded as an association. */
+  text: string
+}
+
+export interface FlakyTest {
+  test: string
+  file: string
+  /** First attempts that failed on a tree where the test also passed. */
+  flips: number
+  /** Runs on trees where the test passed at least once. */
+  observations: number
+  rate: number
+  interval: { low: number; high: number }
+  /** Runs in which a failed attempt was followed by a passing retry. */
+  retryPasses: number
+  /** Failure fingerprints, most frequent first. */
+  fingerprints: string[]
+  /** A message of one of its failures, for a person to read. */
+  message: string | null
+  conditions: Condition[]
+}
+
+export interface FlakeGroup {
+  /** `cluster`: tests that fail in the same runs. `fingerprint`: the rest, by failure. */
+  kind: 'cluster' | 'fingerprint'
+  /** The fingerprint the group's failures share most, or null when none was recorded. */
+  fingerprint: string | null
+  /** Unique within the suite; the measured finding's subject. */
+  key: string
+  tests: FlakyTest[]
+  /** The runs in which any of its tests flipped. */
+  runs: number
+}
+
+export interface FlakeReport {
+  suite: string
+  /** Runs considered. */
+  runs: number
+  /** Of those, runs on a (variant, tree) that was run more than once: the ones that can show a flip between runs. */
+  repeatRuns: number
+  /** Runs with no tree recorded: only a retry inside the run can show a flip. */
+  unknownTree: number
+  trees: number
+  tests: number
+  /** Runs in which at least one test flipped. */
+  flakyRuns: number
+  flakyRunRate: number
+  secondsLost: number
+  /** A flip rate above this would have shown with 95% probability over the repeat runs; 1 when no tree was run twice. */
+  floor: number
+  flaky: FlakyTest[]
+  groups: FlakeGroup[]
+}
+
+interface RunRec {
+  id: number
+  variant: string | null
+  tree: string | null
+  startedAt: number
+  wall: number
+  load: number | null
+  cores: number | null
+  status: string
+  cold: boolean
+}
+
+interface Attempt {
+  attempt: number
+  status: TestStatus
+  seconds: number
+  message: string | null
+  fingerprint: string | null
+}
+
+const failed = (s: TestStatus) => s === 'failed' || s === 'error'
+
+/** The (variant, tree) a run belongs to; a run with no tree is a group of its own. */
+const groupOf = (r: RunRec) => (r.tree === null ? `run:${r.id}` : `${r.variant ?? ''}\u0000${r.tree}`)
+
+function loadRuns(store: Store, suite: string): RunRec[] {
+  const rows = store.db
+    .prepare(
+      `SELECT r.id, r.variant, r.tree_hash, r.started_at, r.wall_s, r.load_before, r.cores, r.status, MAX(COALESCE(e.cold, 0)) cold
+       FROM runs r LEFT JOIN experiment_reps e ON e.run_id = r.id
+       WHERE r.suite = ? AND r.purpose IN (${FLAKE_PURPOSES.map(() => '?').join(',')})
+       GROUP BY r.id ORDER BY r.started_at, r.id`,
+    )
+    .all(suite, ...FLAKE_PURPOSES) as { id: number; variant: string | null; tree_hash: string | null; started_at: number; wall_s: number | null; load_before: number | null; cores: number | null; status: string; cold: number }[]
+  const seen = new Set<string>()
+  return rows.map((r) => {
+    const rec: RunRec = { id: Number(r.id), variant: r.variant, tree: r.tree_hash, startedAt: Number(r.started_at), wall: r.wall_s ?? 0, load: r.load_before, cores: r.cores, status: r.status, cold: false }
+    // Cold: the experiment said so, or it is the first run of its tree (nothing built or cached for it yet).
+    const g = groupOf(rec)
+    rec.cold = Number(r.cold) === 1 || (rec.tree !== null && !seen.has(g))
+    seen.add(g)
+    return rec
+  })
+}
+
+/** Every test's attempts per run, by test label. */
+function loadAttempts(store: Store, runIds: number[]): Map<string, { file: string; byRun: Map<number, Attempt[]> }> {
+  const out = new Map<string, { file: string; byRun: Map<number, Attempt[]> }>()
+  if (!runIds.length) return out
+  const st = store.db.prepare(
+    'SELECT r.run_id, r.attempt, r.status, r.seconds, r.message, r.fingerprint, t.file, t.name, t.project FROM results r JOIN tests t ON t.id = r.test_id WHERE r.run_id = ? ORDER BY t.file, t.name, t.project, r.attempt',
+  )
+  for (const id of runIds) {
+    for (const row of st.all(id) as { run_id: number; attempt: number; status: TestStatus; seconds: number; message: string | null; fingerprint: string | null; file: string; name: string; project: string }[]) {
+      const key = label(row)
+      let t = out.get(key)
+      if (!t) out.set(key, (t = { file: row.file, byRun: new Map() }))
+      const list = t.byRun.get(id) ?? []
+      list.push({ attempt: Number(row.attempt), status: row.status, seconds: row.seconds, message: row.message, fingerprint: row.fingerprint })
+      t.byRun.set(id, list)
+    }
+  }
+  return out
+}
+
+interface TestFacts {
+  test: FlakyTest
+  /** Runs where the first attempt failed on a tree where it also passed. */
+  flipRuns: Set<number>
+  /** Runs of those trees where its first attempt passed. */
+  passRuns: Set<number>
+  /** Seconds of its failed attempts and its passing retries, per flip run. */
+  lost: Map<number, number>
+}
+
+function facts(key: string, file: string, byRun: Map<number, Attempt[]>, runs: Map<number, RunRec>): TestFacts | null {
+  // The trees on which this test passed at least once, in any attempt.
+  const passedOn = new Set<string>()
+  for (const [id, atts] of byRun) if (atts.some((a) => a.status === 'passed')) passedOn.add(groupOf(runs.get(id)!))
+  const flipRuns = new Set<number>()
+  const passRuns = new Set<number>()
+  const lost = new Map<number, number>()
+  const fps = new Map<string, number>()
+  let observations = 0
+  let retryPasses = 0
+  let message: string | null = null
+  for (const [id, atts] of [...byRun].sort((a, b) => a[0] - b[0])) {
+    const first = atts[0]
+    if (!first || first.status === 'skipped' || !passedOn.has(groupOf(runs.get(id)!))) continue
+    observations++
+    if (!failed(first.status)) {
+      passRuns.add(id)
+      continue
+    }
+    flipRuns.add(id)
+    if (atts.some((a) => a.attempt > first.attempt && a.status === 'passed')) retryPasses++
+    lost.set(id, atts.reduce((s, a) => s + (failed(a.status) || a.attempt > first.attempt ? a.seconds : 0), 0))
+    for (const a of atts.filter((x) => failed(x.status))) {
+      if (a.fingerprint) fps.set(a.fingerprint, (fps.get(a.fingerprint) ?? 0) + 1)
+      message ??= a.message
+    }
+  }
+  if (!flipRuns.size) return null
+  const fingerprints = [...fps].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([f]) => f)
+  return {
+    test: { test: key, file, flips: flipRuns.size, observations, rate: flipRuns.size / observations, interval: wilson(flipRuns.size, observations), retryPasses, fingerprints, message, conditions: [] },
+    flipRuns,
+    passRuns,
+    lost,
+  }
+}
+
+const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2))
+
+/**
+ * Conditions that separate a test's failing runs from its passing ones without
+ * overlap. Needs two of each; anything less is a coincidence waiting to happen.
+ */
+export function conditions(fail: RunRec[], pass: RunRec[]): Condition[] {
+  if (fail.length < 2 || pass.length < 2) return []
+  const out: Condition[] = []
+  const numeric = (name: 'load_before' | 'cores', get: (r: RunRec) => number | null, what: string) => {
+    const f = fail.map(get)
+    const p = pass.map(get)
+    if (f.some((x) => x === null) || p.some((x) => x === null)) return
+    const fv = f as number[]
+    const pv = p as number[]
+    if (Math.min(...fv) > Math.max(...pv)) out.push({ name, text: `failed only with ${what} ≥ ${fmt(Math.min(...fv))}; passed with ${what} ≤ ${fmt(Math.max(...pv))}` })
+    else if (Math.max(...fv) < Math.min(...pv)) out.push({ name, text: `failed only with ${what} ≤ ${fmt(Math.max(...fv))}; passed with ${what} ≥ ${fmt(Math.min(...pv))}` })
+  }
+  numeric('load_before', (r) => r.load, 'load average')
+  numeric('cores', (r) => r.cores, 'cores')
+  const categorical = (name: 'variant' | 'start', get: (r: RunRec) => string, text: (v: string) => string) => {
+    const f = new Set(fail.map(get))
+    const [v] = f
+    if (f.size === 1 && !pass.some((r) => get(r) === v)) out.push({ name, text: text(v!) })
+  }
+  categorical('variant', (r) => r.variant ?? '(none)', (v) => `failed only in variant ${v}, which no passing run used`)
+  categorical('start', (r) => (r.cold ? 'cold' : 'warm'), (v) => (v === 'cold' ? 'failed only on cold runs (the first on their tree, or a cold A/B repetition); passed only on warm ones' : 'failed only on warm runs; passed only on cold ones'))
+  return out.map((c) => ({ ...c, text: `${c.text} (an association over ${fail.length} failing and ${pass.length} passing runs, not a proven cause)` }))
+}
+
+/** Jaccard distance between two sets of run ids. */
+export function jaccard(a: Set<number>, b: Set<number>): number {
+  let both = 0
+  for (const x of a) if (b.has(x)) both++
+  const either = a.size + b.size - both
+  return either === 0 ? 0 : 1 - both / either
+}
+
+/** Single-linkage clusters: items join when within `threshold` of any member. Returns index groups. */
+export function singleLinkage(sets: Set<number>[], threshold: number): number[][] {
+  const parent = sets.map((_, i) => i)
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)))
+  for (let i = 0; i < sets.length; i++) for (let j = i + 1; j < sets.length; j++) if (jaccard(sets[i]!, sets[j]!) <= threshold) parent[find(j)] = find(i)
+  const groups = new Map<number, number[]>()
+  sets.forEach((_, i) => groups.set(find(i), [...(groups.get(find(i)) ?? []), i]))
+  return [...groups.values()]
+}
+
+function topFingerprint(tests: FlakyTest[]): string | null {
+  const n = new Map<string, number>()
+  for (const t of tests) t.fingerprints.forEach((f, i) => n.set(f, (n.get(f) ?? 0) + (t.fingerprints.length - i)))
+  return [...n].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0] ?? null
+}
+
+/**
+ * Seconds lost: a failed run whose every failing test flipped was rerun for
+ * nothing, so its whole wall time is lost; in any other run, the flipping
+ * tests' failed attempts and retries are.
+ */
+function secondsLostIn(flipsIn: Map<number, Set<string>>, all: TestFacts[], attempts: Map<string, { byRun: Map<number, Attempt[]> }>, runs: Map<number, RunRec>): number {
+  let lost = 0
+  for (const [id, flipped] of flipsIn) {
+    const finalFailures = [...attempts].filter(([, t]) => {
+      const atts = t.byRun.get(id)
+      return !!atts?.length && failed(atts.at(-1)!.status)
+    })
+    const run = runs.get(id)!
+    const wasted = run.status === 'failed' && finalFailures.length > 0 && finalFailures.every(([k]) => flipped.has(k))
+    lost += wasted ? run.wall : all.reduce((s, f) => s + (f.lost.get(id) ?? 0), 0)
+  }
+  return lost
+}
+
+/** Co-failure clusters of two or more tests, then the rest grouped by their failure fingerprint. */
+function buildGroups(all: TestFacts[], threshold: number): FlakeGroup[] {
+  const groups: FlakeGroup[] = []
+  const byFp = new Map<string, TestFacts[]>()
+  const runsOf = (members: TestFacts[]) => new Set(members.flatMap((m) => [...m.flipRuns])).size
+  for (const c of singleLinkage(
+    all.map((f) => f.flipRuns),
+    threshold,
+  )) {
+    const members = c.map((i) => all[i]!)
+    if (members.length < 2) {
+      const fp = members[0]!.test.fingerprints[0] ?? ''
+      byFp.set(fp, [...(byFp.get(fp) ?? []), members[0]!])
+      continue
+    }
+    const tests = members.map((m) => m.test)
+    const fp = topFingerprint(tests)
+    const key = fp ?? 'tests:' + createHash('sha1').update(tests.map((t) => t.test).sort().join('\n')).digest('hex').slice(0, 16)
+    groups.push({ kind: 'cluster', fingerprint: fp, key, tests, runs: runsOf(members) })
+  }
+  for (const [fp, members] of byFp) groups.push({ kind: 'fingerprint', fingerprint: fp || null, key: fp || 'no-message', tests: members.map((m) => m.test), runs: runsOf(members) })
+  return groups.sort((a, b) => b.tests.length - a.tests.length || b.runs - a.runs || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0) || (a.key < b.key ? -1 : 1))
+}
+
+/** Build the flake record of one suite from the store. Deterministic for a given store. */
+export function analyzeFlakes(store: Store, suite: string, opts: FlakeOptions): FlakeReport {
+  const runList = loadRuns(store, suite)
+  const runs = new Map(runList.map((r) => [r.id, r]))
+  const attempts = loadAttempts(store, runList.map((r) => r.id))
+  const perGroup = new Map<string, number>()
+  for (const r of runList) perGroup.set(groupOf(r), (perGroup.get(groupOf(r)) ?? 0) + 1)
+
+  const all: TestFacts[] = []
+  for (const [key, t] of [...attempts].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+    const f = facts(key, t.file, t.byRun, runs)
+    if (!f) continue
+    f.test.conditions = conditions([...f.flipRuns].map((id) => runs.get(id)!), [...f.passRuns].map((id) => runs.get(id)!))
+    all.push(f)
+  }
+  all.sort((a, b) => b.test.rate - a.test.rate || b.test.flips - a.test.flips || (a.test.test < b.test.test ? -1 : 1))
+
+  const flipsIn = new Map<number, Set<string>>()
+  for (const f of all) for (const id of f.flipRuns) flipsIn.set(id, (flipsIn.get(id) ?? new Set()).add(f.test.test))
+  const groups = buildGroups(all, opts.clusterDistance)
+
+  const repeatRuns = runList.filter((r) => r.tree !== null && perGroup.get(groupOf(r))! > 1).length
+  return {
+    suite,
+    runs: runList.length,
+    repeatRuns,
+    unknownTree: runList.filter((r) => r.tree === null).length,
+    trees: new Set(runList.filter((r) => r.tree !== null).map(groupOf)).size,
+    tests: attempts.size,
+    flakyRuns: flipsIn.size,
+    flakyRunRate: runList.length ? flipsIn.size / runList.length : 0,
+    secondsLost: Math.round(secondsLostIn(flipsIn, all, attempts, runs) * 1000) / 1000,
+    floor: detectionFloor(repeatRuns),
+    flaky: all.map((f) => f.test),
+    groups,
+  }
+}
+
+const pct = (x: number) => `${(x * 100).toFixed(x > 0 && x < 0.1 ? 1 : 0)}%`
+
+/** What a clean result is worth: the observations and the rates they rule out. */
+export function floorLine(r: FlakeReport): string {
+  const base = `${r.runs} run${r.runs === 1 ? '' : 's'} of ${r.tests} test${r.tests === 1 ? '' : 's'}`
+  if (!r.repeatRuns) return `${base}; no code tree was run twice, so no flip rate is ruled out (only retries inside a run can show a flip)`
+  return `${base}, ${r.repeatRuns} on trees run more than once: a flip rate above ${pct(r.floor)} would have shown with 95% probability`
+}
+
+/** The one line the ledger prints. */
+export function flakeSummary(r: FlakeReport): string {
+  if (!r.flaky.length) return `flakes: none seen; ${floorLine(r)}`
+  return `flakes: ${r.flaky.length} flaky test${r.flaky.length === 1 ? '' : 's'} in ${r.flakyRuns} of ${r.runs} runs (${pct(r.flakyRunRate)}), ${r.secondsLost.toFixed(1)} s lost; bbyu flakes for the record`
+}
+
+export function formatFlakes(r: FlakeReport): string {
+  const L = [`${r.suite}: ${floorLine(r)}`]
+  if (!r.flaky.length) {
+    L.push('  no test both passed and failed on the same tree in these runs')
+    return L.join('\n') + '\n'
+  }
+  L.push(`  flaky run rate ${pct(r.flakyRunRate)} (${r.flakyRuns} of ${r.runs} runs) · ${r.flaky.length} tests with flips · ${r.secondsLost.toFixed(1)} s lost to failed attempts and reruns`)
+  for (const g of r.groups) {
+    const head = g.kind === 'cluster' ? `cluster of ${g.tests.length} tests failing in the same runs (${g.runs} run${g.runs === 1 ? '' : 's'})` : g.fingerprint ? `failure ${g.fingerprint}` : 'failures with no message'
+    L.push('', `  ${head}${g.kind === 'cluster' && g.fingerprint ? `, mostly failure ${g.fingerprint}` : ''}`)
+    const msg = g.tests.find((t) => t.message)?.message
+    if (msg) L.push(`    message: ${msg.length > 160 ? msg.slice(0, 157) + '...' : msg}`)
+    for (const t of g.tests) {
+      L.push(`    ${pct(t.rate).padStart(5)} [${pct(t.interval.low)}–${pct(t.interval.high)}] ${t.flips}/${t.observations}${t.retryPasses ? `, ${t.retryPasses} passed on retry` : ''}  ${t.test}`)
+      for (const c of t.conditions) L.push(`          ${c.text}`)
+    }
+  }
+  return L.join('\n') + '\n'
+}
+
+/** Store the record as measured findings: `flaky` per test, `flaky-cluster` per cluster. */
+export function recordFlakes(store: Store, r: FlakeReport): number {
+  const fix = 'Find the cause before changing the test: bbyu flake hunt reruns it under the conditions that provoke each cause class'
+  const found: MeasuredFinding[] = [
+    ...r.flaky.map((t) => ({
+      rule: 'flaky',
+      subject: t.test,
+      file: t.file,
+      value: Math.round(t.rate * 1000) / 1000,
+      message: `flipped in ${t.flips} of ${t.observations} runs on the same code (${pct(t.rate)}, 95% CI ${pct(t.interval.low)}–${pct(t.interval.high)})${t.message ? `: ${t.message}` : ''}`,
+      fix,
+    })),
+    ...r.groups
+      .filter((g) => g.kind === 'cluster')
+      .map((g) => ({
+        rule: 'flaky-cluster',
+        subject: g.key,
+        file: g.tests[0]!.file,
+        value: g.tests.length,
+        message: `${g.tests.length} flaky tests fail in the same runs: ${g.tests.map((t) => t.test).join('; ')}`,
+        fix: `${fix}; fix the shared cause once`,
+      })),
+  ]
+  return recordMeasured(store, r.suite, ['flaky', 'flaky-cluster'], found).length
+}

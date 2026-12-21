@@ -20,8 +20,8 @@ export interface ProbeRule {
   category: Category
   severity: Severity
   rationale: string
-  /** The PLAN 13.7 need its fix answers. */
-  need: Need
+  /** The PLAN 13.7 need its fix answers; none when the cause is not known yet. */
+  need?: Need
 }
 
 /** The measured rules the probes report. */
@@ -29,6 +29,8 @@ export const PROBE_RULES: readonly ProbeRule[] = [
   { id: 'non-hermetic', category: 'isolation', severity: 'medium', need: 'fake', rationale: 'A test that needs the network or writes outside its sandbox fails on a machine that differs from the one it was written on.' },
   { id: 'order-dependent', category: 'isolation', severity: 'medium', need: 'restore', rationale: "A test whose result depends on the tests before it is another test's flake." },
   { id: 'polluter', category: 'isolation', severity: 'medium', need: 'restore', rationale: 'State a test leaves behind changes what the tests after it see.' },
+  { id: 'flaky', category: 'determinism', severity: 'medium', rationale: 'A test that both passed and failed on the same code is a bug with a missing reproduction: it costs reruns and teaches people to ignore red.' },
+  { id: 'flaky-cluster', category: 'determinism', severity: 'medium', rationale: 'Flaky tests that fail in the same runs or with the same failure usually share one cause; fix the cause once, not each test.' },
 ]
 export const PROBE_META = new Map(PROBE_RULES.map((r) => [r.id, r]))
 
@@ -80,6 +82,8 @@ export interface MeasuredFinding {
   fix: string
   /** Defaults to the probe rule's severity. */
   severity?: Severity
+  /** The measured quantity (a flip rate, say); 1 when the finding is only present or absent. */
+  value?: number
 }
 
 /**
@@ -92,9 +96,9 @@ export function recordMeasured(store: Store, suite: string, rules: string[], fou
   store.tx(() => {
     const upsert = store.db.prepare(`
       INSERT INTO findings (id, rule, kind, subject, file, line, value, severity, message, fix, status, confirmed, first_seen, last_seen)
-      VALUES (?, ?, 'measured', ?, ?, 1, 1, ?, ?, ?, 'open', 1, ?, ?)
-      ON CONFLICT (id) DO UPDATE SET severity = excluded.severity, message = excluded.message, fix = excluded.fix, status = 'open', last_seen = excluded.last_seen`)
-    for (const { id, finding: f } of out) upsert.run(id, f.rule, `${suite}:${f.subject}`, f.file, f.severity ?? PROBE_META.get(f.rule)?.severity ?? 'medium', f.message, f.fix, now, now)
+      VALUES (?, ?, 'measured', ?, ?, 1, ?, ?, ?, ?, 'open', 1, ?, ?)
+      ON CONFLICT (id) DO UPDATE SET value = excluded.value, severity = excluded.severity, message = excluded.message, fix = excluded.fix, status = 'open', last_seen = excluded.last_seen`)
+    for (const { id, finding: f } of out) upsert.run(id, f.rule, `${suite}:${f.subject}`, f.file, f.value ?? 1, f.severity ?? PROBE_META.get(f.rule)?.severity ?? 'medium', f.message, f.fix, now, now)
     const seen = new Set(out.map((x) => x.id))
     const open = store.db.prepare(`SELECT id FROM findings WHERE kind='measured' AND status='open' AND subject LIKE ? AND rule IN (${rules.map(() => '?').join(',')})`).all(`${suite}:%`, ...rules) as { id: string }[]
     const close = store.db.prepare("UPDATE findings SET status='fixed', last_seen=? WHERE id=?")

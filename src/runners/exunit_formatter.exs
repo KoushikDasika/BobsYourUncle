@@ -80,8 +80,10 @@ defmodule Bbyu.Formatter do
         [open, "/>\n"]
 
       {:failed, failures} ->
-        message = failures |> List.first() |> failure_message()
-        [open, ">\n", ~s(      <failure message="#{esc(message)}"/>\n), "    </testcase>\n"]
+        failure = List.first(failures)
+        message = failure_message(failure)
+        body = failure_stack(failure)
+        [open, ">\n", ~s(      <failure message="#{esc(message)}">#{esc(body)}</failure>\n), "    </testcase>\n"]
 
       {:invalid, _module} ->
         [open, ">\n", ~s(      <error message="setup_all failed"/>\n), "    </testcase>\n"]
@@ -100,6 +102,10 @@ defmodule Bbyu.Formatter do
   end
 
   defp failure_message(_), do: "failed"
+
+  # The stacktrace lets bbyu fingerprint a failure by its first frame outside ExUnit.
+  defp failure_stack({_kind, _reason, stack}) when is_list(stack), do: Exception.format_stacktrace(stack)
+  defp failure_stack(_), do: ""
 
   defp first_line(text) do
     text |> String.split("\n") |> Enum.map(&String.trim/1) |> Enum.find("failed", &(&1 != ""))

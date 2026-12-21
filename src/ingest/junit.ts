@@ -38,11 +38,14 @@ export function parseJunit(xml: string, opts: JunitOptions): JunitSummary {
 
 const OUTCOME: Record<string, TestStatus> = { failure: 'failed', error: 'error', skipped: 'skipped' }
 
+/** Enough of a failure body to reach its first stack frame. */
+const DETAIL_MAX = 8192
+
 class JunitReader {
   readonly results: TestResult[] = []
   suites = 0
   private readonly suiteStack: Frame[] = []
-  private current: { attrs: Record<string, string>; status: TestStatus; message?: string; inMessage: boolean } | null = null
+  private current: { attrs: Record<string, string>; status: TestStatus; message?: string; detail?: string; inMessage: boolean } | null = null
 
   constructor(private readonly opts: JunitOptions) {}
 
@@ -59,7 +62,9 @@ class JunitReader {
   }
 
   text(t: string) {
-    if (this.current?.inMessage && !this.current.message) this.current.message = t.trim().split('\n')[0]
+    if (!this.current?.inMessage) return
+    if (!this.current.message) this.current.message = t.trim().split('\n')[0]
+    if ((this.current.detail ?? '').length < DETAIL_MAX) this.current.detail = ((this.current.detail ?? '') + t).slice(0, DETAIL_MAX)
   }
 
   close(name: string) {
@@ -79,6 +84,7 @@ class JunitReader {
       seconds: Number.isFinite(seconds) ? seconds : 0,
       attempt: 1,
       ...(c.message ? { message: c.message } : {}),
+      ...(c.detail?.trim() ? { detail: c.detail.trim() } : {}),
     })
     this.current = null
   }

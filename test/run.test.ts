@@ -33,6 +33,8 @@ describe('bbyu run on the toy project', () => {
       expect(run.cores).toBeGreaterThan(0)
       expect(run.commit_sha).toMatch(/^[0-9a-f]{40}$/)
       expect(run.dirty).toBe(0)
+      // Clean tree: the tree hash is HEAD's tree, with no diff suffix.
+      expect(run.tree_hash).toMatch(/^[0-9a-f]{40}$/)
       expect(run.results).toHaveLength(5)
     }
   })

@@ -74,6 +74,14 @@ beside every "no flakes found".
 Rare flakes are out of reach of any local run. They are found only in history,
 so CI reports should be ingested continuously with their commit.
 
+**As built (byu-2ef.18).** `n` counts only runs on a (variant, tree) that was
+run more than once: a single run of a tree can show a failure but not that the
+same code also passes, so counting it would overstate the floor. Runs with no
+tree recorded show a flip only through a retry and are not counted. Shards are
+not recorded per run, so shard is not among the conditions yet; keeping one
+failing and one passing run's output per flake (section 5) is left to the hunt
+(byu-2ef.19).
+
 **New and changed tests are hunted first**, at turn end and at verify. The
 matrix is affordable there because the target is a handful of tests.
 
