@@ -11,9 +11,15 @@
   "id": "byu-2ef.35",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Decisions (byu-2ef.35):\n1. Detection depth raised from 3 to 5 (hooray-games keeps Playwright at games/X/game/e2e) and fixtures/fixture/testdata/template(s) directories are skipped, so init no longer configures e2e/fixtures/workspace or priv/godot/template/e2e in hooray-harness as suites. init and triage share src/core/detect.ts.\n2. Triage reasons with the starter config init would write, on the recommended rules, even in a configured repo (first-contact view); the repo's own config is used only for ab.max_load, feedback.min_recall and advice.\n3. Reports found on disk are ingested once per (suite, files, mtime) as purpose 'triage' (new RunPurpose), which ledger/advise/flakes leave out: their provenance is unknown. A suite takes its newest report plus same-format files in the same directory written within the hour (shards). Unreadable reports (ParseError only) are 'ingest-loss:\u003cformat\u003e:unreadable' gaps; other errors still crash.\n4. Triage creates .bbyu/ (and adds it to .git/info/exclude, as init does) so its gaps are kept; nothing else is written. --out is the user's explicit exception.\n5. Matrix: run is 'partial' (not 'no') when the backend exists but its tool is missing (mix, npx, godot/godot4/$GODOT_BIN); mutation is yes for GdUnit4 (built-in mutator) or with a Muex/Stryker set up, else partial; A/B is partial until K can be measured.\n6. Labels: every line in parts 1-4 starts with [static]/[measured]/[not measured] (the matrix header excepted); part 5 lists gap fingerprints unlabelled, as they are records about bbyu, not facts about the suite.\n7. Time budget: the static pass lints at most 4000 test files and says how many it skipped. Measured on clones: hooray-harness 20 s total (15 s static), hooray-games 2.6 s.\n8. Unsupported-runner table also covers node --test (package.json scripts) and pyproject/Gemfile by content.\n9. MCP bbyu_triage takes no arguments (so it cannot pass --run); prime/session-start print one line only when there is neither a config nor .bbyu/bbyu.db.\n10. Verified by hand on local clones of hooray-harness and hooray-games (pilots untouched): suites match PILOT (harness unit/e2e; games gdunit + e2e per game), and the GdUnit reports copied from hooray-games give measured headlines.",
+      "timestamp": "2026-12-21T12:36:02Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "bbyu triage: a first-contact report for a new repository",
   "type": "feature",
-  "updated_at": "2026-12-21T12:11:16Z"
+  "updated_at": "2026-12-21T12:36:02Z"
 }
