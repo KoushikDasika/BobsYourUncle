@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Koushik Dasika",
   "blocked_by": [
     "byu-2ef.31"
   ],
@@ -12,8 +12,8 @@
   "labels": [],
   "parent": "byu-2ef",
   "priority": 1,
-  "status": "open",
+  "status": "in_progress",
   "title": "Reduced-hardware profiles: run suites under fewer cores, a memory cap or a busy GPU, and sweep to the failure threshold",
   "type": "feature",
-  "updated_at": "2026-12-21T10:12:04Z"
+  "updated_at": "2026-12-21T11:16:18Z"
 }
