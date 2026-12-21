@@ -12,9 +12,10 @@ import { label, recordMeasured, type MeasuredFinding } from '../probes/common.js
 /**
  * Runs that ran the code as it is. Mutant, probe and replay runs change the code
  * or the conditions on purpose, so they are left out. A/B repetitions are kept:
- * each carries the tree its arm checked out, and only runs of one tree meet.
+ * each carries the tree its arm checked out, and only runs of one tree meet. A
+ * flake hunt's unperturbed runs (`hunt`) are kept too: a flip there is a flip.
  */
-export const FLAKE_PURPOSES = ['suite', 'experiment', 'baseline'] as const
+export const FLAKE_PURPOSES = ['suite', 'experiment', 'baseline', 'hunt'] as const
 
 export interface FlakeOptions {
   /** Single-linkage threshold on Jaccard distance between tests' failing runs. */

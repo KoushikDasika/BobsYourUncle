@@ -204,6 +204,89 @@ describe('bbyu flake hunt', () => {
   })
 })
 
+/** Per test label, the runs of a hunt that failed it and that reported it. */
+function tallyIn(root: string, runs: number[], test: string): { k: number; n: number } {
+  const s = new Store(root)
+  const rows = s.db.prepare("SELECT r.run_id, r.status FROM results r JOIN tests t ON t.id = r.test_id WHERE t.file || ' › ' || t.name = ?").all(test) as { run_id: number; status: string }[]
+  s.close()
+  const mine = rows.filter((r) => runs.includes(Number(r.run_id)))
+  return { k: new Set(mine.filter((r) => r.status === 'failed').map((r) => r.run_id)).size, n: new Set(mine.map((r) => r.run_id)).size }
+}
+
+describe('bbyu flake hunt keeps what every run saw', () => {
+  it('does not class a test that fails in the whole suite in any order as order, and keeps a repro for it', async () => {
+    const root = toy({ 'a_other.tests': 'steady 5\n', 'b_crowd.tests': 'c 5 crowd\n' })
+    await seen(root)
+    const r = await hunt(root, '--tests', 'tests/b_crowd.tests:c')
+    const x = r.results[0]
+    // It fails with a_other before it and with a_other after it: company, not order.
+    expect(x).toMatchObject({ class: 'unknown', perturbation: 'alone', tally: { k: 2, n: 2 }, baseline: { k: 0, n: 3 } })
+    expect(x.dependsOn).toBeUndefined()
+    expect(x.fix).toBeNull()
+    expect(x.note).toBe('fails in the whole suite (2/2) against 0/3 alone; it also failed with tests/a_other.tests run after it: CPU or concurrency inside the suite, not order')
+    const text = (await bbyu(root, 'flake', 'hunt', '--tests', 'tests/b_crowd.tests:c')).stdout
+    expect(text).toContain('tests/b_crowd.tests › c: unknown, fails in the whole suite')
+    expect(text).toContain(`repro: bbyu flake repro ${x.finding}`)
+    const repro = JSON.parse((await bbyu(root, 'flake', 'repro', x.finding, '--reps', '2', '--json')).stdout)
+    expect(repro.tally).toEqual({ k: 2, n: 2 })
+    // No classed hunt: no finding from the hunt itself.
+    const s = new Store(root)
+    expect(s.db.prepare("SELECT COUNT(*) n FROM findings WHERE rule = 'flaky'").get()).toEqual({ n: 0 })
+    s.close()
+  })
+
+  it('compares a shuffled order with the whole suite in its usual order, not with the file alone', async () => {
+    // Run 1 registers the tests; the hunt's baseline is runs 2-4, twice 5-7, the
+    // whole suite 8-10 and the first shuffle 11-13. It fails once in the usual
+    // order and twice shuffled: as often in either order, so not order.
+    const root = toy({ 'a_other.tests': 'steady 5\n', 'b_crowd.tests': 'c 5 crowd-runs:8,11,12\n' })
+    await seen(root)
+    const r = await hunt(root, '--tests', 'tests/b_crowd.tests:c')
+    const x = r.results[0]
+    expect(x).toMatchObject({ class: 'unknown', perturbation: null, observed: { k: 3 } })
+    expect(x.observations).toBe(x.observed.n)
+    expect(x.observed.n).toBe(r.runs.length)
+  })
+
+  it('counts every run of the hunt for every target, lists failures of tests it was not hunting, and shares whole-suite runs', async () => {
+    const root = toy({ 'a_one.tests': 't 5 crowd\n', 'b_two.tests': 'u 5 crowd\n', 'c_noise.tests': 'n 5 crowd\n' })
+    await seen(root)
+    const r = await hunt(root, '--tests', 'tests/a_one.tests:t', 'tests/b_two.tests:u')
+    for (const x of r.results) {
+      // Every run reporting it counts, whichever file was being hunted.
+      expect(x.observed).toEqual(tallyIn(root, r.runs, x.test))
+      expect(x.observations).toBe(x.observed.n)
+    }
+    // b's file was hunted second: the two whole-suite runs a's hunt made served it too, and were not run again.
+    const s = new Store(root)
+    const whole = s.db.prepare("SELECT COUNT(*) n FROM runs WHERE purpose = 'hunt' AND id IN (" + r.runs.join(',') + ") AND id NOT IN (SELECT run_id FROM results r JOIN tests t ON t.id = r.test_id GROUP BY run_id HAVING COUNT(DISTINCT t.file) = 1)").get() as { n: number }
+    s.close()
+    expect(whole.n).toBe(2)
+    expect(r.alsoFailed).toEqual([{ test: 'tests/c_noise.tests › n', file: 'tests/c_noise.tests', tally: { k: 2, n: 2 }, runs: expect.any(Array), message: 'timed out waiting for the worker (the suite was busy)' }])
+    const text = (await bbyu(root, 'flake', 'hunt', '--tests', 'tests/a_one.tests:t', 'tests/b_two.tests:u')).stdout
+    expect(text).toMatch(/also failed \(not a target\): tests\/c_noise\.tests › n: 2 of 2 runs \(runs #\d+, #\d+\): timed out waiting for the worker/)
+  })
+
+  it('keeps its unperturbed runs as history, so bbyu flakes sees a flip in them, and not its perturbed ones', async () => {
+    const root = toy({ 'a_other.tests': 'steady 5\n', 'b_crowd.tests': 'c 5 crowd\n', 'd_self.tests': 'remembers 5 self:seen\n' })
+    await seen(root)
+    await hunt(root, '--tests', 'tests/b_crowd.tests:c', 'tests/d_self.tests:remembers')
+    const flakes = JSON.parse((await bbyu(root, 'flakes', '--suite', 'toy', '--json')).stdout)
+    const names = flakes.flaky.map((f: { test: string }) => f.test)
+    // b fails in the whole suite and passes alone, both unperturbed: a flip.
+    expect(names).toContain('tests/b_crowd.tests › c')
+    // d fails only when run twice in one process, a probe: not history.
+    expect(names).not.toContain('tests/d_self.tests › remembers')
+  })
+
+  it('says a target was not run when the budget ran out before any run reached it', async () => {
+    const root = toy({ 'a_one.tests': 'steady 5\n', 'z_last.tests': 'late 5\n' })
+    await seen(root)
+    const text = (await bbyu(root, 'flake', 'hunt', '--tests', 'tests/a_one.tests', 'tests/z_last.tests', '--budget', '0.2')).stdout
+    expect(text).toContain('tests/z_last.tests › late: not run: the budget was spent before any run reached it')
+  })
+})
+
 describe('perturbations', () => {
   const { config } = loadConfig(path.join(import.meta.dirname, 'fixtures', 'toy'))
   const sc = config.suites.toy!

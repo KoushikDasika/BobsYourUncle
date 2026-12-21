@@ -59,7 +59,7 @@ function earlierRun(store: Store, root: string, config: BbyuConfig, suite: strin
   const clean = gitDirty(root) === false
   const want = normalised(resolveCommand(suite, config.suites[suite]!, o.variant, path.join(root, '.bbyu/reports', suite, 'x'), o.files).command)
   const rows = store.db
-    .prepare("SELECT id, command, tree_hash, commit_sha, dirty FROM runs WHERE suite = ? AND variant IS ? AND status IN ('passed', 'failed') AND purpose IN ('suite', 'probe') ORDER BY id DESC")
+    .prepare("SELECT id, command, tree_hash, commit_sha, dirty FROM runs WHERE suite = ? AND variant IS ? AND status IN ('passed', 'failed') AND purpose IN ('suite', 'probe', 'hunt') ORDER BY id DESC")
     .all(suite, o.variant ?? null) as { id: number; command: string | null; tree_hash: string | null; commit_sha: string | null; dirty: number | null }[]
   // The code tree where the run recorded one; for older runs, a clean tree at the same commit.
   const same = (r: (typeof rows)[number]) => (r.tree_hash !== null ? r.tree_hash === tree : clean && r.dirty === 0 && r.commit_sha === head)

@@ -14,7 +14,7 @@
 import { cpSync, mkdirSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { BbyuConfig } from '../core/config.js'
+import type { BbyuConfig, SuiteConfig } from '../core/config.js'
 import { findingId } from '../core/findings.js'
 import { fileHash } from '../core/hash.js'
 import { defaultBase, git } from '../core/git.js'
@@ -70,9 +70,13 @@ export interface HuntResult {
   fix: string | null
   /** The shell command that reruns the condition; `bbyu flake repro <finding>` runs it. */
   repro: string | null
+  /** Runs of this hunt that reported the target, whichever file was being hunted, and how many it failed. */
+  observed: Tally
   /** Runs that observed the target, and the fail rate they rule out when nothing failed. */
   observations: number
   floor: number
+  /** Why a target that failed under a condition is not classed: it fails in the whole suite whatever the order. */
+  note?: string
   evidence: { fail: string | null; pass: string | null }
   /** The test file's content hash when it was hunted: `bbyu diff` counts the hunt only for that version. */
   hash?: string | null
@@ -91,6 +95,17 @@ export interface HuntReport {
   skipped: (Unavailable & { file: string })[]
   /** Per file: perturbations not tried, and why (budget, or every target already classed). */
   notTried: { file: string; perturbation: PerturbName; reason: string }[]
+  /** Tests that are not targets but failed in the hunt's runs: how often, where, and one message. */
+  alsoFailed: AlsoFailed[]
+}
+
+export interface AlsoFailed {
+  test: string
+  file: string
+  /** Runs it failed in, of the runs that reported it. */
+  tally: Tally
+  runs: number[]
+  message: string | null
 }
 
 export interface HuntOptions {
@@ -208,6 +223,8 @@ interface Ctx {
   maxWall: number
   deps: HuntDeps
   only?: readonly PerturbName[]
+  /** Whole-suite runs per condition: one run serves every file's targets. */
+  suiteRuns: Map<string, RunRec[]>
 }
 
 interface RunRec {
@@ -216,10 +233,27 @@ interface RunRec {
   load: number
 }
 
+/**
+ * A condition that changes nothing about how the suite normally runs: the
+ * test's file alone, or the whole suite in its usual order. Its runs are
+ * history (`hunt`), so a flip in them reaches `bbyu flakes`. ExUnit draws a
+ * random seed on every run, so a whole-suite ExUnit run with a given seed is
+ * an ordinary run too. A bisection step runs part of the suite: a probe.
+ */
+export function unperturbed(cond: Condition, sc: SuiteConfig): boolean {
+  if (cond.label === 'bisect') return false
+  if (cond.perturbation === 'baseline') return true
+  if (cond.perturbation === 'alone') return !cond.order
+  return cond.perturbation === 'shuffle' && sc.runner === 'exunit'
+}
+
+const condKey = (x: Condition) => JSON.stringify([x.perturbation, x.label, x.order ?? null, x.seed ?? null, x.env ?? null, x.wrapper ?? null, x.append ?? null, x.template ?? null, x.sandbox ?? false])
+
 /** Run one condition once for a file's targets; throws BudgetSpent when the next run would pass the budget. */
 async function runOnce(c: Ctx, cond: Condition, files: string[]): Promise<RunRec> {
   if (c.report.spent + c.maxWall > c.budget) throw new BudgetSpent()
-  const r = await runSuite(c.root, c.config, c.suite, c.store, runOptions(cond, { root: c.root, config: c.config, files }))
+  const sc = c.config.suites[c.suite]!
+  const r = await runSuite(c.root, c.config, c.suite, c.store, { ...runOptions(cond, { root: c.root, config: c.config, files }), purpose: unperturbed(cond, sc) ? 'hunt' : 'probe' })
   c.report.runs.push(r.runId)
   c.report.spent += r.wallSeconds
   c.maxWall = Math.max(c.maxWall, r.wallSeconds)
@@ -249,31 +283,58 @@ function record(c: Ctx, obs: Obs, run: RunRec, targets: HuntTarget[], seen: Map<
   }
 }
 
-/** Run a condition up to `reps` times; stop early once every target has failed twice under it. */
+/**
+ * Run a condition up to `reps` times; stop early once every target has failed
+ * twice under it. A whole-suite condition reuses the runs an earlier file's
+ * hunt made under it: those runs reported this file's targets too.
+ */
 async function measure(c: Ctx, cond: Condition, file: string, targets: HuntTarget[], seen: Map<string, number>): Promise<Obs> {
   const obs = newObs()
+  const shared = cond.scope === 'suite' ? (c.suiteRuns.get(condKey(cond)) ?? []) : null
+  if (shared) c.suiteRuns.set(condKey(cond), shared)
   for (let i = 0; i < c.reps; i++) {
-    record(c, obs, await runOnce(c, cond, [file]), targets, seen)
+    let run: RunRec
+    if (shared && i < shared.length) run = shared[i]!
+    else {
+      run = await runOnce(c, cond, [file])
+      shared?.push(run)
+    }
+    record(c, obs, run, targets, seen)
     if (DIRECTION[cond.perturbation as PerturbName] !== 'cures' && targets.every((t) => (obs.tally.get(t.test)?.k ?? 0) >= 2)) break
   }
   return obs
 }
 
-/** Order: bisect the files before the target to the one it depends on, then look for what that file leaves behind. */
-async function pinOrder(c: Ctx, t: HuntTarget, cond: Condition, kind: 'victim' | 'brittle', allFiles: string[], seen: Map<string, number>): Promise<HuntResult['dependsOn'] | undefined> {
+/** What pinning an order dependency found: the file, or why there is none. */
+type Pinned = { dependsOn: NonNullable<HuntResult['dependsOn']> } | { none: string }
+
+/**
+ * Order: bisect the files before the target to the one it depends on, then
+ * look for what that file leaves behind. A victim must also pass with that
+ * file run after it: one that fails either way fails in company, whatever the
+ * order (CPU or concurrency inside the suite), and is not an order flake.
+ */
+async function pinOrder(c: Ctx, t: HuntTarget, cond: Condition, kind: 'victim' | 'brittle', allFiles: string[], seen: Map<string, number>): Promise<Pinned> {
   const order = kind === 'victim' ? (cond.order ?? allFiles) : allFiles
   const candidates = order.slice(0, order.indexOf(t.file)).filter((f) => f !== t.file)
-  if (!candidates.length) return undefined
-  const holds = async (subset: string[]) => {
-    const o = newObs()
-    record(c, o, await runOnce(c, { perturbation: cond.perturbation, label: 'bisect', scope: 'suite', order: [...subset, t.file], ...(cond.seed !== undefined ? { seed: cond.seed } : {}) }, []), [t], seen)
-    return kind === 'victim' ? (o.tally.get(t.test)?.k ?? 0) > 0 : (o.tally.get(t.test)?.k ?? 1) === 0 && (o.tally.get(t.test)?.n ?? 0) > 0
+  if (!candidates.length) return { none: 'no file runs before it' }
+  const once = async (o: string[]) => {
+    const x = newObs()
+    record(c, x, await runOnce(c, { perturbation: cond.perturbation, label: 'bisect', scope: 'suite', order: o, ...(cond.seed !== undefined ? { seed: cond.seed } : {}) }, []), [t], seen)
+    return x.tally.get(t.test) ?? { k: 0, n: 0 }
   }
-  if (!(await holds(candidates))) return undefined
+  const holds = async (subset: string[]) => {
+    const x = await once([...subset, t.file])
+    return kind === 'victim' ? x.k > 0 : x.k === 0 && x.n > 0
+  }
+  if (!(await holds(candidates))) return { none: 'running the files before it, then it, did not fail it again' }
   const dep = await bisect(candidates, holds)
-  if (!dep) return undefined
+  if (!dep) return { none: 'no single file before it fails it' }
+  if (kind === 'victim') {
+    for (let i = 0; i < 2; i++) if ((await once([t.file, dep])).k > 0) return { none: `it also failed with ${dep} run after it` }
+  }
   const tests = knownTests(c.store, c.suite).filter((x) => x.file === dep)
-  return { file: dep, test: tests.length === 1 ? tests[0]!.label : null, kind, resources: await leftBehind(c, dep, t.file) }
+  return { dependsOn: { file: dep, test: tests.length === 1 ? tests[0]!.label : null, kind, resources: await leftBehind(c, dep, t.file) } }
 }
 
 /** Files the dependency leaves behind that running the target's own file does not: the pollution snapshot. */
@@ -364,7 +425,7 @@ async function huntFile(c: Ctx, file: string, targets: HuntTarget[], allFiles: s
   const unknown = (t: HuntTarget): HuntResult => {
     const b = baseObs.tally.get(t.test) ?? { k: 0, n: 0 }
     const n = seen.get(t.test) ?? 0
-    return { test: t.test, file, finding: t.finding, class: 'unknown', provoked: false, perturbation: null, condition: null, tally: null, rate: null, interval: null, baseline: b, load: mean(baseObs.loads), fix: null, repro: null, observations: n, floor: detectionFloor(n), evidence: { fail: null, pass: null } }
+    return { test: t.test, file, finding: t.finding, class: 'unknown', provoked: false, perturbation: null, condition: null, tally: null, rate: null, interval: null, baseline: b, load: mean(baseObs.loads), fix: null, repro: null, observed: { k: 0, n: 0 }, observations: n, floor: detectionFloor(n), evidence: { fail: null, pass: null } }
   }
   const remaining = (i: number, reason: string) => PERTURBATIONS.slice(i).forEach((p) => c.report.notTried.push({ file, perturbation: p, reason }))
   try {
@@ -375,6 +436,7 @@ async function huntFile(c: Ctx, file: string, targets: HuntTarget[], allFiles: s
     return targets.map(unknown)
   }
   let pending = [...targets]
+  const inSuite = { obs: null as Obs | null }
   for (let i = 0; i < PERTURBATIONS.length; i++) {
     const p = PERTURBATIONS[i]!
     if (!pending.length) {
@@ -384,7 +446,7 @@ async function huntFile(c: Ctx, file: string, targets: HuntTarget[], allFiles: s
     const conds = conditionsHere(c, p, file, allFiles, loadGated)
     if (!conds) continue
     try {
-      pending = await perturb(c, { p, conds, file, pending, baseObs, allFiles, seen, results })
+      pending = await perturb(c, { p, conds, file, pending, baseObs, inSuite, allFiles, seen, results })
     } catch (e) {
       // A run with no report or past its timeout loses this perturbation, not the hunt.
       if (e instanceof ProbeError) {
@@ -405,19 +467,28 @@ interface Perturb {
   file: string
   pending: HuntTarget[]
   baseObs: Obs
+  /** The whole suite in its usual order, once measured for this file: what a shuffled order is compared with. */
+  inSuite: { obs: Obs | null }
   allFiles: string[]
   seen: Map<string, number>
   results: Map<string, HuntResult>
 }
 
-/** Run one perturbation's conditions on the targets still open; class those it separates. Returns the rest. */
+/**
+ * Run one perturbation's conditions on the targets still open; class those it
+ * separates. Returns the rest. A shuffled order is compared with the whole
+ * suite in its usual order, not with the file alone: a test that fails only in
+ * company fails in both, and that is not order.
+ */
 async function perturb(c: Ctx, x: Perturb): Promise<HuntTarget[]> {
   let pending = x.pending
   for (const cond of x.conds) {
     const obs = await measure(c, cond, x.file, pending, x.seen)
+    if (x.p === 'alone') x.inSuite.obs = obs
     for (const t of [...pending]) {
       const tally = obs.tally.get(t.test) ?? { k: 0, n: 0 }
-      const b = x.baseObs.tally.get(t.test) ?? { k: 0, n: 0 }
+      const inSuite = x.p === 'shuffle' ? x.inSuite.obs?.tally.get(t.test) : undefined
+      const b = inSuite?.n ? inSuite : (x.baseObs.tally.get(t.test) ?? { k: 0, n: 0 })
       const how = separates(DIRECTION[x.p], tally, b)
       if (!how) continue
       pending = pending.filter((y) => y !== t)
@@ -441,41 +512,57 @@ interface Classify {
   seen: Map<string, number>
 }
 
-/** Name the class, minimise where cheap, and pick the condition the repro runs. */
+/** What classing found beyond the class: an order dependency, a quota, or why a victim is not order. */
+interface Pinning {
+  out: Partial<HuntResult>
+  repro: Condition
+  notOrder: string | null
+}
+
+/** Order: pin the file a victim or brittle test depends on. CPU: the highest quota it still fails at. */
+async function pin(c: Ctx, x: Classify, repro: Condition): Promise<Pinning> {
+  const { t, p, how } = x
+  const r: Pinning = { out: {}, repro, notOrder: null }
+  try {
+    if (CLASS_OF[p] === 'order') {
+      const kind = how === 'fails' ? 'victim' : 'brittle'
+      const pinned = await pinOrder(c, t, x.cond, kind, x.allFiles, x.seen)
+      if ('dependsOn' in pinned) {
+        r.out.dependsOn = pinned.dependsOn
+        if (kind === 'victim') r.repro = { ...x.cond, label: `${pinned.dependsOn.file} then ${t.file}`, order: [pinned.dependsOn.file, t.file] }
+      } else if (kind === 'victim') r.notOrder = pinned.none
+    }
+    if (p === 'cpu-quota' && how === 'fails') {
+      r.out.quota = await minimiseQuota(c, t, x.cond, x.seen)
+      r.repro = withQuota(x.cond, r.out.quota, c.config)
+    }
+  } catch (e) {
+    if (!(e instanceof BudgetSpent)) throw e
+    if (CLASS_OF[p] === 'order' && how === 'fails' && !r.out.dependsOn) r.notOrder = 'the budget ran out before a file was pinned'
+  }
+  return r
+}
+
+/**
+ * Name the class, minimise where cheap, and pick the condition the repro runs.
+ * A victim no file pins fails in company, not after anything: it stays
+ * unknown, with a note and the condition it failed under.
+ */
 async function classify(c: Ctx, x: Classify): Promise<HuntResult> {
   const { t, p, how } = x
   const cls = CLASS_OF[p]
   // A condition that cures the failure leaves the baseline as the one that reproduces it.
-  let repro = how === 'fails' ? x.cond : baselineCondition(c.config.suites[c.suite]!)
-  let tally = how === 'fails' ? x.tally : x.b
+  const tally = how === 'fails' ? x.tally : x.b
   const fail = how === 'fails' ? x.obs.failRun.get(t.test) : x.baseObs.failRun.get(t.test)
   const pass = how === 'fails' ? x.baseObs.passRun.get(t.test) : x.obs.passRun.get(t.test)
   const loads = how === 'fails' ? x.obs.loads : x.baseObs.loads
-  const out: Partial<HuntResult> = {}
-  try {
-    if (cls === 'order') {
-      const kind = how === 'fails' ? 'victim' : 'brittle'
-      const dep = await pinOrder(c, t, x.cond, kind, x.allFiles, x.seen)
-      if (dep) {
-        out.dependsOn = dep
-        if (kind === 'victim') repro = { ...x.cond, label: `${dep.file} then ${t.file}`, order: [dep.file, t.file] }
-      }
-    }
-    if (p === 'cpu-quota' && how === 'fails') {
-      out.quota = await minimiseQuota(c, t, x.cond, x.seen)
-      repro = withQuota(x.cond, out.quota, c.config)
-    }
-  } catch (e) {
-    if (!(e instanceof BudgetSpent)) throw e
-  }
+  const { out, repro, notOrder } = await pin(c, x, how === 'fails' ? x.cond : baselineCondition(c.config.suites[c.suite]!))
   const sc = c.config.suites[c.suite]!
-  const need = out.dependsOn?.kind === 'brittle' ? 'data' : CLASS_NEED[cls]
   const n = x.seen.get(t.test) ?? 0
-  return {
+  const common = {
     test: t.test,
     file: t.file,
     finding: t.finding,
-    class: cls,
     provoked: false,
     perturbation: p,
     condition: repro,
@@ -484,13 +571,18 @@ async function classify(c: Ctx, x: Classify): Promise<HuntResult> {
     interval: tally.n ? wilson(tally.k, tally.n) : null,
     baseline: x.b,
     load: mean(loads),
-    ...out,
-    fix: probeFix(sc, need, NEUTRAL_FIX[cls]),
     repro: reproCommand(c.root, c.config, c.suite, repro, t.file, t.finding),
+    observed: { k: 0, n: 0 },
     observations: n,
     floor: detectionFloor(n),
     evidence: keepEvidence(c.root, t.finding, fail, pass),
   }
+  if (notOrder) {
+    const against = p === 'shuffle' ? 'in its usual order' : 'alone'
+    return { ...common, class: 'unknown', fix: null, note: `fails in the whole suite (${tally.k}/${tally.n}) against ${x.b.k}/${x.b.n} ${against}; ${notOrder}: CPU or concurrency inside the suite, not order` }
+  }
+  const need = out.dependsOn?.kind === 'brittle' ? 'data' : CLASS_NEED[cls]
+  return { ...common, ...out, class: cls, fix: probeFix(sc, need, NEUTRAL_FIX[cls]) }
 }
 
 /** Hunt the targets of one suite. */
@@ -499,8 +591,8 @@ export async function huntFlakes(root: string, store: Store, config: BbyuConfig,
   if (!sc) throw new ProbeError(`no suite ${suite} in config`)
   const targets = resolveTargets(root, store, config, suite, opts)
   const load = (deps.load ?? (() => os.loadavg()[0]!))()
-  const report: HuntReport = { suite, budget: opts.budget ?? config.flake.budget, spent: 0, load: { start: Math.round(load * 100) / 100, max: config.ab.max_load }, runs: [], results: [], skipped: [], notTried: [] }
-  const c: Ctx = { root, store, config, suite, reps: opts.reps ?? config.flake.reps, budget: report.budget, report, maxWall: 0, deps, ...(opts.only ? { only: opts.only } : {}) }
+  const report: HuntReport = { suite, budget: opts.budget ?? config.flake.budget, spent: 0, load: { start: Math.round(load * 100) / 100, max: config.ab.max_load }, runs: [], results: [], skipped: [], notTried: [], alsoFailed: [] }
+  const c: Ctx = { root, store, config, suite, reps: opts.reps ?? config.flake.reps, budget: report.budget, report, maxWall: 0, deps, suiteRuns: new Map(), ...(opts.only ? { only: opts.only } : {}) }
   const release = holdSuite(root, suite)
   try {
     await huntAll(c, targets, load)
@@ -515,18 +607,87 @@ async function huntAll(c: Ctx, targets: HuntTarget[], load: number): Promise<voi
   const { root, store, config, suite, report } = c
   const sc = config.suites[suite]!
   const allFiles = [...new Set(knownTests(store, suite).map((t) => t.file))].sort()
-  const history = new Set(analyzeFlakes(store, suite, { clusterDistance: config.flake.cluster_distance }).flaky.map((f) => f.test))
   const byFile = new Map<string, HuntTarget[]>()
   for (const t of targets) byFile.set(t.file, [...(byFile.get(t.file) ?? []), t])
+  const found: HuntResult[] = []
   for (const [file, ts] of [...byFile].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
     const files = allFiles.includes(file) ? allFiles : [...allFiles, file].sort()
-    for (const r of await huntFile(c, file, ts, files, load > config.ab.max_load)) {
-      const inHistory = history.has(r.test) || (r.test === r.file && [...history].some((h) => h.startsWith(`${r.file} › `)))
-      report.results.push({ ...r, provoked: r.class !== 'unknown' && !inHistory, hash: fileHash(path.resolve(root, sc.cwd, r.file)) })
-    }
+    found.push(...(await huntFile(c, file, ts, files, load > config.ab.max_load)))
+  }
+  // The hunt's unperturbed runs are history now: a flip in them is not provoked.
+  const history = new Set(analyzeFlakes(store, suite, { clusterDistance: config.flake.cluster_distance }).flaky.map((f) => f.test))
+  const seen = observeAll(store, report, targets)
+  for (const r of found) {
+    const inHistory = history.has(r.test) || (r.test === r.file && [...history].some((h) => h.startsWith(`${r.file} › `)))
+    const observed = seen.get(r.test) ?? { k: 0, n: 0 }
+    report.results.push({ ...r, provoked: r.class !== 'unknown' && !inHistory, observed, observations: observed.n, floor: detectionFloor(observed.n), hash: fileHash(path.resolve(root, sc.cwd, r.file)) })
   }
 }
 
+interface Seen {
+  status: TestStatus
+  file: string
+  message: string | null
+}
+
+type RunSeen = { runId: number; m: Map<string, Seen> }
+
+/** Each run's results by test label; any attempt failing counts, as in verdict(). */
+function readRuns(store: Store, runs: number[]): RunSeen[] {
+  const q = store.db.prepare('SELECT r.status, r.message, t.file, t.name, t.project FROM results r JOIN tests t ON t.id = r.test_id WHERE r.run_id=?')
+  return runs.map((runId) => {
+    const m = new Map<string, Seen>()
+    for (const row of q.all(runId) as { status: TestStatus; message: string | null; file: string; name: string; project: string }[]) {
+      const prev = m.get(label(row))
+      if (!prev || (failedStatus(row.status) && !failedStatus(prev.status))) m.set(label(row), { status: row.status, file: row.file, message: row.message })
+    }
+    return { runId, m }
+  })
+}
+
+const reported = (s: TestStatus) => failedStatus(s) || s === 'passed'
+
+/** Tests that are not targets but failed in the hunt's runs. */
+function alsoFailed(perRun: RunSeen[], isTarget: (l: string, file: string) => boolean): AlsoFailed[] {
+  const also = new Map<string, AlsoFailed>()
+  for (const { runId, m } of perRun) {
+    for (const [l, v] of m) {
+      if (isTarget(l, v.file) || !reported(v.status)) continue
+      const a = also.get(l) ?? { test: l, file: v.file, tally: { k: 0, n: 0 }, runs: [], message: null }
+      a.tally.n++
+      if (failedStatus(v.status)) {
+        a.tally.k++
+        a.runs.push(runId)
+        a.message ??= v.message
+      }
+      also.set(l, a)
+    }
+  }
+  return [...also.values()].filter((a) => a.tally.k > 0).sort((a, b) => b.tally.k - a.tally.k || (a.test < b.test ? -1 : 1))
+}
+
+/**
+ * Read every run of the hunt once: each target's tally over all of them,
+ * whichever file was being hunted, and the tests that are not targets but
+ * failed (report.alsoFailed).
+ */
+function observeAll(store: Store, report: HuntReport, targets: HuntTarget[]): Map<string, Tally> {
+  const perRun = readRuns(store, report.runs)
+  const mineOf = (t: HuntTarget) => (l: string, v: Seen) => (t.whole ? v.file === t.file : l === t.test)
+  const tally = new Map<string, Tally>()
+  for (const t of targets) {
+    const x = { k: 0, n: 0 }
+    const mine = mineOf(t)
+    for (const { m } of perRun) {
+      const st = [...m].filter(([l, v]) => mine(l, v)).map(([, v]) => v.status)
+      if (st.some(failedStatus)) x.k++
+      if (st.some(reported)) x.n++
+    }
+    tally.set(t.test, x)
+  }
+  report.alsoFailed = alsoFailed(perRun, (l, file) => targets.some((t) => mineOf(t)(l, { status: 'passed', file, message: null })))
+  return tally
+}
 
 /** Keep the hunt as a probe record and as the `flaky` finding of each classed test. */
 function storeHunt(store: Store, r: HuntReport) {
@@ -547,13 +708,26 @@ function storeHunt(store: Store, r: HuntReport) {
 
 const pct = (x: number) => `${(x * 100).toFixed(x > 0 && x < 0.1 ? 1 : 0)}%`
 
+const firstLine = (m: string) => {
+  const l = m.split('\n').find((x) => x.trim()) ?? ''
+  return l.length > 160 ? `${l.slice(0, 157)}...` : l.trim()
+}
+
+function formatUnknown(x: HuntResult): string[] {
+  if (!x.observations) return [`  ${x.test}: not run: the budget was spent before any run reached it`]
+  if (x.note) return [`  ${x.test}: unknown, ${x.note}`, `    repro: bbyu flake repro ${x.finding}`, `           ${x.repro}`]
+  const what = x.observed.k
+    ? `failed ${x.observed.k} of ${x.observed.n} runs of this hunt, and no condition separated it`
+    : 'no flake reproduced'
+  return [`  ${x.test}: unknown, ${what}; over ${x.observations} runs a fail rate above ${pct(x.floor)} would have shown with 95% probability`]
+}
+
 export function formatHunt(r: HuntReport): string {
   const L = [`${r.suite}: flake hunt, ${r.runs.length} runs, ${r.spent.toFixed(1)} s of a ${r.budget} s budget, host load ${r.load.start}`]
   if (!r.results.length) L.push('  no targets: no open flaky finding, and no --tests or --changed')
   for (const x of r.results) {
     if (x.class === 'unknown') {
-      const what = x.baseline.k ? `failed ${x.baseline.k}/${x.baseline.n} in the baseline, and no perturbation separated it` : 'no flake reproduced'
-      L.push(`  ${x.test}: unknown, ${what}; over ${x.observations} runs a fail rate above ${pct(x.floor)} would have shown with 95% probability`)
+      L.push(...formatUnknown(x))
       continue
     }
     L.push(`  ${x.test}: ${x.class}${x.provoked ? ' (provoked)' : ''}, fails ${x.tally!.k}/${x.tally!.n} [${pct(x.interval!.low)}–${pct(x.interval!.high)}] under ${x.condition!.label}; baseline ${x.baseline.k}/${x.baseline.n}; load ${x.load ?? '?'}`)
@@ -564,6 +738,7 @@ export function formatHunt(r: HuntReport): string {
     if (x.quota !== undefined) L.push(`    fails at CPUQuota=${x.quota}% and below`)
     L.push(`    fix: ${x.fix}`, `    repro: bbyu flake repro ${x.finding}`, `           ${x.repro}`)
   }
+  for (const a of r.alsoFailed) L.push(`  also failed (not a target): ${a.test}: ${a.tally.k} of ${a.tally.n} runs (runs ${a.runs.map((n) => `#${n}`).join(', ')})${a.message ? `: ${firstLine(a.message)}` : ''}`)
   const byReason = new Map<string, string[]>()
   for (const s of r.skipped) byReason.set(`skipped: ${s.reason}`, [...new Set([...(byReason.get(`skipped: ${s.reason}`) ?? []), s.perturbation])])
   for (const n of r.notTried) byReason.set(`not tried (${n.reason})`, [...new Set([...(byReason.get(`not tried (${n.reason})`) ?? []), n.perturbation])])

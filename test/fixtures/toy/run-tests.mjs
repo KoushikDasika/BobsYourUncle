@@ -17,6 +17,9 @@
 //   quota-at-most:<n>  fails when TOY_QUOTA is set to <n> or less (a CPU quota stand-in)
 //   tz-west            fails when the local zone is twelve hours behind UTC
 //   seed-fails:<n>     fails when run with --seed <n>
+//   crowd              fails when the run selects two files or more, in any order
+//                      (a stand-in for a wait missed under the whole suite's load)
+//   crowd-runs:<n,..>  fails as crowd does, but only on these run numbers
 //
 // Options: --out <file>  --extra-ms <n> (per test)  --exit <code>  --hang  --no-report
 //          --burn-ms <n> (spin the CPU first, so CPU time is measurable)
@@ -65,6 +68,7 @@ const suites = []
 let failed = 0
 const state = new Set()
 const all = readdirSync(dir).filter((x) => x.endsWith('.tests')).sort()
+const crowded = (only ? only.filter((x) => all.includes(x)) : all).length >= 2
 for (let rep = 0; rep < repeat; rep++)
 for (const f of only ? only.filter((x) => all.includes(x)) : all) {
   const cases = []
@@ -93,6 +97,8 @@ for (const f of only ? only.filter((x) => all.includes(x)) : all) {
       else if (flag.startsWith('quota-at-most:') && process.env.TOY_QUOTA && Number(process.env.TOY_QUOTA) <= Number(flag.slice(14))) fail = `timed out at ${process.env.TOY_QUOTA}% CPU`
       else if (flag === 'tz-west' && new Date(Date.UTC(2026, 0, 1, 6)).getTimezoneOffset() >= 720) fail = 'due date is the day before'
       else if (flag.startsWith('seed-fails:') && seed === flag.slice(11)) fail = `random pick collided (seed ${seed})`
+      else if (flag === 'crowd' && crowded) fail = 'timed out waiting for the worker (the suite was busy)'
+      else if (flag.startsWith('crowd-runs:') && crowded && flag.slice(11).split(',').map(Number).includes(runNo)) fail = 'timed out waiting for the worker (the suite was busy)'
     }
     if (fail) failed++
     cases.push({ name, seconds: Number(process.hrtime.bigint() - t0) / 1e9, fail })

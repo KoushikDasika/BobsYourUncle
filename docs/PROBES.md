@@ -187,14 +187,25 @@ Per test file: `flake.reps` baseline runs of the file alone, then each
 perturbation in turn. A condition stops once every open target has failed
 twice under it. A target is classed by the first perturbation that separates:
 a fail rate whose 95% Wilson interval sits above the baseline's, or two
-failures against a clean baseline. Nothing separates: `unknown`, with the fail
-rate the runs rule out.
+failures against a clean baseline. Nothing separates: `unknown`, with how
+often it failed across the hunt and the fail rate the runs rule out; a target
+the budget never reached is "not run".
+
+**Every run counts.** A whole-suite condition runs once for all the target
+files: an earlier file's whole-suite runs serve the next file's targets. At
+the end every run of the hunt is read once, and each target's tally covers
+all of them, whichever file was being hunted. A test that is not a target but
+failed is listed as "also failed (not a target)" with its runs and a message.
+Runs under no perturbation (the file alone, the whole suite in its usual
+order, an ExUnit suite under a given seed, since every ExUnit run draws one)
+are stored as purpose `hunt` and are history for `bbyu flakes`; perturbed and
+bisection runs are probes.
 
 | Perturbation | How | Class |
 |---|---|---|
 | `twice` | ExUnit `--repeat-until-failure 2`, Playwright `--repeat-each 2 --workers 1`, else the suite's `run_repeat` (`{n}`) | `self-pollution` |
 | `alone` | The whole suite in its normal order, against the file alone (the baseline). Failing only in the suite: a victim; failing only alone: a brittle test | `order` |
-| `shuffle` | The whole suite in seeded shuffled file orders (ExUnit also `--seed`) | `order` |
+| `shuffle` | The whole suite in seeded shuffled file orders (ExUnit also `--seed`), against the whole suite in its usual order | `order` |
 | `one-core` | `taskset -c 0` | `async-wait` |
 | `cpu-quota` | `systemd-run --user --scope -p CPUQuota=N%` (`flake.cpu_quota`, default 25) | `async-wait` |
 | `stress` | `stress-ng --cpu 0` alongside the run | `async-wait` |
@@ -207,7 +218,11 @@ rate the runs rule out.
 
 **Minimised where cheap.** Order: the files before the target are bisected to
 the one it depends on, and the repro runs just that pair; the files that one
-leaves behind (and the target's own file does not) are named. CPU: a binary
+leaves behind (and the target's own file does not) are named. A victim must
+also pass with that file run after it. One that fails either way, or that no
+single file before it fails, fails in company (CPU or concurrency inside the
+suite): it stays `unknown`, with a note and a repro of the condition it failed
+under. CPU: a binary
 search for the highest quota at which it still fails. Zone, clock and seed:
 each is its own condition, so the one that fails is the one in the repro.
 
@@ -252,7 +267,10 @@ name, with exit 1 and no runs.
 
 Then it reruns the hunt's repro on the working tree. A repro that failed every
 recorded run must pass twice; otherwise it needs `ceil(ln 0.05 / ln(1 − p))`
-passes in a row for the recorded rate `p` (14 at 20%). Above
+passes in a row, where `p` is the lower of the recorded rate and the test's
+flip rate in history (14 at 20%). A flake seen only in history, with no hunt
+repro, is verified by rerunning the whole suite under normal conditions at its
+history rate, reading the change since the commit of its latest flip. Above
 `flake.verify_max` it answers "not confirmed: needs n runs" without running.
 After a failure it runs on to the hunt's own count and prints the rate now,
 with exit 1. On success the `flaky` finding is closed with the runs named in

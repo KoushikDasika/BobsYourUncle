@@ -114,6 +114,36 @@ describe('bbyu flake verify', () => {
     s.close()
   })
 
+  it('verifies a flake seen only in history by rerunning the whole suite, and closes it once fixed', async () => {
+    const root = toy({ 'g.tests': 'flips 5 flaky:2\n' })
+    for (let i = 0; i < 3; i++) await bbyu(root, 'run', 'toy')
+    await bbyu(root, 'flakes', '--suite', 'toy')
+    const id = findingId('flaky', 'toy:tests/g.tests › flips')
+    expect(findingStatus(root, id).status).toBe('open')
+    // Not fixed: it flips again on the rerun, and verify stops at the history's own count.
+    const before = JSON.parse((await bbyu(root, 'flake', 'verify', id, '--json')).stdout)
+    expect(before).toMatchObject({ status: 'failed', condition: 'the whole suite, normal conditions (a flake seen only in history)', recorded: { k: 1, n: 3 }, needed: runsToConfirm(1 / 3), tally: { n: 3 } })
+    expect(before.since).toMatch(/^[0-9a-f]{40}$/)
+    writeFileSync(path.join(root, 'tests', 'g.tests'), 'flips 5\n')
+    const after = await bbyu(root, 'flake', 'verify', id)
+    expect(after.code).toBe(0)
+    expect(after.stdout).toContain('tests/g.tests › flips: recorded 1/3 (33%) under the whole suite, normal conditions (a flake seen only in history)')
+    expect(after.stdout).toContain(`confirmed fixed: passed ${runsToConfirm(1 / 3)} runs in a row`)
+    expect(findingStatus(root, id).status).toBe('fixed')
+    expect((await bbyu(root, 'flake', 'verify', 'bbyu-00000')).stderr).toContain('no hunt result with a repro, and no flaky test in history, for bbyu-00000')
+  })
+
+  it('rules out the test’s rate in history when it is lower than the repro’s', async () => {
+    const root = toy({ 'a.tests': 'wobbles 1 flaky:3\n' })
+    for (let i = 0; i < 3; i++) await bbyu(root, 'run', 'toy')
+    const id = fakeHunt(root, 'tests/a.tests › wobbles', 'tests/a.tests', { k: 2, n: 3 })
+    const v = JSON.parse((await bbyu(root, 'flake', 'verify', id, '--json')).stdout)
+    // The repro failed 2 of 3 (3 passes would do); history flipped 1 of 3, which needs 8.
+    expect(runsToConfirm(2 / 3)).toBe(3)
+    expect(v).toMatchObject({ recorded: { k: 2, n: 3 }, needed: 8 })
+    expect(v.ruledOut).toBeCloseTo(1 / 3)
+  })
+
   it('stops at the hunt’s own count after a failure, and prints the rate now', async () => {
     const root = toy({ 'a.tests': 'wobbles 1 flaky:2\n' })
     const id = fakeHunt(root, 'tests/a.tests › wobbles', 'tests/a.tests', { k: 2, n: 10 })

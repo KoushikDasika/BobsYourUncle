@@ -194,11 +194,9 @@ costs at least one rerun of about 270 s.
    `assert_receive_timeout`: `bbyu flake verify` refuses a raised timeout,
    because it hides the flake without removing it. Then subscribe the test only
    to its session's topic, so a failure shows the event it was waiting for.
-   Verify: `bbyu flake verify bbyu-cb64f`. Verify asks for 3 clean runs,
-   because the hunt measured 2 of 3 under the repro condition. Ruling out the
-   whole-record rate of 11.5% takes 25 whole-suite runs, about 31 minutes.
-   Until byu-2ef.27 makes verify use that rate, run
-   `bbyu run unit --reps 25` after the fix and read `bbyu flakes`.
+   Verify: `bbyu flake verify bbyu-cb64f`. The hunt measured 2 of 3 under
+   the repro condition, but verify rules out the lower whole-record rate of
+   11.5% (byu-2ef.27): 25 whole-suite runs, about 31 minutes.
 2. **`personas_live_test.exs:239`: stop editing a shipped persona in place.**
    This is the test that holds the row, so the fix goes in the holder, not in
    the test that fails. Either give the "a persona whose prompt differs from
@@ -208,9 +206,10 @@ costs at least one rerun of about 270 s.
    ExUnit runs those modules after every async one, so the row is never held
    while another test syncs. Dropping the redundant `Persona.sync_from_files()`
    from `sessions_test.exs`' setup also shrinks the window: `test_helper.exs`
-   already committed the rows. Verify: `bbyu flake verify bbyu-dc7bb`, once
-   byu-2ef.27 lets verify use a flake found only in history. Ruling out 1.9%
-   takes 155 whole-suite runs, about 3 hours.
+   already committed the rows. Verify: `bbyu flake verify bbyu-dc7bb`. It has
+   no hunt repro, so verify reruns the whole suite at its history rate
+   (byu-2ef.27). Ruling out 1.9% takes 155 whole-suite runs, about 3 hours;
+   raise `flake.verify_max` for it, or the answer is "not confirmed".
 3. **`dispatcher_test.exs:228`: trigger the dispatch, then check once.** The
    dispatcher reads projects on a cron (`cron_specs(pid)[:dispatch]` in the
    same file). The test polls `Jido.AgentServer.state/1` for up to 10 s and
@@ -218,8 +217,7 @@ costs at least one rerun of about 270 s.
    Have the test send the dispatch signal itself and assert on the state that
    follows. The same `eventually` pattern failed at
    `dispatcher_test.exs:211` in the release-3.11.0 gate. Verify:
-   `bbyu flake verify bbyu-bd7be`, once byu-2ef.27 counts the hunts' unperturbed
-   runs as history.
+   `bbyu flake verify bbyu-bd7be`, as for the persona flake.
 
 The racy assertion at `theme.spec.js:173` (section 3) is a one-line fix with
 no observed failure. It belongs with these three, but it cannot be verified
@@ -230,7 +228,7 @@ because nothing has failed.
 Each item says whether it is fixed by a follow-up ticket in epic `byu-2ef` or
 recorded in [FLAKINESS.md](FLAKINESS.md).
 
-**The hunt (byu-2ef.27)**
+**The hunt (byu-2ef.27, fixed)**
 
 - **It throws away what its own runs saw.** A whole-suite run made while
   hunting one file reports every test, but the hunt counts only that file's

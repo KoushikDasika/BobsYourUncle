@@ -139,6 +139,20 @@ with the whole suite in its usual order, or CPU and concurrency inside the
 suite read as order. For ExUnit, "shuffled" is no condition at all: every run
 draws a random seed. Fixed in byu-2ef.27.
 
+**As built (byu-2ef.27).** A shuffled order is compared with the whole suite
+in its usual order (the `alone` condition), and with the file alone only when
+the suite cannot run single files. An order victim must also pass with the
+file it was pinned to run after it: one that fails either way, or that no
+single file before it fails, is not order. It stays `unknown`, with a note
+("fails in the whole suite ... CPU or concurrency inside the suite, not
+order") and a repro of the condition it failed under. The hunt counts every
+run it made for every target, whichever file was being hunted, and runs a
+whole-suite condition once for all files. A test that is not a target but
+failed is listed as "also failed", with its runs and a message. Runs under
+no perturbation (the file alone, the whole suite in its usual order, and an
+ExUnit suite under a given seed) are stored as purpose `hunt` and count as
+history in `bbyu flakes`, so `provoked` is decided after the hunt with them.
+
 ## 5. Reproduce and attribute
 
 - **The repro is the finding.** A flake finding carries one shell command that
@@ -178,6 +192,12 @@ the repro's small tally alone. A repro that failed 2 of 3 lets 3 clean runs
 pass, but the same test failed 6 of 52 unperturbed suite runs, and ruling that
 rate out takes 25 runs. A flake found only in history needs verify too. Both
 are fixed in byu-2ef.27.
+
+**As built (byu-2ef.27).** `p` is the lower of the repro's rate and the test's
+flip rate in history; a repro that failed every time still needs two passes.
+A `flaky` finding no hunt gave a repro is verified by rerunning the whole
+suite under normal conditions at its history rate, reading the change since
+the commit of its latest flip.
 
 `bbyu ab` with the fix as arm B is the general proof: B has no flaky test that
 A lacks, and K and R hold.
