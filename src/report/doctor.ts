@@ -52,7 +52,7 @@ export function doctor(root: string, which?: (tool: string) => string | null): C
   try {
     loaded = loadConfig(root)
     const n = Object.keys(loaded.config.suites).length
-    checks.push({ name: 'config', ok: true, detail: `${loaded.file ? path.relative(root, loaded.file) : 'none, using defaults'}; ${n} suite${n === 1 ? '' : 's'}` })
+    checks.push({ name: 'config', ok: true, detail: `${loaded.file ? path.relative(root, loaded.file) : 'none, using defaults (bbyu triage says what bbyu finds here)'}; ${n} suite${n === 1 ? '' : 's'}` })
   } catch (e) {
     checks.push({ name: 'config', ok: false, detail: e instanceof ConfigError ? e.message : String(e) })
   }

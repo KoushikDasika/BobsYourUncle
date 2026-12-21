@@ -1,0 +1,1 @@
+{ "verify": { "commands": ["mix format --check-formatted", "mix test {test_files}"], "e2e": ["bash support/run.sh"] } }

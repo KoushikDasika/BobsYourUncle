@@ -18,6 +18,7 @@ import { loadConfig, type BbyuConfig } from '../core/config.js'
 import { lintProject, lintTargets } from '../engine/lint.js'
 import { buildIndex } from '../lang/index.js'
 import { languageOf } from '../lang/source.js'
+import { noteGap } from '../core/gaps.js'
 import { listFiles } from '../mutate/generate.js'
 import type { Diagnostic, ParsedFile } from '../rules/types.js'
 import { INJECTED_RULES, inject, type Injection } from './inject.js'
@@ -285,4 +286,13 @@ export function formatJudge(r: JudgeReport): string {
   const rate = (x: number | null, a: number, b: number) => `${fmt(x).trim()} (${a}/${b})`
   for (const s of r.scores) L.push(`  ${s.rule} ${s.model} ${s.promptVersion}: TPR ${rate(s.tpr, s.tp, s.tp + s.fn)}, TNR ${rate(s.tnr, s.tn, s.tn + s.fp)}, unjudged ${s.unjudged}`)
   return L.join('\n') + '\n'
+}
+
+/** A rule whose recall on planted faults is under `feedback.min_recall` is a rule-miss gap, per language it missed in. */
+export function noteRuleMisses(rules: readonly RuleScore[], minRecall: number): void {
+  for (const s of rules) {
+    if (s.recall === null || s.recall >= minRecall) continue
+    const langs = new Set(s.misses.map((m) => languageOf(m.file)?.lang ?? 'unknown'))
+    for (const lang of langs) noteGap('rule-miss', [s.rule, lang], lang, `selftest recall ${s.recall.toFixed(2)} (${s.tp} of ${s.tp + s.fn} planted faults), under min_recall ${minRecall}`)
+  }
 }

@@ -334,6 +334,8 @@ describe('bbyu prime', () => {
 
   it('says when no suite is configured', async () => {
     const root = tempRepo()
+    // With neither a config nor a store, prime only points at triage (tested in triage.test.ts).
+    writeFileSync(path.join(root, 'bbyu.config.yaml'), 'suites: {}\n')
     expect((await bbyu(root, 'prime')).stdout).toContain('\nsuites:\n  none configured (bbyu init)\nbudgets: ')
   })
 

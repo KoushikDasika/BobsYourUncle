@@ -22,13 +22,18 @@ pnpm install      # also builds dist/
 node bin/bbyu.js --help
 ```
 
-State lives in `.bbyu/` (git-ignored; `bbyu init` adds it to `.git/info/exclude`).
+State lives in `.bbyu/` (git-ignored; `bbyu init` and `bbyu triage` add it to `.git/info/exclude`).
+
+In a repository bbyu has never seen, start with `bbyu triage`: what bbyu finds
+there, what it can do per suite, where the time and the risk probably are, what
+to run next, and what it could not do. It needs no config and starts no test.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `bbyu init [--local] [--force]` | Write `bbyu.config.yaml` (or `.bbyu/config.yaml` with `--local`) with detected ExUnit, GdUnit4 and Playwright suites |
+| `bbyu triage [--run] [--selftest] [--json] [--out file]` | First contact, in five parts: what bbyu found (stacks, frameworks bbyu runs and cannot run with their evidence, suites with test files and cases, how tests are started today, reports on disk, native linters and mutation tools); a run/ingest/rules/lint/mutation/flakes/ab matrix per suite; where the time and the risk probably are (the ledger headline from reports on disk, advice from stored runs, the recommended rules' findings); a ladder of commands with rough costs; and the gaps met. Every line about the suite is marked `static`, `measured` or `not measured`. Writes only `.bbyu/`; `--run` runs each suite once under `ab.max_load`; `--selftest` adds precision and recall per rule. See [PLAN 14.1](docs/PLAN.md) |
+| `bbyu init [--local] [--force]` | Write `bbyu.config.yaml` (or `.bbyu/config.yaml` with `--local`) with detected ExUnit, GdUnit4 and Playwright suites (the same detection as `triage`, five directories down, fixtures and templates left out) |
 | `bbyu doctor` | Check Node, config, store and each suite's `cwd`; lists open gaps by kind |
 | `bbyu status` | One line: suites, tests, runs, open findings, open gaps |
 | `bbyu ingest <report>... --suite S --format F [--commit SHA] [--samples FILE]` | Store one run from a report, or from several (one per shard: results concatenated, a test in two reports kept as two attempts); `--commit` joins a CI report to the history of that commit's tree (see [`bbyu flakes`](#bbyu-flakes)); `--samples` attaches the load `bbyu sample` recorded around it. Formats: `junit`, `playwright-json` (files resolved against the report's `rootDir`, relative to the suite's `cwd`), `playwright-list` (each failure block's error kept), `shard-times`; `stryker` and `muex` store a mutant set with its kills |
@@ -62,7 +67,7 @@ State lives in `.bbyu/` (git-ignored; `bbyu init` adds it to `.git/info/exclude`
 | `bbyu probe hermetic\|order\|pollution\|display\|memo [--suite S] [--seeds K] [--json]` | Runtime probes: a sandbox with no network or writable disk, shuffled order with victim and polluter named, state a test leaves behind, which GdUnit4 files pass headless, results GdUnit4 cases recompute (`probe.memo`). Findings are `measured`; see [docs/PROBES.md](docs/PROBES.md) |
 | `bbyu claims pending\|set\|pairs\|judge\|convict\|weak-oracle\|nominations [--suite S] [--json]` | Semantic nominations the host agent makes over MCP, each confirmed or dropped by a run. Needs `inference: on` |
 | `bbyu selftest --target <repo> [--rules a,b] [--max-files N] [--json]` · `selftest judge [--labels file]` | bbyu's own evals: precision and recall per static rule from smells planted in a temp copy of the repo (the repo is only read), and the semantic judge's true-positive and true-negative rates against hand labels. See [docs/EVALS.md](docs/EVALS.md) |
-| `bbyu mcp` | MCP server over stdio: `bbyu_prime`, `bbyu_status`, `bbyu_findings`, `bbyu_explain`, `bbyu_ack` (with `false_positive`), the gap tools `bbyu_gaps` and `bbyu_gap_add`, `bbyu_ledger`, `bbyu_flakes`, the flake tools `bbyu_flake_hunt`, `bbyu_flake_repro`, `bbyu_flake_verify` and `bbyu_flake_nominate`, `bbyu_diff`, `bbyu_ab_last`, `bbyu_advise`, and the claim tools `bbyu_claims_pending`, `bbyu_claims_set`, `bbyu_claims_pairs`, `bbyu_claims_judge`, `bbyu_weak_oracle` |
+| `bbyu mcp` | MCP server over stdio: `bbyu_prime`, `bbyu_triage`, `bbyu_status`, `bbyu_findings`, `bbyu_explain`, `bbyu_ack` (with `false_positive`), the gap tools `bbyu_gaps` and `bbyu_gap_add`, `bbyu_ledger`, `bbyu_flakes`, the flake tools `bbyu_flake_hunt`, `bbyu_flake_repro`, `bbyu_flake_verify` and `bbyu_flake_nominate`, `bbyu_diff`, `bbyu_ab_last`, `bbyu_advise`, and the claim tools `bbyu_claims_pending`, `bbyu_claims_set`, `bbyu_claims_pairs`, `bbyu_claims_judge`, `bbyu_weak_oracle` |
 
 Exit codes: 0 ok, 1 a check or gate failed, 2 usage error.
 

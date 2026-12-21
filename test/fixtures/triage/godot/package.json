@@ -1,0 +1,1 @@
+{ "name": "coin", "scripts": { "test": "node --test server/" }, "devDependencies": { "vitest": "^3" } }

@@ -180,9 +180,9 @@ function noteFalsePositives(parsed: readonly ParsedFile[]): void {
 }
 
 /** Test files in languages bbyu has no rules for, counted per language. */
-function noteForeignTests(root: string): void {
+export function noteForeignTests(root: string, files = projectFiles(root)): void {
   const counts = new Map<string, number>()
-  for (const f of projectFiles(root)) {
+  for (const f of files) {
     const lang = foreignTestLanguage(f)
     if (lang) counts.set(lang, (counts.get(lang) ?? 0) + 1)
   }

@@ -76,6 +76,11 @@ export function noteGap(kind: GapKind, keyParts: readonly string[], stack: strin
   }
 }
 
+/** The gaps queued so far, leaving the queue as it is. */
+export function peekGaps(): GapNote[] {
+  return pending.map((g) => ({ ...g }))
+}
+
 /** Take every queued gap, emptying the queue. */
 export function takeGaps(): GapNote[] {
   return pending.splice(0)

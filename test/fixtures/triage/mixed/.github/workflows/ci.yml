@@ -1,0 +1,12 @@
+name: ci
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests
+        run: mix test
+      - run: |
+          cd e2e
+          npx playwright test

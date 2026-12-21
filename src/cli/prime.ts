@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import type { BbyuConfig } from '../core/config.js'
+import { findConfigFile, type BbyuConfig } from '../core/config.js'
 import { treeQuarantines } from '../engine/ab.js'
 import { acked, isNew, storedFindings } from '../engine/baseline.js'
 import { testsFor } from '../engine/diff.js'
@@ -104,6 +104,8 @@ function fileLines(root: string, config: BbyuConfig, files: string[]): string[] 
   ]
 }
 
+export const NO_CONFIG = 'no bbyu config here: run `bbyu triage`\n'
+
 /**
  * The brief an agent reads at the start of a task: suites and their measured
  * cost, budgets, active rules, top findings, the flake classes seen and the
@@ -111,6 +113,8 @@ function fileLines(root: string, config: BbyuConfig, files: string[]): string[] 
  * that already reach them. Reads the store; never writes it.
  */
 export async function prime(root: string, config: BbyuConfig, opts: { files?: string[]; top?: number; today?: string } = {}): Promise<string> {
+  // A repository bbyu has never seen: one line, not a brief of defaults.
+  if (!findConfigFile(root) && !existsSync(path.join(root, '.bbyu', 'bbyu.db'))) return NO_CONFIG
   const store = existsSync(path.join(root, '.bbyu', 'bbyu.db')) ? new Store(root) : null
   try {
     const b = config.budgets

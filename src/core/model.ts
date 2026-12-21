@@ -40,7 +40,7 @@ export type RunStatus = 'passed' | 'failed' | 'timeout' | 'error' | 'ingested'
 
 /** Why a run happened. Only `suite` runs feed the ledger. */
 /** `hunt`: a flake hunt's run under no perturbation (the test's file alone, or the whole suite as it normally runs): history, like `suite`. */
-export type RunPurpose = 'suite' | 'experiment' | 'mutant' | 'baseline' | 'probe' | 'replay' | 'hunt'
+export type RunPurpose = 'suite' | 'experiment' | 'mutant' | 'baseline' | 'probe' | 'replay' | 'hunt' | 'triage'
 
 /** Conditions a run happened under (PLAN 4.3). */
 export interface RunInfo {

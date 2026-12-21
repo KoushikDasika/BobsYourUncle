@@ -962,6 +962,39 @@ Every factual line is marked `static`, `measured` or `not measured`. `--run`
 runs each suite once. `--selftest` plants smells and reports precision and
 recall per rule on this repository.
 
+**As built (byu-2ef.35).** Detection is one module, `src/core/detect.ts`, that
+`init` and `triage` share, so they agree on the suites. It walks five
+directories down, past dependencies, build output, fixtures and templates. A
+framework is named only from bbyu's own table with the file that shows it:
+ExUnit (`mix.exs` with `test/`), GdUnit4 (`project.godot` with
+`addons/gdUnit4`) and Playwright (its config) are run; pytest, go test, cargo
+test, RSpec, Maven, Gradle, dotnet test, GUT, `node --test` and the JavaScript
+runners in `package.json` (Jest, Vitest, Mocha, AVA, Cypress, Jasmine, tap,
+uvu) are not, and each records an `unsupported-runner` gap. How tests start
+today comes from CI workflow steps, `just` recipes and `make` targets named
+test, e2e, check or gate, `package.json` test scripts, gate scripts and
+HoorayHarness's `hooray.json` verify commands. Reports are found anywhere but
+dependencies (JUnit by its root element, Playwright JSON by `config` and
+`suites`, `shard_times.txt`).
+
+Triage reasons with the starter config `init` would write, on the
+`recommended` rules. The static pass lints the detected test files in memory
+(at most 4000; past that it says how many it read) and counts cases with the
+rules' own test-case reader. A suite's newest report on disk, with its shards
+in the same directory, is ingested once as a run with purpose `triage`, which
+the ledger, advice and flake record leave out; the time section prints its
+ledger headline as `measured`. Runs already in the store give the headline and,
+with a config, `advise`'s top items. A suite with neither is `not measured`,
+with the command that would measure it. `--run` runs each suite once, one at a
+time, and skips a suite while the load is over `ab.max_load`. The matrix says
+`partial` for a backend whose tool (`mix`, `npx`, `godot`, `godot4` or
+`$GODOT_BIN`) is not on PATH, and for mutation that needs an imported Muex or
+Stryker report. Triage writes only `.bbyu/` (and the `.git/info/exclude` line
+`init` also adds), exits 0 unless the usage is wrong, and with no config and no
+store `bbyu prime` and the session-start hook say only one line, which names
+`bbyu triage`. The MCP tool `bbyu_triage` returns the JSON form and
+takes no arguments, so it never runs a suite.
+
 ### 14.2 The gap record
 
 bbyu notes its own shortcomings where they happen, in the local store. The

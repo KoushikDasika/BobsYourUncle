@@ -9,6 +9,7 @@ import { doctor } from '../report/doctor.js'
 import { Store } from '../store/db.js'
 import { Args, UsageError } from './args.js'
 import { gapCommand, GapError, gapsCommand, GAPS_USAGE } from './gaps.js'
+import { triageCommand, TRIAGE_USAGE } from './triage.js'
 import { noteCrash, takeGaps } from '../core/gaps.js'
 import { countOpenGaps, recordGaps } from '../store/gaps.js'
 import { readFileSync as readText } from 'node:fs'
@@ -98,7 +99,7 @@ ${ADVISE_USAGE}  diff [ref] [--json]        verdict on a change against ref (def
   uninstall <harness>        take out what install wrote
   mcp                        MCP server over stdio (bbyu_prime, bbyu_status, bbyu_findings, bbyu_explain,
                              bbyu_ack, bbyu_ledger, bbyu_flakes, bbyu_diff, bbyu_ab_last, bbyu_advise)
-${GAPS_USAGE}${SAMPLE_USAGE}${REPLAY_USAGE}${CLAIMS_USAGE}${PROBE_USAGE}${FLAKE_USAGE}${LINT_USAGE}${SELFTEST_USAGE}  help, --help               this text
+${TRIAGE_USAGE}${GAPS_USAGE}${SAMPLE_USAGE}${REPLAY_USAGE}${CLAIMS_USAGE}${PROBE_USAGE}${FLAKE_USAGE}${LINT_USAGE}${SELFTEST_USAGE}  help, --help               this text
   version, --version         print the version
 
 Global options: --root <dir>
@@ -131,6 +132,7 @@ function version(): string {
 const COMMANDS: Record<string, Command> = {
   sample: ({ args, root, io }) => sampleCli(args, root, io),
   gaps: (ctx) => gapsCommand(ctx),
+  triage: (ctx) => triageCommand(ctx),
   gap: (ctx) => gapCommand({ ...ctx, version: version() }),
   ingest({ args, root, io }) {
     const suite = args.opt('--suite')
@@ -496,10 +498,12 @@ export async function main(argv: readonly string[], opts: { cwd?: string; io?: I
   } catch (e) {
     return failed(e, cmd, io)
   } finally {
-    // init sets bbyu up here, so its gaps make the .bbyu they go in.
-    flushGaps(root, cmd === 'init')
+    flushGaps(root, SETS_UP.has(cmd))
   }
 }
+
+/** Commands that set bbyu up here, so their gaps make the `.bbyu` they go in. */
+const SETS_UP = new Set(['init', 'triage'])
 
 /** Write the gaps this command met to the store. Never fails the command, never prints. */
 function flushGaps(root: string | null, create: boolean): void {

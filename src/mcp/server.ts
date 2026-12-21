@@ -30,6 +30,12 @@ export const TOOLS: Tool[] = [
     inputSchema: schema({ files: { type: 'array', items: { type: 'string' }, description: 'Files you are about to change, relative to the repo root.' } }),
     argv: (a) => ['prime', ...(Array.isArray(a.files) && a.files.length ? ['--files', ...a.files.filter((f): f is string => typeof f === 'string')] : [])],
   },
+  {
+    name: 'bbyu_triage',
+    description: 'First contact with a repository bbyu has not seen: frameworks and suites found (with evidence), what bbyu can do per suite, where the time and risk probably are, what to run next, and what bbyu could not do. JSON. Starts no test.',
+    inputSchema: schema({}),
+    argv: () => ['triage', '--json'],
+  },
   { name: 'bbyu_status', description: 'One-line summary: suites, tests, runs, open findings and open gaps.', inputSchema: schema({}), argv: () => ['status'] },
   {
     name: 'bbyu_findings',

@@ -1,0 +1,9 @@
+# The dev loop
+test *args:
+    mix test {{args}}
+
+_private:
+    echo no
+
+e2e:
+    cd e2e && npx playwright test

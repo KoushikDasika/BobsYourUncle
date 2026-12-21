@@ -1,6 +1,6 @@
 import type { BbyuConfig } from '../core/config.js'
 import { matchGlob } from '../core/glob.js'
-import type { TestStatus } from '../core/model.js'
+import type { RunPurpose, TestStatus } from '../core/model.js'
 import { TITLE_SEP } from '../ingest/playwright.js'
 import type { Store } from '../store/db.js'
 import { median } from '../core/stats.js'
@@ -266,9 +266,9 @@ export function projectGroups(tests: LedgerTest[]): ProjectGroup[] {
  * seconds are the median over the runs it appears in (attempts summed within a
  * run), its status the final attempt in its latest run.
  */
-export function loadLedgerTests(store: Store, suite: string, last = 1): { runs: number[]; tests: LedgerTest[] } {
+export function loadLedgerTests(store: Store, suite: string, last = 1, purpose: RunPurpose = 'suite'): { runs: number[]; tests: LedgerTest[] } {
   const runs = store
-    .runs(suite, 'suite')
+    .runs(suite, purpose)
     .map((r) => r.id)
     .slice(-last)
   if (!runs.length) return { runs, tests: [] }
