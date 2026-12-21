@@ -4,11 +4,16 @@
 
 `bbyu` finds the slow, the flaky and the pointless, and **proves you lose nothing by cutting them**.
 
-- ⚡ **Faster suites, with proof.** Plants bugs, runs your old suite against
-  the new one, and calls it a win only if the new one catches everything the old did.
+- ⚡ **Faster suites, with proof.** Runs your old suite against the new one, and
+  calls it a win only if the new one catches everything the old did.
+- 🧬 **Mutation testing at the core.** Plants bugs in your code (its own, or
+  Stryker's and Muex's) and shows which tests catch them, and which catch nothing.
 - 🔍 **Every second accounted for.** What each test costs, and what only it catches.
 - 🎲 **Flakes, solved.** Provokes the failure, names the cause, hands you the
   command that repeats it, and checks your fix.
+- 🧪 **Your suite on worse hardware.** Reruns it on fewer cores, less memory, a
+  busy CPU or GPU, or a CI-sized container, to find the tests that only pass on
+  your fast machine.
 - 🛡️ **No cheating.** Spots the agent that weakens a test to get to green.
 - 🤖 **Built for agents.** Hooks and MCP tools for Claude Code, Codex and
   OpenCode, and a gate for CI.
