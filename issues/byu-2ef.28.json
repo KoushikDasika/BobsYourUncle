@@ -11,11 +11,15 @@
     {
       "text": "Scope added (byu-2ef.23, od-web hunt): 3. playwright-json file paths are relative to the config's testDir ('game.spec.js'), while playwright-list logs give them relative to the run's cwd ('e2e/game.spec.js'). So one test is stored under two identities, and the hunt (targets from history) matched none of its own runs ('over 0 runs'). Resolve JSON spec files against config.rootDir (absolute, in the report), relative to the suite cwd, so both formats give the same file. Existing stores keep their split rows: say so in the docs, or merge rows whose resolved path matches. Acceptance: a JSON report and a list log of the same run give the same test ids.",
       "timestamp": "2026-12-21T10:08:54Z"
+    },
+    {
+      "text": "Decisions: (a) message = first '\u003cName\u003eError...:' line of the block (skipping 'Error Context:'), else its first line; detail = block text before the first attachment / Error Context line; Retry #n sections map to attempt n+1. (b) JSON paths: resolve against config.rootDir relative to the suite cwd; a rootDir outside the cwd (CI report from another machine) keeps the report's path. Existing split rows are not merged; documented (re-ingest into a fresh store). (c) XDG_RUNTIME_DIR is covered by \u003creportDir\u003e/xdg-runtime (bwrap --bind), so the host's sockets there are hidden too; erofs note applies to the hermetic perturbation with or without a wrapper override. Fixture pilot/overdrive/web-gate.list.log has the checkout path replaced. 710/710 pass.",
+      "timestamp": "2026-12-21T10:30:36Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "playwright-list ingest keeps each failure's error; hermetic probe keeps the runtime dir writable",
   "type": "bug",
-  "updated_at": "2026-12-21T10:24:20Z"
+  "updated_at": "2026-12-21T10:30:36Z"
 }
