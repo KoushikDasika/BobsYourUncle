@@ -2,13 +2,14 @@
   "assignee": "Koushik Dasika",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-21T18:11:49Z",
   "created": "2026-12-21T18:10:16Z",
   "description": "### Why\nBefore the repository goes public. test/fixtures/triage/mixed holds a committed _build/ (compiled .beam files whose debug info carries the author's home path) and cover/bmu.coverdata, both build output from runs inside the fixture.\n\n### Files\n- test/fixtures/triage/mixed/_build/ (removed)\n- test/fixtures/triage/mixed/cover/ (removed)\n- .gitignore\n\n### Action items\n1. Remove both from the index and ignore build output under test/fixtures.\n2. Check every relative link in README and docs resolves.\n\n### Verification\n- `pnpm test`\n- `pnpm typecheck`\n\n### Acceptance\n- [ ] No tracked file holds a local home path.\n- [ ] Every relative Markdown link resolves.",
   "id": "byu-lf2",
   "labels": [],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Public release checks: drop build output committed in a test fixture",
   "type": "task",
-  "updated_at": "2026-12-21T18:10:21Z"
+  "updated_at": "2026-12-21T18:11:49Z"
 }
