@@ -6,10 +6,10 @@ what each command reports, its config and its JSON. `bbyu help <group>` and
 
 ## Notes per command
 
-- `bbyu triage` reports in five parts: what bbyu found (stacks, frameworks bbyu has a runner for and those it runs only as a command suite, with their evidence, suites with test files and cases, how tests are started today, reports on disk, native linters and mutation tools); a run/ingest/rules/lint/mutation/flakes/ab matrix per suite; where the time and the risk probably are (the ledger headline from reports on disk, advice from stored runs, the recommended rules' findings); a ladder of commands with rough costs; and the gaps met. Every line about the suite is marked `static`, `measured` or `not measured`. It writes only `.bbyu/`; `--run` runs each suite once under `ab.max_load`; `--selftest` adds precision and recall per rule. See [PLAN 14.1](PLAN.md).
-- `bbyu repo init` writes `bbyu.config.yaml` (or `.bbyu/config.yaml` with `--local`) with the detected ExUnit, GdUnit4 and Playwright suites (the same detection as `triage`, five directories down, fixtures and templates left out). pytest, Vitest and `node --test` get a `runner: command` suite, since they write JUnit XML themselves. The project's own test commands (CI, `just`, `make`, npm scripts) are listed as comments; see [Your own test command](#your-own-test-command).
+- `bbyu triage` reports in five parts: what bbyu found (stacks, frameworks bbyu has a runner for and those it needs a command for, with their evidence, suites with test files and cases, how tests are started today, reports on disk, native linters and mutation tools); a run/ingest/rules/lint/mutation/flakes/ab matrix per suite; where the time and the risk probably are (the ledger headline from reports on disk, advice from stored runs, the recommended rules' findings); a ladder of commands with rough costs; and the gaps met. Every line about the suite is marked `static`, `measured` or `not measured`. It writes only `.bbyu/`; `--run` runs each suite once under `ab.max_load`; `--selftest` adds precision and recall per rule. See [PLAN 14.1](PLAN.md).
+- `bbyu repo init` writes `bbyu.config.yaml` (or `.bbyu/config.yaml` with `--local`) with a suite per detected runner: ExUnit, GdUnit4, Playwright, pytest, Vitest, Jest, PHPUnit, `node --test` (the same detection as `triage`, five directories down, fixtures and templates left out). The project's own test commands (CI, `just`, `make`, npm scripts) are listed as comments; see [Your own test command](#your-own-test-command).
 - `bbyu repo doctor` also lists open gaps by kind, and the container backend's engine, limits and image when it is on.
-- `bbyu suite ingest` stores one run from a report, or from several (one per shard: results concatenated, a test in two reports kept as two attempts); `--commit` joins a CI report to the history of that commit's tree (see [`bbyu flake list`](#bbyu-flake-list)). Formats: `junit`, `playwright-json` (files resolved against the report's `rootDir`, relative to the suite's `cwd`), `playwright-list` (each failure block's error kept), `shard-times`; `stryker` and `muex` store a mutant set with its kills.
+- `bbyu suite ingest` stores one run from a report, or from several (one per shard: results concatenated, a test in two reports kept as two attempts); `--commit` joins a CI report to the history of that commit's tree (see [`bbyu flake list`](#bbyu-flake-list)). Formats: `junit`, `jest-json` (`jest --json`, and Vitest's `json` reporter), `playwright-json` (files resolved against the report's `rootDir`, relative to the suite's `cwd`), `playwright-list` (each failure block's error kept), `shard-times`; `stryker` and `muex` store a mutant set with its kills.
 - `bbyu suite run` records wall and CPU time, load, cores, commit and code tree, and samples the host's load while the suite runs (see [Load](#load)). `--profile` records the profile on the run and scales the timeout.
 - `bbyu flake hunt` provokes each cause class (twice in one process, order, one core, CPU quota, stress, parallel copies, zone, clock, seed, sandbox) and keeps a command that reproduces the failure. See [docs/PROBES.md](PROBES.md#flake-hunt-name-the-cause-keep-a-repro).
 - `bbyu gap list` is the gap record: what bbyu could not handle here (unsupported runners and languages, parse errors, lost report data, unmeasured axes, false positives, misses, crashes, slow hooks), one row per fingerprint with a count. Fingerprints and details hold nothing from the project. A suppression whose reason starts `fp:` records a `rule-false-positive` gap, as `bbyu finding ack --false-positive` does. See [PLAN 14.2](PLAN.md).
@@ -20,40 +20,76 @@ what each command reports, its config and its JSON. `bbyu help <group>` and
 
 ## Your own test command
 
-bbyu runs any shell command: a `just` or `make` recipe, a script, `docker
-compose`. Give the suite `runner: command`, the command, and the report it
-writes (`junit`, or another format `bbyu suite ingest` reads):
+A suite names its test runner and, when the tests start some other way than
+the runner's own default, the command:
 
 ```yaml
 suites:
   unit:
-    runner: command
-    run: "just test {report_dir}/junit.xml"          # the recipe passes the path to the test runner
-    run_files: "just test {report_dir}/junit.xml {files}"
-    report: "{report_dir}/junit.xml"
+    runner: exunit                                   # mix test
+  web:
+    runner: vitest
+    run: "npm test"
   api:
-    runner: command
-    run: "docker compose run --rm app pytest -o junit_family=xunit1 --junitxml=tmp/junit.xml"
-    run_files: "docker compose run --rm app pytest -o junit_family=xunit1 --junitxml=tmp/junit.xml {files}"
-    report: "tmp/junit.xml"                          # relative to the suite's cwd
+    runner: pytest
+    run: "just test"
+  shop:
+    runner: phpunit
+    run: "docker compose run --rm app vendor/bin/phpunit"
+    setup: "docker compose run --rm app composer install"
     stop: "docker compose down"
-    timeout: 900
 ```
+
+| `runner` | Default command | Through a recipe or a script (`just test`) |
+|---|---|---|
+| `exunit` | `mix test` | Works as it is |
+| `pytest` | `pytest` | Works as it is |
+| `vitest` | `npx vitest run` | The recipe passes its arguments on (`test *args:`) |
+| `jest` | `npx jest` | The same |
+| `phpunit` | `vendor/bin/phpunit` (Pest and `php artisan test` too) | The same |
+| `node-test` | `node --test` | The same |
+| `playwright` | `npx playwright test` | The same |
+| `gdunit4` | none: set `run` and `report` | |
+
+bbyu asks the runner for its report and reads it: there is no format to
+choose. `npm test`, `pnpm test` and `yarn test` take the arguments as they are.
+The static rules read Elixir, JavaScript, TypeScript and GDScript tests, not
+Python or PHP. Time and flakes are measured for all. `bbyu ab` needs mutants to
+reach a verdict: Elixir and TypeScript get them from Muex and Stryker reports;
+for Python and PHP the suite needs a `mutants` list, or the verdict stays
+`inconclusive`.
+
+**Containers.** With `docker`, `podman` or `kubectl` in the command, the report
+goes to `.bbyu/run/` under the suite's `cwd`, so mount the repository as the
+container's working directory. Files the container names (`/app/tests/...`) are
+matched to yours. An ExUnit suite in a container needs `runner: command`.
 
 | Key | What it is for |
 |---|---|
-| `run` | The whole suite. `{report_dir}` is a new directory per run, as an absolute path on the host |
-| `report` | Where the command writes its report. A relative path is read from the suite's `cwd`: use one for a container that mounts the repository, which cannot see `{report_dir}`. A report the run did not write is an error, never an old result |
-| `run_files` | Some test files only. `bbyu quality mutate` runs the whole suite per mutant without it |
-| `run_except` | Everything but some tests, for `bbyu quality claims convict` |
+| `run` | The whole suite |
+| `run_files` | Some test files only, when adding them at the end of `run` is not enough: `{files}` marks the place |
+| `run_except` | Everything but some tests; the runners above know how, except `node-test` |
 | `run_seed`, `run_repeat`, `run_copies` | Seed, repeat and parallel copies, for `bbyu flake hunt` |
+| `setup` | Runs once in each worktree bbyu makes, before anything is timed. A worktree holds only what git tracks: install the rest here (`composer install`, `uv sync`, `mix deps.get`) |
 | `stop` | Runs in `cwd` after a timeout, for at most 60 s. bbyu stops the processes under a run, but a container belongs to the Docker daemon and outlives them |
+
+**Any other runner** is `runner: command`, with the report it writes. The
+format most of them share is JUnit XML, whatever the language:
+
+```yaml
+  go:
+    runner: command
+    run: "gotestsum --junitfile {report_dir}/tests.xml"
+    report: "{report_dir}/tests.xml"
+```
+
+`{report_dir}` is a new directory per run, as an absolute path on the host. A
+relative `report` is read from the suite's `cwd`. A report the run did not
+write is an error, never an old result.
 
 `bbyu ab` and `bbyu quality mutate` run the command in worktrees of their own,
 side by side with your checkout: fixed ports and fixed container names clash.
 CPU seconds count the processes on the host, not those in a container.
-`runner: exunit` keeps its own command shape (`mix test` in `run`), because
-bbyu adds its formatter to it.
 
 To run every suite in an image with bbyu's own limits, see
 [Container backend](#container-backend).

@@ -45,6 +45,7 @@
     "LICENSE",
     "THIRD_PARTY.md",
     "src/runners/*.exs",
+    "src/runners/wrappers",
     "src/probes/*.gd",
     "src/probes/*.js",
     "grammars",

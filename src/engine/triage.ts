@@ -7,10 +7,11 @@
 import os from 'node:os'
 import path from 'node:path'
 import { existsSync, readFileSync } from 'node:fs'
-import { findConfigFile, loadConfig, parseConfig, type BbyuConfig } from '../core/config.js'
+import { findConfigFile, loadConfig, parseConfig, type BbyuConfig, type SuiteConfig } from '../core/config.js'
 import { detectFrameworks, detectReports, detectStacks, detectStarters, detectTools, noteUnsupported, suitesOf, type DetectedSuite, type Evidence, type Framework, type FoundReport, type Stack, type Starter, type Tool } from '../core/detect.js'
 import { gapFingerprint, noteGap, peekGaps } from '../core/gaps.js'
-import type { ReportFormat } from '../core/model.js'
+import { matchAny } from '../core/glob.js'
+import { isToolRunner, type ReportFormat } from '../core/model.js'
 import { ParseError, parseReports } from '../ingest/index.js'
 import { freeFiles, mapFiles } from '../lang/source.js'
 import { hasSyntaxError } from '../lang/treesitter.js'
@@ -35,7 +36,8 @@ export type Level = 'yes' | 'partial' | 'no'
 export interface TriageSuite extends DetectedSuite {
   evidence: Evidence
   testFiles: number
-  cases: number
+  /** Null for a runner whose tests bbyu cannot read. */
+  cases: number | null
 }
 
 export interface Cell {
@@ -117,8 +119,8 @@ export interface TriageOptions {
 
 const MAX_STATIC_FILES = 4000
 
-const REPORT_RUNNERS: Record<ReportFormat, readonly string[]> = { junit: ['exunit', 'gdunit4'], 'playwright-json': ['playwright'], 'playwright-list': ['playwright'], 'shard-times': ['gdunit4'] }
-const RUNNER_TOOL: Record<string, string> = { exunit: 'mix', gdunit4: 'godot', playwright: 'npx' }
+const REPORT_RUNNERS: Record<ReportFormat, readonly string[]> = { junit: ['exunit', 'gdunit4', 'pytest', 'phpunit', 'node-test'], 'jest-json': ['jest', 'vitest'], 'playwright-json': ['playwright'], 'playwright-list': ['playwright'], 'shard-times': ['gdunit4'] }
+const RUNNER_TOOL: Record<string, string> = { exunit: 'mix', gdunit4: 'godot', playwright: 'npx', pytest: 'pytest', vitest: 'npx', jest: 'npx', phpunit: 'php', 'node-test': 'node' }
 /** Other names a runner's tool goes by: Godot is often `godot4`, or named by `$GODOT_BIN`. */
 const TOOL_ALIASES: Record<string, readonly string[]> = { godot: ['godot4'] }
 
@@ -126,9 +128,9 @@ function toolFound(tool: string, which: (t: string) => string | null): boolean {
   if (tool === 'godot' && process.env.GODOT_BIN) return true
   return [tool, ...(TOOL_ALIASES[tool] ?? [])].some((t) => !!which(t))
 }
-const RUNNER_LANG: Record<string, string> = { exunit: 'Elixir', gdunit4: 'GDScript', playwright: 'JavaScript' }
-const RUNNER_LINTERS: Record<string, readonly string[]> = { exunit: ['credo'], gdunit4: ['gdlint'], playwright: ['eslint', 'biome'] }
-const RUNNER_MUTATOR: Record<string, string> = { exunit: 'muex', playwright: 'stryker' }
+const RUNNER_LANG: Record<string, string> = { exunit: 'Elixir', gdunit4: 'GDScript', playwright: 'JavaScript', pytest: 'Python', vitest: 'JavaScript', jest: 'JavaScript', phpunit: 'PHP', 'node-test': 'JavaScript' }
+const RUNNER_LINTERS: Record<string, readonly string[]> = { exunit: ['credo'], gdunit4: ['gdlint'], playwright: ['eslint', 'biome'], vitest: ['eslint', 'biome'], jest: ['eslint', 'biome'], 'node-test': ['eslint', 'biome'] }
+const RUNNER_MUTATOR: Record<string, string> = { exunit: 'muex', playwright: 'stryker', vitest: 'stryker', jest: 'stryker' }
 
 const under = (cwd: string, file: string) => cwd === '.' || file === cwd || file.startsWith(`${cwd}/`)
 const dirOf = (file: string) => path.posix.dirname(file)
@@ -171,13 +173,21 @@ function tally(diags: readonly Diagnostic[], key: (d: Diagnostic) => string): Re
   return Object.fromEntries(Object.entries(out).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])))
 }
 
+/** The files a suite's `tests` globs name, in any language. */
+function matching(files: string[], s: SuiteConfig): string[] {
+  const prefix = s.cwd === '.' ? '' : `${s.cwd}/`
+  return files.filter((f) => f.startsWith(prefix) && matchAny(s.tests, f.slice(prefix.length)))
+}
+
 function suiteFacts(suites: readonly DetectedSuite[], frameworks: readonly Framework[], config: BbyuConfig, files: string[], cache: Map<string, ParsedFile | null>): TriageSuite[] {
   return suites.map((s) => {
     const own = testFiles(files, { ...config, suites: { [s.name]: config.suites[s.name]! } })
     const parsed = own.map((f) => cache.get(f)).filter((f): f is ParsedFile => !!f)
-    const cases = mapFiles(parsed, (f) => testCases(f).length).reduce((n, c) => n + c, 0)
+    // bbyu counts cases in the languages it has rules for.
+    const cases = isToolRunner(s.runner) ? null : mapFiles(parsed, (f) => testCases(f).length).reduce((n, c) => n + c, 0)
+    const testFilesOf = isToolRunner(s.runner) ? matching(files, config.suites[s.name]!) : own
     const evidence = frameworks.find((f) => f.supported && f.cwd === s.cwd && f.name === s.runner)!.evidence
-    return { ...s, evidence, testFiles: own.length, cases }
+    return { ...s, evidence, testFiles: testFilesOf.length, cases }
   })
 }
 
@@ -185,16 +195,18 @@ function suiteFacts(suites: readonly DetectedSuite[], frameworks: readonly Frame
 const nearSuite = (s: TriageSuite, t: Tool) => under(dirOf(t.evidence.file), s.cwd) || under(s.cwd, dirOf(t.evidence.file))
 
 function lintCell(s: TriageSuite, tools: readonly Tool[]): Cell {
-  const linters = tools.filter((t) => t.kind === 'linter' && nearSuite(s, t) && RUNNER_LINTERS[s.runner]!.includes(t.name))
+  const linters = tools.filter((t) => t.kind === 'linter' && nearSuite(s, t) && (RUNNER_LINTERS[s.runner] ?? []).includes(t.name))
   const read = linters.filter((t) => t.ingested)
   if (read.length) return { level: 'yes', why: `${read.map((t) => t.name).join(', ')} via lint_sources` }
   if (linters.length) return { level: 'no', why: `${linters.map((t) => t.name).join(', ')} output is not read` }
-  return { level: 'no', why: `no ${RUNNER_LINTERS[s.runner]!.join(' or ')} set up` }
+  const readable = RUNNER_LINTERS[s.runner]
+  return { level: 'no', why: readable ? `no ${readable.join(' or ')} set up` : `bbyu reads no ${RUNNER_LANG[s.runner]} linter` }
 }
 
 function mutationCell(s: TriageSuite, tools: readonly Tool[]): Cell {
   if (s.runner === 'gdunit4') return { level: 'yes', why: 'built-in GDScript mutator' }
-  const mutator = RUNNER_MUTATOR[s.runner]!
+  const mutator = RUNNER_MUTATOR[s.runner]
+  if (!mutator) return { level: 'partial', why: 'K needs a mutants list' }
   if (tools.some((t) => t.kind === 'mutation' && t.name === mutator && nearSuite(s, t))) return { level: 'yes', why: `${mutator} report via bbyu suite ingest` }
   return { level: 'partial', why: `K needs a ${mutator} report or a mutants list` }
 }
@@ -214,8 +226,8 @@ function matrixRow(s: TriageSuite, tools: readonly Tool[], which: (t: string) =>
     suite: s.name,
     cells: {
       run,
-      ingest: { level: 'yes', why: s.runner === 'playwright' ? 'Playwright JSON or list' : 'JUnit XML' },
-      rules: s.testFiles ? { level: 'yes', why: `${RUNNER_LANG[s.runner]} rules on ${s.testFiles} test files` } : { level: 'partial', why: 'no test file matched the default globs' },
+      ingest: { level: 'yes', why: "the runner's own report" },
+      rules: isToolRunner(s.runner) ? { level: 'no', why: `no rules for ${s.runner} tests` } : s.testFiles ? { level: 'yes', why: `${RUNNER_LANG[s.runner]} rules on ${s.testFiles} test files` } : { level: 'partial', why: 'no test file matched the default globs' },
       lint,
       mutation,
       flakes: { level: run.level, why: run.level === 'yes' ? 'reruns the suite under perturbations' : `needs ${tool}` },
@@ -332,7 +344,7 @@ function adviceFor(store: Store, config: BbyuConfig, suites: readonly TriageSuit
 function ladder(suites: readonly TriageSuite[], time: readonly TimeFacts[], hasConfig: boolean): Rung[] {
   // The suite to start with: the slowest measured one, else the one with the most cases.
   const secs = (x: TriageSuite) => time.find((t) => t.suite === x.name)?.seconds ?? -1
-  const s = [...suites].sort((a, b) => secs(b) - secs(a) || b.cases - a.cases)[0]
+  const s = [...suites].sort((a, b) => secs(b) - secs(a) || (b.cases ?? 0) - (a.cases ?? 0))[0]
   const t = s ? time.find((x) => x.suite === s.name) : undefined
   const secsText = (x: number) => (x < 10 ? x.toFixed(1) : String(Math.round(x)))
   const runCost = t?.seconds != null ? { cost: `one full run, about ${secsText(t.seconds)} s of test time`, label: 'measured' as const } : { cost: 'one full run, not timed yet', label: 'not measured' as const }

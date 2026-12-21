@@ -338,8 +338,7 @@ export function initCommand({ args, root, io }: Ctx): number {
   }
   line(io, `wrote ${rel}`)
   for (const s of r.suites) line(io, `  suite ${s.name}: ${s.runner} in ${s.cwd}`)
-  for (const s of r.commands) line(io, `  suite ${s.name}: ${s.framework} in ${s.cwd}, as a command; check it before the first run`)
-  if (!r.suites.length && !r.commands.length) line(io, '  no test framework bbyu can start found; add your own test command (docs/COMMANDS.md, "Your own test command")')
+  if (!r.suites.length) line(io, '  no test framework bbyu can start found; add your own test command (docs/COMMANDS.md, "Your own test command")')
   line(io, r.exclude ? `.bbyu/ excluded in ${path.relative(root, r.exclude)}` : 'not a git repository: add .bbyu/ to your ignore file')
   return 0
 }

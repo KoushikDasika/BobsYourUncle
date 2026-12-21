@@ -1,5 +1,6 @@
 import type { ReportFormat, TestResult } from '../core/model.js'
 import { parseJunit } from './junit.js'
+import { parseJestJson } from './jest-json.js'
 import { parsePlaywrightJson, parsePlaywrightList } from './playwright.js'
 import { parseShardTimes } from './shard-times.js'
 import { noteGap } from '../core/gaps.js'
@@ -46,6 +47,8 @@ function parseFormat(text: string, format: ReportFormat, suite: string, cwd?: st
   switch (format) {
     case 'junit':
       return junitResults(text, suite, cwd)
+    case 'jest-json':
+      return parseJestJson(text, suite, cwd)
     case 'playwright-json':
       return parsePlaywrightJson(text, suite, cwd)
     case 'playwright-list':
@@ -67,6 +70,7 @@ function junitResults(text: string, suite: string, cwd?: string): TestResult[] {
 /** Whether a report says it holds tests: its own count, where the format has one. */
 function claimsTests(text: string, format: ReportFormat): boolean {
   if (format === 'junit') return /<testsuites?\b[^>]*\btests="0*[1-9]/.test(text)
+  if (format === 'jest-json') return Number((JSON.parse(text) as { numTotalTests?: unknown }).numTotalTests) > 0
   if (format === 'playwright-list') return /^\s*0*[1-9]\d*\s+(passed|failed|flaky)\b/m.test(text.replace(/\x1b\[[0-9;]*m/g, ''))
   if (format === 'playwright-json') {
     // The report has parsed by now, so it is JSON.

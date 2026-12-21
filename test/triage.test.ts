@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
+import { REPORT_FORMATS, RUNNER_KINDS } from '../src/core/model.js'
 import { bbyu } from './helpers/cli.js'
 import { tempDir } from './helpers/tmp.js'
 import { takeGaps } from '../src/core/gaps.js'
@@ -49,18 +50,21 @@ afterEach(() => {
 })
 
 describe('bbyu triage on a repository it has never seen', () => {
-  it('lists the two supported suites, names pytest as unsupported with its evidence, and records one unsupported-runner gap', async () => {
+  it('lists the suites it can run, names Cargo as unsupported with its evidence, and records one unsupported-runner gap', async () => {
     const root = copy('mixed')
+    writeFileSync(path.join(root, 'Cargo.toml'), '[package]\n')
     const r = await bbyu(root, 'triage', '--json')
     expect(r.code).toBe(0)
     const report = JSON.parse(r.stdout) as TriageReport
     expect(report.found.suites.map((s) => [s.name, s.runner, s.cwd, s.testFiles, s.cases])).toEqual([
       ['unit', 'exunit', '.', 1, 2],
       ['e2e-e2e', 'playwright', 'e2e', 2, 2],
+      // No rules for Python: its files are counted, its cases are not.
+      ['py-pytest', 'pytest', 'py', 1, null],
     ])
-    expect(report.found.frameworks.filter((f) => !f.supported)).toEqual([{ name: 'pytest', supported: false, cwd: 'py', evidence: { file: 'py/pytest.ini', what: 'pytest.ini' } }])
+    expect(report.found.frameworks.filter((f) => !f.supported)).toEqual([{ name: 'cargo-test', supported: false, cwd: '.', evidence: { file: 'Cargo.toml', what: 'Cargo.toml' } }])
     const gaps = JSON.parse((await bbyu(root, 'gaps', '--json')).stdout) as { fingerprint: string }[]
-    expect(gaps.filter((g) => g.fingerprint.startsWith('unsupported-runner:')).map((g) => g.fingerprint)).toEqual(['unsupported-runner:pytest'])
+    expect(gaps.filter((g) => g.fingerprint.startsWith('unsupported-runner:')).map((g) => g.fingerprint)).toEqual(['unsupported-runner:cargo-test'])
     // The python test file is a language bbyu cannot read.
     expect(gaps.map((g) => g.fingerprint)).toContain('unsupported-language:python')
   })
@@ -72,9 +76,8 @@ describe('bbyu triage on a repository it has never seen', () => {
       const triaged = (JSON.parse((await bbyu(a, 'triage', '--json')).stdout) as TriageReport).found.suites.map((s) => ({ name: s.name, runner: s.runner, cwd: s.cwd }))
       expect((await bbyu(b, 'init')).code).toBe(0)
       const config = readFileSync(path.join(b, 'bbyu.config.yaml'), 'utf8')
-      const inited = [...config.matchAll(/^ {2}([\w-]+):\n {4}runner: (\w+)\n {4}cwd: (\S+)$/gm)].map((m) => ({ name: m[1], runner: m[2], cwd: m[3] }))
-      // Init also writes command suites, for frameworks triage lists as run only that way.
-      expect(triaged).toEqual(inited.filter((x) => x.runner !== 'command'))
+      const inited = [...config.matchAll(/^ {2}([\w-]+):\n {4}runner: ([\w-]+)\n {4}cwd: (\S+)$/gm)].map((m) => ({ name: m[1], runner: m[2], cwd: m[3] }))
+      expect(triaged).toEqual(inited)
       expect(triaged.length).toBeGreaterThan(0)
     }
   })
@@ -83,7 +86,7 @@ describe('bbyu triage on a repository it has never seen', () => {
     const root = copy('mixed')
     const before = await triage(root, { runSuite: refuseRun, which: noTools })
     expect(before.time.find((t) => t.suite === 'unit')).toMatchObject({ label: 'not measured', why: 'no report on disk and no run recorded', next: 'bbyu triage --run, or bbyu repo init then bbyu suite run unit' })
-    expect(formatTriage(before)).toContain('[not measured] unit, e2e-e2e: no report on disk and no run recorded; measure with bbyu triage --run, or bbyu repo init then bbyu suite run <suite>')
+    expect(formatTriage(before)).toContain('[not measured] unit, e2e-e2e, py-pytest: no report on disk and no run recorded; measure with bbyu triage --run, or bbyu repo init then bbyu suite run <suite>')
 
     mkdirSync(path.join(root, '_build/test'), { recursive: true })
     writeFileSync(path.join(root, '_build/test/junit.xml'), JUNIT)
@@ -151,10 +154,11 @@ describe('bbyu triage on a repository it has never seen', () => {
     expect(ran).toEqual([])
     expect(busy.time[0]).toMatchObject({ label: 'not measured', why: 'load 99.0 is over ab.max_load 4; not run' })
     const quiet = await triage(root, { run: true, runSuite: fake, load: () => 0.5, which: noTools })
-    expect(ran).toEqual(['unit', 'e2e-e2e'])
+    expect(ran).toEqual(['unit', 'e2e-e2e', 'py-pytest'])
     expect(quiet.time.map((t) => [t.suite, t.label, t.source, t.tests])).toEqual([
       ['unit', 'measured', 'run', 1],
       ['e2e-e2e', 'measured', 'run', 1],
+      ['py-pytest', 'measured', 'run', 1],
     ])
   })
 
@@ -173,6 +177,7 @@ describe('bbyu triage on a repository it has never seen', () => {
     const root = copy('mixed')
     mkdirSync(path.join(root, '_build/test'), { recursive: true })
     writeFileSync(path.join(root, '_build/test/junit.xml'), JUNIT)
+    writeFileSync(path.join(root, 'Cargo.toml'), '[package]\n')
     const text = (await bbyu(root, 'triage')).stdout
     const heads = text.split('\n').filter((l) => /^\d\. /.test(l))
     expect(heads).toEqual(['1. What bbyu found', '2. What bbyu can do here', '3. Where the time and the risk probably are', '4. What to run next', '5. What bbyu could not do here (bbyu gap list)'])
@@ -183,10 +188,10 @@ describe('bbyu triage on a repository it has never seen', () => {
       // The matrix header names the columns; every other line is labelled.
       for (const l of lines.filter((x) => !/^\s+suite\s+run\s+ingest/.test(x))) expect(l).toMatch(/^ {2}\[(static|measured|not measured)\] /)
     }
-    expect(parts[4]).toContain('unsupported-runner:pytest: found by bbyu triage; no runner backend')
+    expect(parts[4]).toContain('unsupported-runner:cargo-test: found by bbyu triage; no runner backend')
     expect(text.split('\n').length).toBeLessThan(60)
     expect(text).toContain('[static] suite unit: exunit in ., 1 test file, 2 cases')
-    expect(text).toContain('[static] frameworks run only as a command suite (bbyu repo init): pytest (py/pytest.ini: pytest.ini)')
+    expect(text).toContain('[static] frameworks bbyu needs a command for (docs/COMMANDS.md, Your own test command): cargo-test (Cargo.toml: Cargo.toml)')
     expect(text).toMatch(/\[static\] unit +yes +yes +yes +yes +partial +yes +partial/)
     expect(text).toContain('[static] mutation: K needs a muex report or a mutants list (unit)')
     expect(text).toContain('[static] started by: mix test (.github/workflows/ci.yml:9)')
@@ -210,7 +215,7 @@ describe('bbyu triage on a repository it has never seen', () => {
       { level: 'partial', why: 'needs npx to run both arms' },
     ])
     const godot = await triage(copy('godot'), { runSuite: refuseRun, which: (t) => (t === 'godot4' ? '/opt/godot4' : null) })
-    expect(godot.matrix[0]!.cells).toMatchObject({ run: { level: 'yes' }, mutation: { level: 'yes', why: 'built-in GDScript mutator' }, ab: { level: 'yes' } })
+    expect(godot.matrix.find((m) => m.suite === 'game-gdunit')!.cells).toMatchObject({ run: { level: 'yes' }, mutation: { level: 'yes', why: 'built-in GDScript mutator' }, ab: { level: 'yes' } })
   })
 
   it('counts findings by category, rule and file, and lists the parse errors', async () => {
@@ -304,9 +309,9 @@ const SCHEMA: Schema = obj({
   found: obj({
     stacks: { type: 'array', items: obj({ lang: str, files: num, grammar: { type: 'boolean' } }) },
     frameworks: { type: 'array', items: obj({ name: str, supported: { type: 'boolean' }, cwd: str, evidence }) },
-    suites: { type: 'array', items: obj({ name: str, runner: { enum: ['exunit', 'gdunit4', 'playwright'] }, cwd: str, evidence, testFiles: num, cases: num }) },
+    suites: { type: 'array', items: obj({ name: str, runner: { enum: RUNNER_KINDS.filter((k) => k !== 'command') }, cwd: str, evidence, testFiles: num, cases: { type: ['number', 'null'] } }) },
     starters: { type: 'array', items: obj({ kind: { enum: ['ci', 'just', 'make', 'npm', 'script', 'harness'] }, file: str, line: { type: ['integer', 'null'] }, command: str }) },
-    reports: { type: 'array', items: obj({ file: str, format: { enum: ['junit', 'playwright-json', 'playwright-list', 'shard-times'] }, bytes: num, mtimeMs: num }) },
+    reports: { type: 'array', items: obj({ file: str, format: { enum: [...REPORT_FORMATS] }, bytes: num, mtimeMs: num }) },
     tools: { type: 'array', items: obj({ name: str, kind: { enum: ['linter', 'mutation'] }, ingested: { type: 'boolean' }, evidence }) },
   }),
   matrix: { type: 'array', items: obj({ suite: str, cells: obj({ run: cell, ingest: cell, rules: cell, lint: cell, mutation: cell, flakes: cell, ab: cell }) }) },

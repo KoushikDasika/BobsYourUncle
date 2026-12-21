@@ -1,17 +1,19 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, openSync, closeSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, openSync, closeSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CONTAINER_FULL, type BbyuConfig, type SuiteConfig, type VariantConfig } from '../core/config.js'
 import { gitDirty, gitHead, gitTreeHash } from '../core/git.js'
-import type { ReportFormat, RunEnvironment, RunPurpose, RunStatus } from '../core/model.js'
+import { isToolRunner, type ReportFormat, type RunEnvironment, type RunPurpose, type RunStatus, type ToolRunner } from '../core/model.js'
 import { parseReport } from '../ingest/index.js'
 import type { Store } from '../store/db.js'
 import { holdSuite } from './hold.js'
 import { createArgs, engineVersion, ensureImage, execContainer, type ContainerExec, type ContainerRun } from './container.js'
 import { hostMachine, resolveProfile, type AppliedProfile } from './profile.js'
 import { checkStarts, containerCgroup, procReader, startSampling, type CgroupTotals, type LoadSummary, type Sample, type SamplerOptions } from './sampler.js'
+import { shellQuote } from './quote.js'
+import { inContainer, MIX_WRAPPER, TOOLS, takingArgs, withFlags, type Tool } from './tools.js'
 
 export class RunError extends Error {
   override name = 'RunError'
@@ -31,10 +33,7 @@ export interface ResolvedCommand {
 
 const sub = (s: string, reportDir: string) => s.split('{report_dir}').join(reportDir)
 
-/** Quote for /bin/sh. */
-export function shellQuote(s: string): string {
-  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`
-}
+export { shellQuote }
 
 /** Substitute `{files}` and `{files:<fmt>}` in a run_files template. */
 export function substituteFiles(template: string, files: string[]): string {
@@ -73,7 +72,7 @@ function exceptFlags(suite: SuiteConfig, tests: readonly ExceptTest[]): string |
     }
     case 'gdunit4':
       return tests.map((t) => `-i ${shellQuote(`${t.file}:${t.name}`)}`).join(' ')
-    case 'command':
+    default:
       return null
   }
 }
@@ -87,7 +86,7 @@ function exceptCommand(name: string, suite: SuiteConfig, merged: VariantConfig, 
 
 /** Whether a suite can run a subset of its test files. */
 export function canRunFiles(suite: SuiteConfig, variant?: string): boolean {
-  return !!(variant && suite.variants[variant]?.run_files) || !!suite.run_files || suite.runner === 'exunit' || suite.runner === 'playwright'
+  return !!(variant && suite.variants[variant]?.run_files) || !!suite.run_files || suite.runner === 'exunit' || suite.runner === 'playwright' || isToolRunner(suite.runner)
 }
 
 /** The run command for a subset of files, a run without some tests, or a caller's template; `merged.run` otherwise. */
@@ -100,13 +99,97 @@ function runFor(name: string, suite: SuiteConfig, variant: string | undefined, m
   let run = merged.run
   if (files) {
     if (!canRunFiles(suite, variant)) throw new RunError(`suite ${name}: needs run_files to run single test files`)
-    run = substituteFiles(merged.run_files ?? `${merged.run ?? (suite.runner === 'exunit' ? 'mix test' : 'npx playwright test')} {files}`, files)
+    run = substituteFiles(merged.run_files ?? `${takingArgs(merged.run ?? (suite.runner === 'exunit' ? 'mix test' : 'npx playwright test'))} {files}`, files)
   }
   if (except?.length) {
     if (files) throw new RunError(`suite ${name}: a run without some tests runs the whole suite, not single files`)
     run = exceptCommand(name, suite, { ...merged, run }, except)
   }
   return run
+}
+
+const MIX_TEST = /(^|\s)mix test(\s|$)/
+
+type RunParts = { files?: string[]; seed?: number; except?: readonly ExceptTest[]; template?: string }
+type Merged = SuiteConfig & VariantConfig
+
+const subEnv = (env: Record<string, string>, reportDir: string) => Object.fromEntries(Object.entries(env).map(([k, x]) => [k, sub(x, reportDir)]))
+
+function oneSelection(name: string, o: RunParts): void {
+  if (o.except?.length && o.template !== undefined) throw new RunError(`suite ${name}: a command template cannot also leave tests out`)
+  if (o.except?.length && o.files) throw new RunError(`suite ${name}: a run without some tests runs the whole suite, not single files`)
+}
+
+/** The suite's own template for this run, if it has one: with its files or tests filled in, and none left to add. */
+function ownTemplate(merged: Merged, o: RunParts): string | undefined {
+  if (o.template !== undefined) return o.template
+  if (o.files) return merged.run_files
+  return o.except?.length ? merged.run_except : undefined
+}
+
+/**
+ * A runner bbyu knows the report flags of. A command that names the tool gets
+ * them at its end. One that does not (`just test`) gets them through the
+ * tool's own environment variable when it has one, else at its end too, and
+ * the recipe has to pass them on.
+ */
+function toolCommand(name: string, runner: ToolRunner, merged: Merged, reportDir: string, o: RunParts): ResolvedCommand {
+  oneSelection(name, o)
+  const tool = TOOLS[runner]
+  if (merged.format && merged.format !== tool.format) throw new RunError(`suite ${name}: ${runner} writes its own report; remove format`)
+  const own = ownTemplate(merged, o)
+  const base = own ?? merged.run ?? tool.run
+  const contained = inContainer(base)
+  const report = merged.report ? sub(merged.report, reportDir) : contained ? `${TREE_REPORTS}/${tool.file}` : path.join(reportDir, tool.file)
+  const env = subEnv(merged.env, reportDir)
+  const fill = (t: string) => sub(substituteTests(substituteFiles(t, o.files ?? []), o.except ?? []), reportDir)
+  const flags = tool.flags(report)
+  const chosen = own === undefined ? selection(name, tool, o) : ''
+  const done = (command: string, extra: Record<string, string> = {}): ResolvedCommand => ({ command, report, format: tool.format, env: { ...env, ...extra } })
+  if (!tool.argsEnv || contained) return done(`${fill(withFlags(base, flags))}${chosen && ` ${chosen}`}`)
+  const named = tool.word.test(base)
+  const args = [env[tool.argsEnv] ?? process.env[tool.argsEnv], flags, named ? '' : chosen]
+  return done(named && chosen ? `${takingArgs(fill(base))} ${chosen}` : fill(base), { [tool.argsEnv]: args.filter(Boolean).join(' ') })
+}
+
+/** Where a run in a container writes its report: in the suite's directory, which the container mounts, and out of git's sight. */
+const TREE_REPORTS = '.bbyu/run'
+
+/** The arguments that pick this run's files, or leave its tests out. */
+function selection(name: string, tool: Tool, o: RunParts): string {
+  if (o.files) return o.files.map(shellQuote).join(' ')
+  if (!o.except?.length) return ''
+  if (!tool.except) throw new RunError(`suite ${name}: needs run_except to run the suite without a test ({tests:<fmt>} with %n, %f or %t)`)
+  return tool.except(o.except)
+}
+
+/**
+ * An ExUnit command that reaches `mix test` through a recipe or a script: the
+ * `mix` first on its PATH adds the formatter and the arguments, so the recipe
+ * passes nothing on.
+ */
+function wrappedMix(name: string, merged: Merged, reportDir: string, o: RunParts): ResolvedCommand {
+  oneSelection(name, o)
+  if (inContainer(merged.run!)) throw new RunError(`suite ${name}: bbyu cannot add its formatter to \`mix test\` inside a container; set runner: command and the report the command writes (docs/COMMANDS.md, Your own test command)`)
+  const report = merged.report ? sub(merged.report, reportDir) : path.join(reportDir, 'exunit.xml')
+  const own = ownTemplate(merged, o)
+  const args = [
+    own === undefined && o.files ? o.files.map(shellQuote).join(' ') : '',
+    own === undefined && o.except?.length ? exceptFlags(merged, o.except)! : '',
+    o.seed === undefined ? '' : `--seed ${o.seed}`,
+  ]
+  return {
+    command: sub(substituteTests(substituteFiles(own ?? merged.run!, o.files ?? []), o.except ?? []), reportDir),
+    report,
+    format: 'junit',
+    env: {
+      ...subEnv(merged.env, reportDir),
+      BBYU_JUNIT_OUT: report,
+      BBYU_EXUNIT_FORMATTER: EXUNIT_SHIM,
+      BBYU_MIX_TEST_ARGS: args.filter(Boolean).join(' '),
+      PATH: `${MIX_WRAPPER}:${merged.env.PATH ?? process.env.PATH ?? ''}`,
+    },
+  }
 }
 
 /** Turn a suite (and optional variant) into the command bbyu runs, optionally for some test files only. */
@@ -117,6 +200,8 @@ export function resolveCommand(name: string, suite: SuiteConfig, variant: string
     v = suite.variants[variant]
   }
   const merged = { ...suite, ...v, env: { ...suite.env, ...(v as { env?: Record<string, string> }).env } }
+  if (isToolRunner(suite.runner)) return toolCommand(name, suite.runner, merged, reportDir, { files, except, template })
+  if (suite.runner === 'exunit' && merged.run !== undefined && !MIX_TEST.test(merged.run)) return wrappedMix(name, merged, reportDir, { files, seed, except, template })
   merged.run = runFor(name, suite, variant, merged, files, except, template)
   const env: Record<string, string> = {}
   for (const [k, x] of Object.entries(merged.env)) env[k] = sub(x, reportDir)
@@ -124,7 +209,6 @@ export function resolveCommand(name: string, suite: SuiteConfig, variant: string
   switch (suite.runner) {
     case 'exunit': {
       const run = merged.run ?? 'mix test'
-      if (!/(^|\s)mix test(\s|$)/.test(run)) throw new RunError(`suite ${name}: an exunit run command must contain "mix test" (got ${JSON.stringify(run)}); to run any other command, set runner: command and the report it writes (docs/COMMANDS.md, Your own test command)`)
       const report = merged.report ? sub(merged.report, reportDir) : path.join(reportDir, 'exunit.xml')
       const shim = `elixir -r ${shellQuote(EXUNIT_SHIM)} -S mix test --formatter Bbyu.Formatter --formatter ExUnit.CLIFormatter${seed === undefined ? '' : ` --seed ${seed}`}`
       return { command: sub(run, reportDir).replace(/(^|\s)mix test(?=\s|$)/, `$1${shim}`), report, format: 'junit', env: { ...env, BBYU_JUNIT_OUT: report } }
@@ -136,7 +220,7 @@ export function resolveCommand(name: string, suite: SuiteConfig, variant: string
       const report = path.join(reportDir, 'playwright.json')
       const namesJson = /--reporter[= ](\S*json\S*)/.test(run)
       return {
-        command: namesJson ? run : `${run} --reporter=list,json`,
+        command: namesJson ? run : `${takingArgs(run)} --reporter=list,json`,
         report,
         format,
         env: { PLAYWRIGHT_JSON_OUTPUT_NAME: report, ...env },
@@ -384,12 +468,31 @@ async function stopLeftovers(command: string | null, o: { cwd: string; env: Reco
   return `the suite's stop command ${r.timedOut ? `did not finish in ${STOP_SECONDS} s` : `failed (exit ${r.exitCode})`}: what the timed-out run started may still be running; see ${path.join(o.reportDir, 'stop.log')}`
 }
 
+/**
+ * Results of a run in a container name files as the container sees them
+ * (`/app/tests/a_test.php`): each becomes the longest end of its path that
+ * exists in the suite's directory.
+ */
+function inTree<T extends { file: string }>(results: T[], cwd: string): T[] {
+  const seen = new Map<string, string>()
+  const here = (file: string) => {
+    const parts = file.split('/').filter(Boolean)
+    const at = parts.findIndex((_, i) => existsSync(path.join(cwd, ...parts.slice(i))))
+    return at < 0 ? file : parts.slice(at).join('/')
+  }
+  return results.map((r) => {
+    if (!path.posix.isAbsolute(r.file)) return r
+    if (!seen.has(r.file)) seen.set(r.file, here(r.file))
+    return { ...r, file: seen.get(r.file)! }
+  })
+}
+
 /** The run's results. `before` is the report's stamp from before the run: a report the run did not write holds another run's results. */
 function readReport(report: string, format: ReportFormat, suite: string, cwd: string, before: string | null): { results: ReturnType<typeof parseReport>; reportError?: string } {
   if (!existsSync(report)) return { results: [], reportError: `no report at ${report}` }
   if (before !== null && stampOf(report) === before) return { results: [], reportError: `the run did not write ${report}: the report there is from an earlier run` }
   try {
-    return { results: parseReport(readFileSync(report, 'utf8'), format, suite, cwd) }
+    return { results: inTree(parseReport(readFileSync(report, 'utf8'), format, suite, cwd), cwd) }
   } catch (e) {
     return { results: [], reportError: (e as Error).message }
   }
@@ -559,6 +662,7 @@ function prepare(root: string, config: BbyuConfig, name: string, opts: RunOption
   mkdirSync(reportDir, { recursive: true })
   const cmd = resolveCommand(name, suite, opts.variant, reportDir, opts.files, opts.seed, opts.except, opts.template)
   const profile = opts.profile ?? (opts.onHost ? undefined : defaultProfile(root, config, cwd))
+  mkdirSync(path.dirname(path.resolve(cwd, cmd.report)), { recursive: true })
   const inner = opts.wrap ? opts.wrap(cmd.command, { cwd, reportDir }) : cmd.command
   return {
     tree,
@@ -602,10 +706,27 @@ function recordedCommand(root: string, p: Prepared, container: ContainerExec | n
   return containerCommand(p.inner, { ...profile, container: { ...profile.container, imageId: container?.imageId ?? null } }, { root, tree, cwd, reportDir, env })
 }
 
+/**
+ * Run the suite's `setup` in a worktree bbyu made, once: a fresh checkout has
+ * none of what git ignores (`vendor/`, `.venv/`). The mark lies in the
+ * worktree, so one made again is set up again.
+ */
+async function setUp(root: string, suite: SuiteConfig, name: string, p: Prepared): Promise<void> {
+  if (!suite.setup || path.resolve(p.tree) === path.resolve(root)) return
+  const mark = path.join(p.tree, '.bbyu', `setup-${name}`)
+  if (existsSync(mark)) return
+  const logFile = path.join(p.reportDir, 'setup.log')
+  const r = await execCommand(sub(suite.setup, p.reportDir), { cwd: p.cwd, env: p.cmd.env, timeoutSeconds: suite.timeout, logFile })
+  if (r.timedOut || r.exitCode !== 0) throw new RunError(`suite ${name}: setup ${r.timedOut ? `did not finish in ${suite.timeout} s` : `failed (exit ${r.exitCode})`} in ${p.tree}; see ${logFile}`)
+  mkdirSync(path.dirname(mark), { recursive: true })
+  writeFileSync(mark, '')
+}
+
 /** Run one suite once, record the conditions, ingest the report. */
 export async function runSuite(root: string, config: BbyuConfig, name: string, store: Store, opts: RunOptions = {}): Promise<RunOutcome> {
   const p = prepare(root, config, name, opts)
   const { tree, cwd, reportDir, cmd, profile } = p
+  await setUp(root, config.suites[name]!, name, p)
   const loadBefore = os.loadavg()[0]
   const startedAt = Date.now()
   const before = stampOf(p.report)

@@ -8,6 +8,7 @@ import { autoloadsOf, buildIndex, followable, importedNames, resPath, type Godot
 import { foreignTestLanguage, freeFile, isTestPath, languageOf, mapFiles, parseSource, releaseNodes } from '../lang/source.js'
 import { grammarDigest, hasSyntaxError, walk as walkTree } from '../lang/treesitter.js'
 import { noteGap } from '../core/gaps.js'
+import { isToolRunner } from '../core/model.js'
 import { allows } from '../rules/suppress.js'
 import { byPosition, lintParsed, settingsFor } from '../rules/engine.js'
 import { IDIOMS, RULE_NEED } from '../rules/idioms.js'
@@ -64,7 +65,8 @@ export function projectFiles(root: string): string[] {
 
 /** Test files a suite names: its `tests` globs under its `cwd`, and a Playwright suite's config. */
 function suiteFiles(files: string[], config: BbyuConfig): string[] | null {
-  const suites = Object.values(config.suites)
+  // A suite of a runner bbyu has no rules for says nothing about which files to lint.
+  const suites = Object.values(config.suites).filter((s) => !isToolRunner(s.runner))
   if (!suites.length) return null
   const out = new Set<string>()
   for (const s of suites) {

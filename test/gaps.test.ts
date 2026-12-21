@@ -161,12 +161,12 @@ describe('the gap record', () => {
 
   it('records a runner bbyu cannot run when init finds one', async () => {
     const root = tempDir('bbyu-gaps-init-')
-    writeFileSync(path.join(root, 'package.json'), JSON.stringify({ devDependencies: { vitest: '^3', '@playwright/test': '^1' } }))
-    writeFileSync(path.join(root, 'pytest.ini'), '[pytest]\n')
+    writeFileSync(path.join(root, 'package.json'), JSON.stringify({ devDependencies: { mocha: '^11', '@playwright/test': '^1' } }))
+    writeFileSync(path.join(root, 'go.mod'), 'module x\n')
     mkdirSync(path.join(root, 'web'))
     writeFileSync(path.join(root, 'web/package.json'), '{ not json')
     expect((await bbyu(root, 'init')).code).toBe(0)
-    expect(byKind(await gaps(root), 'unsupported-runner').map((g) => g.fingerprint)).toEqual(['unsupported-runner:pytest', 'unsupported-runner:vitest'])
+    expect(byKind(await gaps(root), 'unsupported-runner').map((g) => g.fingerprint)).toEqual(['unsupported-runner:go-test', 'unsupported-runner:mocha'])
   })
 
   it('keeps project text out of every fingerprint and detail (canary repository)', async () => {
@@ -176,7 +176,7 @@ describe('the gap record', () => {
       [`test/${C}_cart_test.exs`]: sleepyExs(`# bbyu:allow sleep fp: ${C} waits on a port`).replace('adds an item', C),
       [`${C}/test_${C}.py`]: `def test_${C}(): pass\n`,
       [`${C}.xml`]: `<testsuites><testsuite name="${C}" tests="2"><testcase name="${C}" classname="${C}"><${C}>${C}</${C}></testcase><testcase name="${C}2" classname="${C}" time="1"><failure message="${C}">${C}</failure></testcase></testsuite></testsuites>`,
-      'package.json': JSON.stringify({ name: C, devDependencies: { jest: '^29' } }),
+      'package.json': JSON.stringify({ name: C, devDependencies: { mocha: '^11' } }),
     })
     await bbyu(root, 'init')
     await bbyu(root, 'lint')

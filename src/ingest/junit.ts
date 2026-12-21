@@ -1,5 +1,5 @@
 import type { TestResult, TestStatus } from '../core/model.js'
-import { normalizePath } from '../core/glob.js'
+import { normalizePath, relativeTo } from '../core/glob.js'
 import { xmlEvents } from '../core/xml.js'
 
 export interface JunitOptions {
@@ -99,7 +99,7 @@ class JunitReader {
     this.results.push({
       suite: this.opts.suite,
       file: resolveFile(c.attrs, this.suiteStack.at(-1)?.attrs ?? {}, this.opts.stemExt ?? '.gd', this.opts.cwd),
-      case: c.attrs.name ?? '(unnamed)',
+      case: caseName(c.attrs),
       project: '',
       status: c.status,
       seconds: Number.isFinite(seconds) ? seconds : 0,
@@ -140,10 +140,18 @@ export function parseStamp(text: string | undefined): number | null {
 }
 
 /** A report's path, without GdUnit4's `res://` and relative to `cwd` when it lies under it. */
-function cleanPath(raw: string, cwd?: string): string {
-  const p = normalizePath(raw.replace(/^res:\/\//, ''))
-  const root = cwd ? `${normalizePath(cwd).replace(/\/$/, '')}/` : null
-  return root && p.startsWith(root) ? p.slice(root.length) : p
+const cleanPath = (raw: string, cwd?: string) => relativeTo(raw.replace(/^res:\/\//, ''), cwd)
+
+/**
+ * The case's name. pytest names a method alone and puts its class in
+ * `classname` (`tests.test_a.TestB`): with the class, as in pytest's own ids,
+ * two classes in one file keep their tests apart.
+ */
+function caseName(tc: Record<string, string>): string {
+  const name = tc.name ?? '(unnamed)'
+  if (!tc.file?.endsWith('.py') || !tc.classname) return name
+  const module = `${normalizePath(tc.file).replace(/\.py$/, '').replace(/\//g, '.')}.`
+  return tc.classname.startsWith(module) ? `${tc.classname.slice(module.length).replace(/\./g, '::')}::${name}` : name
 }
 
 function resolveFile(tc: Record<string, string>, ts: Record<string, string>, stemExt: string, cwd?: string): string {

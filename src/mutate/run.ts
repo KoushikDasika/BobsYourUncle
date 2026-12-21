@@ -47,6 +47,8 @@ export interface KillRunOptions {
 
 interface Baseline {
   passing: Set<number>
+  /** Every test the unmutated run reported. */
+  known: Set<number>
   fileSeconds: Map<string, number>
   overhead: number
 }
@@ -76,7 +78,7 @@ async function baseline(root: string, store: Store, o: KillRunOptions, tree: str
   const fileSeconds = new Map<string, number>()
   for (const r of rows) fileSeconds.set(r.file, (fileSeconds.get(r.file) ?? 0) + r.seconds)
   const passing = new Set([...statuses(store, run.runId)].filter(([, s]) => s === 'passed').map(([id]) => id))
-  return { passing, fileSeconds, overhead: runOverhead(run.wallSeconds, rows, o.config.suites[o.suite].workers) }
+  return { passing, known: new Set(rows.map((r) => Number(r.test_id))), fileSeconds, overhead: runOverhead(run.wallSeconds, rows, o.config.suites[o.suite].workers) }
 }
 
 /**
@@ -163,11 +165,14 @@ async function killOne(root: string, store: Store, o: KillRunOptions, tree: stri
       const run: RunOutcome = await runSuite(root, o.config, o.suite, store, { tree, variant: o.variant ?? undefined, files, purpose: 'mutant', timeoutSeconds, ...(o.except ? { except: o.except } : {}) })
       const stopped = stoppedRun(run, timeoutSeconds)
       if (stopped) return done(...stopped)
-      const seen = [...statuses(store, run.runId)].filter(([id]) => base.passing.has(id))
+      const all = [...statuses(store, run.runId)]
+      const seen = all.filter(([id]) => base.passing.has(id))
       ran?.push(...seen.map(([id]) => id))
       const { failing, killers } = killersIn(seen, o.unreliable)
       if (killers.length) return done('killed', killers)
       if (!failing && run.status === 'error' && run.exitCode !== 0) return done('killed', [], 'the suite failed without a report')
+      // pytest, Jest and Vitest report a file that does not import as an error of its own, and none of its tests.
+      if (!failing && all.some(([id, st]) => st === 'error' && !base.known.has(id))) return done('killed', [], 'a test file did not load')
     }
     return done('survived', [])
   } finally {

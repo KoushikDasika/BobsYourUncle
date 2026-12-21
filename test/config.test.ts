@@ -71,7 +71,7 @@ describe('parseConfig', () => {
   })
 
   it('rejects a bad runner, format and number', () => {
-    expect(errorOf(() => parseConfig('suites:\n  u:\n    runner: jest\n')).key).toBe('suites.u.runner')
+    expect(errorOf(() => parseConfig('suites:\n  u:\n    runner: mocha\n')).key).toBe('suites.u.runner')
     expect(errorOf(() => parseConfig('suites:\n  u:\n    runner: command\n    format: tap\n')).key).toBe('suites.u.format')
     expect(errorOf(() => parseConfig('ab: { reps: 0 }')).key).toBe('ab.reps')
     expect(errorOf(() => parseConfig('ab: { reps: 2.5 }')).key).toBe('ab.reps')

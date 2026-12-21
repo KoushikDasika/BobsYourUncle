@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { bbyu } from './helpers/cli.js'
 import { tempDir } from './helpers/tmp.js'
@@ -237,6 +237,21 @@ describe('a suite with its own command', () => {
     expect(existsSync(path.join(quick, 'stopped'))).toBe(false)
   })
 
+  it('sets a worktree up once, never the project itself', async () => {
+    const root = project('run: "cp in.xml r.xml", report: r.xml, setup: "echo x >> setups"')
+    writeFileSync(path.join(root, 'in.xml'), XML)
+    await run(root)
+    expect(existsSync(path.join(root, 'setups'))).toBe(false)
+    const tree = tempDir()
+    writeFileSync(path.join(tree, 'in.xml'), XML)
+    const store = new Store(root)
+    for (let i = 0; i < 2; i++) expect((await runSuite(root, loadConfig(root).config, 's', store, { tree })).status).toBe('passed')
+    expect(readFileSync(path.join(tree, 'setups'), 'utf8')).toBe('x\n')
+    const bad = project('run: "true", report: r.xml, setup: "exit 4"')
+    await expect(runSuite(bad, loadConfig(bad).config, 's', store, { tree: tempDir() })).rejects.toThrow(/setup failed \(exit 4\)/)
+    store.close()
+  })
+
   it('says when the stop command failed', async () => {
     const r = await run(project('run: "sleep 30", report: r.xml, timeout: 1, stop: "exit 3"'))
     expect(r.notes.join()).toContain("the suite's stop command failed (exit 3)")
@@ -254,8 +269,67 @@ describe('a suite with its own command', () => {
     expect(r.reportError).toContain('from an earlier run')
   })
 
-  it('points an ExUnit suite with another command to runner: command', () => {
-    const c = parseConfig('suites:\n  s: { runner: exunit, run: "just test" }\n')
-    expect(() => resolveCommand('s', c.suites.s!, undefined, '/r')).toThrow(/set runner: command and the report it writes/)
+  it('names files a container reports by the path in the suite directory', async () => {
+    const root = project('run: "cp in.xml r.xml", report: r.xml')
+    mkdirSync(path.join(root, 'tests'))
+    writeFileSync(path.join(root, 'tests/a_test.php'), '')
+    writeFileSync(path.join(root, 'in.xml'), '<testsuite name="s"><testcase file="/app/tests/a_test.php" name="ok" time="0.1"/><testcase file="/gone/b.php" name="b" time="0.1"/></testsuite>')
+    await run(root)
+    const store = new Store(root)
+    expect(store.tests('s').map((t) => t.file).sort()).toEqual(['/gone/b.php', 'tests/a_test.php'])
+    store.close()
+  })
+})
+
+describe('runners bbyu starts by name', () => {
+  const command = (suite: string, o: { files?: string[]; except?: { file: string; name: string }[]; template?: string } = {}) => {
+    const c = parseConfig(`suites:\n  s: { ${suite} }\n`)
+    return resolveCommand('s', c.suites.s!, undefined, '/r', o.files, undefined, o.except, o.template)
+  }
+
+  it('needs no command, report or format', () => {
+    expect(command('runner: vitest')).toEqual({ command: 'npx vitest run --reporter=default --reporter=json --outputFile.json=/r/vitest.json', report: '/r/vitest.json', format: 'jest-json', env: {} })
+    expect(command('runner: jest').command).toBe('npx jest --json --outputFile=/r/jest.json')
+    expect(command('runner: phpunit')).toMatchObject({ command: 'vendor/bin/phpunit --log-junit /r/phpunit.xml', format: 'junit' })
+    expect(command('runner: pytest')).toMatchObject({ command: 'pytest', report: '/r/pytest.xml', env: { PYTEST_ADDOPTS: expect.stringContaining('--junitxml=/r/pytest.xml') } })
+  })
+
+  it('puts files after the flags, and gives npm its separator', () => {
+    expect(command('runner: jest, run: npm test', { files: ['a b.test.js'] }).command).toBe("npm test -- --json --outputFile=/r/jest.json 'a b.test.js'")
+    expect(command('runner: jest, run: npm test -- --ci').command).toBe('npm test -- --ci --json --outputFile=/r/jest.json')
+    expect(command('runner: node-test, run_files: "node --test {files}"', { files: ['x.js'] }).command).toMatch(/^node --test --test-reporter=.* x\.js$/)
+    expect(command('runner: pytest, run: uv run pytest', { files: ['tests/test_a.py'] }).command).toBe('uv run pytest tests/test_a.py')
+  })
+
+  it('reaches pytest through a recipe, after the arguments the suite already sets', () => {
+    const r = command('runner: pytest, run: just test, env: { PYTEST_ADDOPTS: "-x" }', { files: ['tests/test_a.py'] })
+    expect(r.command).toBe('just test')
+    expect(r.env.PYTEST_ADDOPTS).toMatch(/^-x -o junit_family=xunit1 --junitxml=\/r\/pytest\.xml tests\/test_a\.py$/)
+  })
+
+  it('writes the report into the mounted directory when the command starts a container', () => {
+    const r = command('runner: pytest, run: docker compose run --rm app pytest', { files: ['tests/test_a.py'] })
+    expect(r).toMatchObject({ report: '.bbyu/run/pytest.xml', env: {} })
+    expect(r.command).toBe('docker compose run --rm app pytest -o junit_family=xunit1 --junitxml=.bbyu/run/pytest.xml tests/test_a.py')
+  })
+
+  it("leaves tests out with the runner's own flags, or asks for run_except", () => {
+    const except = [{ file: 'tests/ATest.php', name: 'testOk' }]
+    expect(command('runner: phpunit', { except }).command).toContain("--exclude-filter '/(^|\\\\)(ATest::testOk)$/'")
+    expect(command('runner: vitest', { except: [{ file: 'a.test.ts', name: 'g › ok' }] }).command).toContain("--testNamePattern='^(?!\\s*(g( > | )ok)$)'")
+    expect(command('runner: pytest', { except: [{ file: 't.py', name: 'TestB::test_x' }] }).command).toBe('pytest --deselect t.py::TestB::test_x')
+    expect(() => command('runner: node-test', { except })).toThrow(/needs run_except/)
+  })
+
+  it('refuses a format the runner does not write', () => {
+    expect(() => command('runner: vitest, format: junit')).toThrow(/vitest writes its own report; remove format/)
+  })
+
+  it('starts ExUnit through a recipe with a mix that adds the formatter', () => {
+    const r = command('runner: exunit, run: just test', { files: ['test/a_test.exs'] })
+    expect(r.command).toBe('just test')
+    expect(r.env).toMatchObject({ BBYU_MIX_TEST_ARGS: 'test/a_test.exs', BBYU_JUNIT_OUT: '/r/exunit.xml', BBYU_EXUNIT_FORMATTER: EXUNIT_SHIM })
+    expect(existsSync(path.join(r.env.PATH!.split(':')[0]!, 'mix'))).toBe(true)
+    expect(() => command('runner: exunit, run: docker compose run app just test')).toThrow(/inside a container/)
   })
 })

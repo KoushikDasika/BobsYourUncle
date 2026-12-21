@@ -17,8 +17,9 @@ agents guards against slow, shared or weakened tests. It pairs with
 - **Explain flakes.** Provoke each cause class, keep a command that reproduces
   the failure, and verify the fix.
 
-It runs ExUnit, GdUnit4 and Playwright suites, and stores runs from any runner
-that writes JUnit XML (`bbyu suite ingest`).
+It runs ExUnit, Playwright, Vitest, Jest, pytest, PHPUnit, `node --test` and
+GdUnit4 suites, started directly, by a `just` or `make` recipe, or in Docker
+([your own test command](docs/COMMANDS.md#your-own-test-command)).
 
 ## Quick start
 
@@ -36,9 +37,6 @@ bbyu lint                                     # findings in the test code
 bbyu ab --suite unit --a HEAD --b WORKTREE    # is my change faster at the same quality?
 bbyu check --new                              # the gate: exit 1 on new high or medium findings
 ```
-
-Any test command works: a `just` or `make` recipe, `docker compose`, pytest. See
-[Your own test command](docs/COMMANDS.md#your-own-test-command).
 
 `bbyu triage` needs no config and starts no test. State lives in `.bbyu/`
 (git-ignored; `bbyu repo init` and `bbyu triage` add it to `.git/info/exclude`).

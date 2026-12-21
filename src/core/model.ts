@@ -2,11 +2,16 @@
 
 export type TestStatus = 'passed' | 'failed' | 'skipped' | 'error'
 
-export type ReportFormat = 'junit' | 'playwright-json' | 'playwright-list' | 'shard-times'
-export const REPORT_FORMATS: readonly ReportFormat[] = ['junit', 'playwright-json', 'playwright-list', 'shard-times']
+export type ReportFormat = 'junit' | 'jest-json' | 'playwright-json' | 'playwright-list' | 'shard-times'
+export const REPORT_FORMATS: readonly ReportFormat[] = ['junit', 'jest-json', 'playwright-json', 'playwright-list', 'shard-times']
 
-export type RunnerKind = 'exunit' | 'gdunit4' | 'playwright' | 'command'
-export const RUNNER_KINDS: readonly RunnerKind[] = ['exunit', 'gdunit4', 'playwright', 'command']
+/** Runners bbyu starts and reads with nothing but their name (src/runners/tools.ts); it has no lint rules for their tests. */
+export const TOOL_RUNNERS = ['pytest', 'vitest', 'jest', 'phpunit', 'node-test'] as const
+export type ToolRunner = (typeof TOOL_RUNNERS)[number]
+export const isToolRunner = (name: string): name is ToolRunner => (TOOL_RUNNERS as readonly string[]).includes(name)
+
+export type RunnerKind = 'exunit' | 'gdunit4' | 'playwright' | ToolRunner | 'command'
+export const RUNNER_KINDS: readonly RunnerKind[] = ['exunit', 'gdunit4', 'playwright', ...TOOL_RUNNERS, 'command']
 
 /** One parsed test result, whatever report it came from. */
 export interface TestResult {

@@ -37,6 +37,13 @@ export function normalizePath(p: string): string {
   return p.replace(/\\/g, '/').replace(/^\.\//, '')
 }
 
+/** `file` relative to `dir` when it is an absolute path under it; normalised as it is otherwise. */
+export function relativeTo(file: string, dir?: string): string {
+  const p = normalizePath(file)
+  const root = dir ? `${normalizePath(dir).replace(/\/$/, '')}/` : null
+  return root && p.startsWith(root) ? p.slice(root.length) : p
+}
+
 export function matchGlob(glob: string, file: string): boolean {
   return globToRegExp(normalizePath(glob)).test(normalizePath(file))
 }

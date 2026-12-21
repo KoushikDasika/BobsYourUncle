@@ -191,7 +191,7 @@ function storeStrings(store: Store): string[] {
 
 /** bbyu's own words in a config: enumerations and keys, which may appear. */
 const CONFIG_WORDS = new Set([
-  'exunit', 'gdunit4', 'playwright', 'command', 'junit', 'playwright-json', 'host', 'container', 'docker', 'podman', 'none', 'all', 'busy', 'software',
+  'exunit', 'gdunit4', 'playwright', 'command', 'pytest', 'vitest', 'jest', 'phpunit', 'node-test', 'junit', 'jest-json', 'playwright-json', 'host', 'container', 'docker', 'podman', 'none', 'all', 'busy', 'software',
   'on', 'off', 'recommended', 'strict', 'all', 'static', 'measured', 'true', 'false', 'elixir', 'gdscript', 'javascript', 'typescript', 'work',
 ])
 

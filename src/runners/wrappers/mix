@@ -1,0 +1,13 @@
+#!/bin/sh
+# bbyu puts this directory first on PATH when an ExUnit suite's command does not
+# say `mix test` itself (`just test`): `mix test` runs with bbyu's formatter and
+# the arguments in BBYU_MIX_TEST_ARGS (shell-quoted); any other task runs as is.
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+PATH=$(printf %s "$PATH" | tr ':' '\n' | grep -vxF -- "$here" | paste -sd: -)
+export PATH
+if [ "$1" = test ]; then
+  shift
+  eval "set -- \"\$@\" $BBYU_MIX_TEST_ARGS"
+  exec elixir -r "$BBYU_EXUNIT_FORMATTER" -S mix test --formatter Bbyu.Formatter --formatter ExUnit.CLIFormatter "$@"
+fi
+exec mix "$@"

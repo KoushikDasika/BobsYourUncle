@@ -272,4 +272,35 @@ describe('JUnit from other runners', () => {
     expect(files(xml('/w/b/app'), '/w/b/app/')).toEqual(['test/a.test.js'])
     expect(files(xml('/w/a/app2'), '/w/a/app')).toEqual(['/w/a/app2/test/a.test.js'])
   })
+
+  it("keeps apart two pytest classes with a test of the same name", () => {
+    const tc = (cls: string) => `<testcase classname="${cls}" name="test_x" file="tests/test_a.py" time="0.1"/>`
+    const r = parseReport(`<testsuites><testsuite name="pytest">${tc('tests.test_a.TestA')}${tc('tests.test_a.TestB')}${tc('tests.test_a')}</testsuite></testsuites>`, 'junit', 's')
+    expect(r.map((x) => [x.case, x.attempt])).toEqual([['TestA::test_x', 1], ['TestB::test_x', 1], ['test_x', 1]])
+  })
+})
+
+describe('the Jest and Vitest JSON report', () => {
+  const doc = (testResults: unknown[]) => JSON.stringify({ numTotalTests: 1, testResults })
+
+  it('reads titles, files, times, statuses and failures', () => {
+    const text = doc([{
+      name: '/w/app/test/a.test.ts', status: 'failed',
+      assertionResults: [
+        { ancestorTitles: ['g'], title: 'ok', status: 'passed', duration: 20, startAt: 1000 },
+        { ancestorTitles: ['g'], title: 'bad', status: 'failed', duration: 5, failureMessages: ['Error: 1 is not 2\n  at x'] },
+        { ancestorTitles: [], title: 'later', status: 'todo', duration: null },
+      ],
+    }])
+    expect(parseReport(text, 'jest-json', 's', '/w/app')).toMatchObject([
+      { file: 'test/a.test.ts', case: 'g › ok', status: 'passed', seconds: 0.02, startMs: 1000 },
+      { case: 'g › bad', status: 'failed', message: 'Error: 1 is not 2' },
+      { case: 'later', status: 'skipped', seconds: 0 },
+    ])
+  })
+
+  it('reports a file that did not load as an error, not as nothing', () => {
+    expect(parseReport(doc([{ name: 'a.test.ts', status: 'failed', message: 'Cannot find module', assertionResults: [] }]), 'jest-json', 's')).toMatchObject([{ file: 'a.test.ts', case: '(file did not load)', status: 'error', message: 'Cannot find module' }])
+    expect(() => parseReport('{}', 'jest-json', 's')).toThrow(ParseError)
+  })
 })

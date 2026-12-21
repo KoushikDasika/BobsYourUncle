@@ -7,10 +7,10 @@
  */
 import { type Dirent, closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs'
 import path from 'node:path'
-import type { ReportFormat } from './model.js'
+import type { ReportFormat, ToolRunner } from './model.js'
 import { noteGap } from './gaps.js'
 
-export type SupportedRunner = 'exunit' | 'gdunit4' | 'playwright'
+export type SupportedRunner = 'exunit' | 'gdunit4' | 'playwright' | ToolRunner
 
 export interface DetectedSuite {
   name: string
@@ -107,13 +107,50 @@ function packageDeps(dir: string): Set<string> {
 }
 
 /** JavaScript test runners bbyu has no runner for, by package name. */
-const JS_RUNNERS = ['jest', 'vitest', 'mocha', 'ava', 'cypress', 'jasmine', 'tap', 'uvu']
+const JS_RUNNERS = ['mocha', 'ava', 'cypress', 'jasmine', 'tap', 'uvu']
 
-/** Runners bbyu has no backend for, by the file that announces them; `has` narrows by content. */
-const RUNNER_FILES: readonly { name: string; file: string; has?: RegExp }[] = [
+interface RunnerFile {
+  name: string
+  file: string
+  has?: RegExp
+}
+
+/** Runners bbyu starts by name (src/runners/tools.ts), by the file that announces them; `has` narrows by content. */
+const TOOL_FILES: readonly (RunnerFile & { name: ToolRunner })[] = [
   { name: 'pytest', file: 'pytest.ini' },
   { name: 'pytest', file: 'conftest.py' },
-  { name: 'pytest', file: 'pyproject.toml', has: /^\[tool\.pytest/m },
+  { name: 'pytest', file: 'pyproject.toml', has: /^\[tool\.pytest|["']pytest\b|^pytest\s*=/m },
+  { name: 'pytest', file: 'requirements.txt', has: /^pytest\b/m },
+  { name: 'pytest', file: 'requirements-dev.txt', has: /^pytest\b/m },
+  { name: 'phpunit', file: 'phpunit.xml' },
+  { name: 'phpunit', file: 'phpunit.xml.dist' },
+  { name: 'phpunit', file: 'composer.json', has: /"(phpunit\/phpunit|pestphp\/pest)"/ },
+]
+
+/** The first file per runner that announces it here. */
+function filesHere(files: readonly RunnerFile[], dir: string, names: string[], rel: string): Framework[] {
+  const out: Framework[] = []
+  for (const r of files) {
+    if (!names.includes(r.file) || out.some((f) => f.name === r.name)) continue
+    if (r.has && !r.has.test(readText(path.join(dir, r.file)))) continue
+    out.push({ name: r.name, supported: false, cwd: rel, evidence: { file: join(rel, r.file), what: r.has ? `${r.file} names ${r.name}` : r.file } })
+  }
+  return out
+}
+
+/** Vitest and Jest by dependency, `node --test` by script. */
+function jsTools(dir: string, rel: string): Framework[] {
+  const file = join(rel, 'package.json')
+  const deps = packageDeps(dir)
+  const out: Framework[] = (['jest', 'vitest'] as const).filter((r) => deps.has(r)).map((name) => ({ name, supported: true, cwd: rel, evidence: { file, what: `dependency ${name}` } }))
+  const scripts = jsonOf<{ scripts?: Record<string, string> }>(path.join(dir, 'package.json'))?.scripts ?? {}
+  const nodeTest = Object.entries(scripts).find(([, v]) => /\bnode\s+(?:[^|;&]*\s)?--test\b/.test(v))
+  if (nodeTest) out.push({ name: 'node-test', supported: true, cwd: rel, evidence: { file, what: `script ${nodeTest[0]} runs node --test` } })
+  return out
+}
+
+/** Runners bbyu has no backend for. */
+const RUNNER_FILES: readonly RunnerFile[] = [
   { name: 'go-test', file: 'go.mod' },
   { name: 'cargo-test', file: 'Cargo.toml' },
   { name: 'rspec', file: '.rspec' },
@@ -130,22 +167,16 @@ function supportedHere(dir: string, names: string[], rel: string): Framework[] {
   if (names.includes('project.godot') && existsSync(path.join(dir, 'addons', 'gdUnit4'))) out.push({ name: 'gdunit4', supported: true, cwd: rel, evidence: { file: join(rel, 'addons/gdUnit4'), what: 'project.godot with addons/gdUnit4' } })
   const pw = names.find((n) => PW_CONFIGS.includes(n))
   if (pw) out.push({ name: 'playwright', supported: true, cwd: rel, evidence: { file: join(rel, pw), what: 'Playwright config' } })
+  for (const f of filesHere(TOOL_FILES, dir, names, rel)) out.push({ ...f, supported: true })
+  if (names.includes('package.json')) out.push(...jsTools(dir, rel))
   return out
 }
 
 function unsupportedHere(dir: string, names: string[], rel: string): Framework[] {
-  const out: Framework[] = []
-  for (const r of RUNNER_FILES) {
-    if (!names.includes(r.file) || out.some((f) => f.name === r.name)) continue
-    if (r.has && !r.has.test(readText(path.join(dir, r.file)))) continue
-    out.push({ name: r.name, supported: false, cwd: rel, evidence: { file: join(rel, r.file), what: r.has ? `${r.file} names ${r.name}` : r.file } })
-  }
+  const out = filesHere(RUNNER_FILES, dir, names, rel)
   if (names.includes('package.json')) {
     const deps = packageDeps(dir)
     for (const r of JS_RUNNERS) if (deps.has(r)) out.push({ name: r, supported: false, cwd: rel, evidence: { file: join(rel, 'package.json'), what: `dependency ${r}` } })
-    const scripts = jsonOf<{ scripts?: Record<string, string> }>(path.join(dir, 'package.json'))?.scripts ?? {}
-    const nodeTest = Object.entries(scripts).find(([, v]) => /\bnode\s+(?:[^|;&]*\s)?--test\b/.test(v))
-    if (nodeTest) out.push({ name: 'node-test', supported: false, cwd: rel, evidence: { file: join(rel, 'package.json'), what: `script ${nodeTest[0]} runs node --test` } })
   }
   if (names.includes('project.godot') && existsSync(path.join(dir, 'addons', 'gut'))) out.push({ name: 'gut', supported: false, cwd: rel, evidence: { file: join(rel, 'addons/gut'), what: 'project.godot with addons/gut' } })
   return out
@@ -158,7 +189,7 @@ export function detectFrameworks(root: string, depth = DETECT_DEPTH): Framework[
   return found
 }
 
-const SUFFIX: Record<SupportedRunner, string> = { exunit: 'unit', gdunit4: 'gdunit', playwright: 'e2e' }
+const SUFFIX: Record<SupportedRunner, string> = { exunit: 'unit', gdunit4: 'gdunit', playwright: 'e2e', pytest: 'pytest', vitest: 'vitest', jest: 'jest', phpunit: 'phpunit', 'node-test': 'node-test' }
 
 /** The suites bbyu would configure: one per supported framework. */
 export function suitesOf(frameworks: readonly Framework[]): DetectedSuite[] {
@@ -171,7 +202,7 @@ export function suitesOf(frameworks: readonly Framework[]): DetectedSuite[] {
     })
 }
 
-/** Look for ExUnit, GdUnit4 and Playwright projects up to `depth` directories down. */
+/** Look for projects with a runner bbyu starts up to `depth` directories down. */
 export function detectSuites(root: string, depth = DETECT_DEPTH): DetectedSuite[] {
   return suitesOf(detectFrameworks(root, depth))
 }
@@ -182,7 +213,7 @@ export function noteUnsupported(frameworks: readonly Framework[], by: string): v
 }
 
 /** A command line that runs tests. */
-const TEST_COMMAND = /\b(mix test|playwright test|pytest|go test|cargo test|rspec|jest|vitest|npm (run )?test|pnpm (run )?test|yarn test|GdUnitCmdTool|gdUnit4|runtest\.sh|run\.sh)\b/
+const TEST_COMMAND = /\b(mix test|playwright test|pytest|go test|cargo test|rspec|jest|vitest|npm (run )?test|pnpm (run )?test|yarn test|phpunit|artisan test|pest|GdUnitCmdTool|gdUnit4|runtest\.sh|run\.sh)\b/
 
 function ciStarters(root: string): Starter[] {
   const out: Starter[] = []
@@ -269,9 +300,10 @@ function reportFormat(file: string, rel: string, size: number): ReportFormat | n
   if (name === 'shard_times.txt') return 'shard-times'
   if (size > REPORT_MAX_BYTES) return null
   if (name.endsWith('.xml')) return /<testsuites?[\s>]/.test(head(file, 4096)) ? 'junit' : null
-  if (name.endsWith('.json') && /(test-results|playwright-report|report|result)/i.test(rel)) {
+  if (name.endsWith('.json') && /(test-results|playwright-report|report|result|jest|vitest)/i.test(rel)) {
     try {
-      const doc = JSON.parse(readFileSync(file, 'utf8')) as { suites?: unknown; config?: unknown }
+      const doc = JSON.parse(readFileSync(file, 'utf8')) as { suites?: unknown; config?: unknown; testResults?: unknown; numTotalTests?: unknown }
+      if (Array.isArray(doc.testResults) && doc.numTotalTests !== undefined) return 'jest-json'
       return Array.isArray(doc.suites) && doc.config ? 'playwright-json' : null
     } catch {
       return null

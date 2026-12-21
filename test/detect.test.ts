@@ -21,7 +21,7 @@ describe('detectFrameworks', () => {
     expect(f.map((x) => [x.name, x.supported, x.cwd, x.evidence])).toEqual([
       ['exunit', true, '.', { file: 'mix.exs', what: 'mix.exs with a test/ directory' }],
       ['playwright', true, 'e2e', { file: 'e2e/playwright.config.js', what: 'Playwright config' }],
-      ['pytest', false, 'py', { file: 'py/pytest.ini', what: 'pytest.ini' }],
+      ['pytest', true, 'py', { file: 'py/pytest.ini', what: 'pytest.ini' }],
     ])
   })
 
@@ -29,19 +29,21 @@ describe('detectFrameworks', () => {
     const root = copy('godot')
     const f = detectFrameworks(root)
     expect(f.map((x) => [x.name, x.supported, x.cwd])).toEqual([
-      ['vitest', false, '.'],
-      ['node-test', false, '.'],
+      ['vitest', true, '.'],
+      ['node-test', true, '.'],
       ['gdunit4', true, 'game'],
       ['playwright', true, 'game/e2e'],
     ])
     expect(f.find((x) => x.name === 'node-test')!.evidence).toEqual({ file: 'package.json', what: 'script test runs node --test' })
     // tests/fixtures/old_project/mix.exs is a project a test builds on, not a suite.
     expect(detectSuites(root)).toEqual([
+      { name: 'vitest', runner: 'vitest', cwd: '.' },
+      { name: 'node-test', runner: 'node-test', cwd: '.' },
       { name: 'game-gdunit', runner: 'gdunit4', cwd: 'game' },
       { name: 'game-e2e-e2e', runner: 'playwright', cwd: 'game/e2e' },
     ])
     // Deep enough for a game's e2e directory in a monorepo, not deeper than asked.
-    expect(suitesOf(detectFrameworks(root, 1)).map((s) => s.name)).toEqual(['game-gdunit'])
+    expect(suitesOf(detectFrameworks(root, 1)).map((s) => s.name)).toEqual(['vitest', 'node-test', 'game-gdunit'])
   })
 
   it('reads the content of manifests that only sometimes mean a runner', () => {
@@ -65,7 +67,7 @@ describe('detectFrameworks', () => {
       const root = copy(name)
       takeGaps()
       expect(initProject(root).suites).toEqual(detectSuites(root))
-      if (name === 'godot') expect(takeGaps().map((g) => `${g.kind}:${g.key}`)).toEqual(['unsupported-runner:vitest', 'unsupported-runner:node-test'])
+      expect(takeGaps()).toEqual([])
     }
   })
 })
@@ -161,32 +163,29 @@ describe('detectTools and detectStacks', () => {
   })
 })
 
-describe('init with commands', () => {
-  it('writes a command suite for pytest, Vitest and node --test, and lists the project\'s own test commands', () => {
+describe('init for runners bbyu starts by name', () => {
+  it("names the runner and says nothing of reports, and lists the project's own test commands", () => {
     const root = tempDir()
-    for (const d of ['py', 'web', 'node']) mkdirSync(path.join(root, d))
+    for (const d of ['py', 'web', 'node', 'php']) mkdirSync(path.join(root, d))
     writeFileSync(path.join(root, 'justfile'), 'test:\n    pytest\n')
-    writeFileSync(path.join(root, 'py/pytest.ini'), '[pytest]\n')
+    writeFileSync(path.join(root, 'py/requirements.txt'), 'flask\npytest==9\n')
     writeFileSync(path.join(root, 'web/package.json'), '{"devDependencies":{"vitest":"5"}}')
     writeFileSync(path.join(root, 'node/package.json'), '{"scripts":{"test":"node --test"}}')
+    writeFileSync(path.join(root, 'php/composer.json'), '{"require-dev":{"phpunit/phpunit":"^13"}}')
     const r = initProject(root)
-    expect(r.commands.map((s) => `${s.name}:${s.cwd}`).sort()).toEqual(['node-node-test:node', 'py-pytest:py', 'web-vitest:web'])
+    expect(r.suites.map((s) => `${s.name}:${s.runner}`).sort()).toEqual(['node-node-test:node-test', 'php-phpunit:phpunit', 'py-pytest:pytest', 'web-vitest:vitest'])
     const text = readFileSync(r.file, 'utf8')
     expect(text).toContain('#   just test   (justfile:1)')
-    const { suites } = loadConfig(root).config
-    for (const s of Object.values(suites)) {
-      expect(s.runner).toBe('command')
-      expect(s.run).toContain(s.report)
-      expect(s.run_files).toBe(`${s.run} {files}`)
-    }
-    takeGaps()
+    expect(text).not.toMatch(/junit|report:|format:/i)
+    expect(Object.keys(loadConfig(root).config.suites)).toHaveLength(4)
+    expect(takeGaps()).toEqual([])
   })
 
-  it('writes no suite for a framework that needs an extra package to write a report', () => {
+  it('writes no suite for a runner it cannot start', () => {
     const root = tempDir()
     writeFileSync(path.join(root, 'go.mod'), 'module x\n')
-    expect(initProject(root)).toMatchObject({ suites: [], commands: [] })
+    expect(initProject(root).suites).toEqual([])
     expect(loadConfig(root).config.suites).toEqual({})
-    takeGaps()
+    expect(takeGaps().map((g) => g.key)).toEqual(['go-test'])
   })
 })
