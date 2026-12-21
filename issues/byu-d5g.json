@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T22:42:06Z",
+  "description": "### Why\nThe user wants a real executable to put on the PATH, not `node bin/bbyu.js` behind an alias (2026-12-21).\n\n### What\n- pnpm build also writes dist/bbyu: one file with Node, bbyu and its own files (grammars, the ExUnit formatter, probe scripts) inside, built with node --build-sea.\n- bbyu's own files are found through one module; the executable unpacks them once into a cache directory.\n- Hooks and background runs start the executable itself.\n- README: build, then copy dist/bbyu onto the PATH.\n\n### Acceptance\nThe built file, copied elsewhere and run with no repo beside it, passes: --version, lint on a fixture, a suite run, and an ExUnit run.",
+  "id": "byu-d5g",
+  "labels": [],
+  "priority": 1,
+  "status": "open",
+  "title": "pnpm build makes a standalone bbyu executable",
+  "type": "feature",
+  "updated_at": "2026-12-21T22:42:06Z"
+}
