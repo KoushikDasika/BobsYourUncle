@@ -1,5 +1,6 @@
 import type { Node } from '../lang/treesitter.js'
 import { asserts, balanced, bindablePort, callsIn, copiedConstants, copiedMessage, expandNames, fileCalls, floatMessage, fractionalFloat, halving, keyword, layerViolations, literalCount, localPort, matching, mentions, num, report, strings, taintedNames, tightMessage } from './common.js'
+import { quarantineReports } from './quarantine.js'
 import { calls, descendants, hooks, stringValue, testCases, type Call } from './syntax.js'
 import type { Report, RuleContext, RuleImpl } from './types.js'
 
@@ -683,7 +684,26 @@ const racyAssert = rule(
   ],
 )
 
-export const ELIXIR_RULES: RuleImpl[] = [serialOnly, globalState, sleep, wallClock, unseededRandom, fsOutsideTmp, network, subprocess, sharedSetup, noAssert, weakAssert, generatedCount, layerImport, changeDetector, skipped, floatEquality, unorderedAssert, fixedPort, tightTimeout, racyAssert]
+const quarantine = rule(
+  'quarantine',
+  ({ file, options }) => quarantineReports(file, options),
+  [
+    { code: 'defmodule MyApp.SyncTest do\n  use ExUnit.Case, async: true\n\n  @tag quarantine: "APP-412 until 2027-01-15"\n  test "syncs the inbox" do\n    assert Sync.run() == :ok\n  end\nend\n', options: { today: '2026-12-01' } },
+  ],
+  [
+    {
+      code: 'defmodule MyApp.SyncTest do\n  use ExUnit.Case, async: true\n\n  @tag :quarantine\n  test "syncs the inbox" do\n    assert Sync.run() == :ok\n  end\n\n  @tag quarantine: "APP-412"\n  test "syncs the outbox" do\n    assert Sync.push() == :ok\n  end\n\n  @tag quarantine: "APP-413 until 2026-11-30"\n  test "syncs drafts" do\n    assert Sync.drafts() == :ok\n  end\nend\n',
+      options: { today: '2026-12-01' },
+      errors: [
+        { line: 4, message: 'The quarantine `@tag :quarantine` names no ticket, so nobody owns the fix.' },
+        { line: 9, message: 'The quarantine `@tag quarantine: "APP-412"` has no expiry date, so it never ends.' },
+        { line: 14, message: 'The quarantine `@tag quarantine: "APP-413 until 2026-11-30"` expired on 2026-11-30.' },
+      ],
+    },
+  ],
+)
+
+export const ELIXIR_RULES: RuleImpl[] = [serialOnly, globalState, sleep, wallClock, unseededRandom, fsOutsideTmp, network, subprocess, sharedSetup, noAssert, weakAssert, generatedCount, layerImport, changeDetector, skipped, floatEquality, unorderedAssert, fixedPort, tightTimeout, racyAssert, quarantine]
 
 /** For the project index: which Elixir calls assert. */
 export const elixirIsAssert = isAssert

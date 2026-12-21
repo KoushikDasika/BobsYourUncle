@@ -7,7 +7,7 @@ import type { Lang, ParsedFile, Severity } from './types.js'
  * because a removed assertion leaves no trace in the final file.
  */
 
-export type WeakenedKind = 'assert-removed' | 'matcher-loosened' | 'skip-added' | 'timeout-raised' | 'test-deleted' | 'expected-changed'
+export type WeakenedKind = 'assert-removed' | 'matcher-loosened' | 'skip-added' | 'timeout-raised' | 'test-deleted' | 'expected-changed' | 'sleep-added' | 'serial-made'
 
 export interface WeakenedEvent {
   rule: 'weakened'
@@ -48,6 +48,8 @@ const SEVERITY: Record<WeakenedKind, Severity> = {
   'test-deleted': 'high',
   'timeout-raised': 'medium',
   'expected-changed': 'medium',
+  'sleep-added': 'medium',
+  'serial-made': 'medium',
 }
 
 const FIX: Record<WeakenedKind, string> = {
@@ -57,7 +59,12 @@ const FIX: Record<WeakenedKind, string> = {
   'timeout-raised': 'Find what got slower or flakier (`bbyu ledger`) and fix that; a larger limit hides it.',
   'test-deleted': 'Keep the test unless a kill matrix shows the remaining tests catch the same bugs (`bbyu mutate`); delete it together with the code it covers.',
   'expected-changed': 'Check the new expected value against the requirement, not against what the new code returns.',
+  'sleep-added': 'Wait for the event itself (`assert_receive`, `await_signal_on`, a web-first `expect`); a fixed sleep is too short on a loaded machine and hides the race.',
+  'serial-made': 'Find the state the tests share and give each its own (a sandbox checkout, a fixture, a temp directory); running them one at a time hides the race.',
 }
+
+/** Calls that wait a fixed time: `Process.sleep`, `:timer.sleep`, `create_timer`, `await_millis`, `OS.delay_msec`, `waitForTimeout`, a `setTimeout` promise. */
+const SLEEPS = new Set(['sleep', 'create_timer', 'await_millis', 'delay_msec', 'delay_usec', 'waitForTimeout', 'setTimeout'])
 
 const MARK_WORD: Record<string, string> = { skip: 'skipped', fixme: 'marked fixme, so it is skipped', fail: 'marked as expected to fail', only: 'marked only, so every other test in its file stops running' }
 
@@ -68,11 +75,6 @@ const multiset = (xs: string[]) => xs.reduce((m, x) => m.set(x, (m.get(x) ?? 0) 
 const lineOf = (a: { node: { startPosition: { row: number } } }) => a.node.startPosition.row + 1
 const code = (s: string) => `\`${s.length > 80 ? `${s.slice(0, 77)}...` : s}\``
 
-/**
- * Every weakening in a change, in file and line order. `excludes` holds the tags
- * the run already excludes (ExUnit's `test_helper.exs`) when that file is not
- * part of the change.
- */
 /** Assertions a case gained, and every assertion of a new case: a removed one that shows up here moved. */
 function buildPool(pairs: ReturnType<typeof matchCases>[]): Pool {
   const pool: Pool = { texts: new Map(), subjects: new Map() }
@@ -106,7 +108,12 @@ function diffAssertions(before: Assertion[], after: Assertion[]): { removed: Ass
   return { removed, added }
 }
 
-export function weakened(changes: TestFileChange[], excludes: ReadonlySet<string> = new Set()): WeakenedEvent[] {
+/**
+ * Every weakening in a change, in file and line order. `excludes` holds the tags
+ * the run already excludes (ExUnit's `test_helper.exs`) when that file is not
+ * part of the change. `hiding` adds a sleep added and a module turned serial.
+ */
+export function weakened(changes: TestFileChange[], excludes: ReadonlySet<string> = new Set(), opts: { hiding?: boolean } = {}): WeakenedEvent[] {
   const views = changes.map((c) => ({ change: c, before: c.before ? fileView(c.before) : null, after: c.after ? fileView(c.after) : null }))
   const pairs = views.map((v) => matchCases(v.before?.cases ?? [], v.after?.cases ?? []))
   const pool = buildPool(pairs)
@@ -131,8 +138,21 @@ export function weakened(changes: TestFileChange[], excludes: ReadonlySet<string
     }
     fileWide((v.change.after ?? v.change.before)!.lang, v.before, v.after, excluded, ev)
   })
-  return out.sort((x, y) => (x.file < y.file ? -1 : x.file > y.file ? 1 : x.line - y.line || (x.kind < y.kind ? -1 : x.kind > y.kind ? 1 : 0)))
+  return ordered(out, !!opts.hiding)
 }
+
+function ordered(events: WeakenedEvent[], hiding: boolean): WeakenedEvent[] {
+  return events
+    .filter((e) => hiding || !HIDING.has(e.kind))
+    .sort((x, y) => (x.file < y.file ? -1 : x.file > y.file ? 1 : x.line - y.line || (x.kind < y.kind ? -1 : x.kind > y.kind ? 1 : 0)))
+}
+
+/**
+ * Kinds that hide a flake without weakening what the suite checks: reported
+ * only when asked (`bbyu flake verify`). Elsewhere the `sleep` and
+ * `serial-only` rules already report the new code.
+ */
+const HIDING = new Set<WeakenedKind>(['sleep-added', 'serial-made'])
 
 /** Assertions added anywhere in the change, by text and by subject. */
 interface Pool {
@@ -243,6 +263,7 @@ function compareCase(b: TestView, a: TestView, change: TestFileChange, pool: Poo
   }
   leftovers(unpaired, added, b, a, change, pool, ev)
   for (const m of [...a.marks].filter((m) => !b.marks.has(m) && MARK_WORD[m])) ev('skip-added', lineOf(a), a.name, `Test \`${a.name}\` is now ${MARK_WORD[m]}.`, null, m)
+  for (const n of [...a.calls].filter((n) => SLEEPS.has(n) && !b.calls.has(n))) ev('sleep-added', lineOf(a), a.name, `Test \`${a.name}\` now calls \`${n}\`, a fixed wait.`, null, n)
   raised(change.after?.lang ?? 'javascript', b.limits, a.limits, a.name, ev)
 }
 
@@ -342,5 +363,13 @@ function fileWide(lang: Lang, before: FileView | null, after: FileView | null, e
     const was = before?.cases.find((x) => x.name === c.name)
     for (const m of c.marks) if (m.startsWith('tag:') && excluded.has(m.slice(4)) && !was?.marks.has(m)) ev('skip-added', lineOf(c), c.name, `Test \`${c.name}\` gained the tag \`:${m.slice(4)}\`, which the run excludes.`, null, m)
   }
+  serialMade(before, after, ev)
   raised(lang, before?.limits ?? [], after.limits, '', ev)
+}
+
+/** A file that lost what let it run beside others, or gained what makes it run alone. New files are not compared. */
+function serialMade(before: FileView | null, after: FileView, ev: Emit): void {
+  if (!before) return
+  for (const [k, node] of before.parallel) if (!after.parallel.has(k)) ev('serial-made', node.startPosition.row + 1, '', `The file no longer sets ${code(k)}, so its tests run one at a time.`, k, null)
+  for (const [k, node] of after.serial) if (!before.serial.has(k)) ev('serial-made', node.startPosition.row + 1, '', `The file now sets ${code(k)}, so its tests run one at a time.`, null, k)
 }

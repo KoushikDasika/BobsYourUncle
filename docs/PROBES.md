@@ -224,12 +224,51 @@ stops before a run that would pass `--budget` (default `flake.budget`, 900 s)
 and lists what it did not try.
 
 ```yaml
-flake: { reps: 3, budget: 900, copies: 4, cpu_quota: 25, wrappers: {} }   # the defaults
+flake: { reps: 3, budget: 900, copies: 4, cpu_quota: 25, wrappers: {}, verify_max: 60, quarantine_max: 5 }   # the defaults
 ```
 
 **Cannot see.** A flake rarer than about one in `reps` runs under every
 condition; a runtime libfaketime does not reach (the zone always works); and a
 failure that needs two conditions at once.
+
+### Flake verify: proof that a fix worked
+
+`bbyu flake verify <id>` first reads the change since the hunt (from the
+commit its runs recorded, else HEAD) with the weakened-test guard. A change
+to the flaky test's file, or a file-wide change anywhere, that adds a retry,
+raises a timeout, adds a sleep, skips a test, loosens an assertion or turns a
+module serial (ExUnit losing `async: true`; Playwright `test.describe.serial`,
+`mode: 'serial'`, `workers: 1`, or losing `fullyParallel: true`) is refused by
+name, with exit 1 and no runs.
+
+Then it reruns the hunt's repro on the working tree. A repro that failed every
+recorded run must pass twice; otherwise it needs `ceil(ln 0.05 / ln(1 − p))`
+passes in a row for the recorded rate `p` (14 at 20%). Above
+`flake.verify_max` it answers "not confirmed: needs n runs" without running.
+After a failure it runs on to the hunt's own count and prints the rate now,
+with exit 1. On success the `flaky` finding is closed with the runs named in
+its message; `bbyu flakes` reopens it only for a flip after the verification.
+Every verification is kept as a probe record of kind `flake-verify`.
+
+### Quarantine
+
+A test that may not block the gate yet is quarantined in its ecosystem's own
+form, with a ticket and an end date:
+
+| Stack | Mark |
+|---|---|
+| ExUnit | `@tag quarantine: "APP-12 until 2027-01-15"` (also on `@moduletag` and `@describetag`) |
+| Playwright | `tag: '@quarantine'` with `annotation: { type: 'quarantine', description: 'APP-12 until 2027-01-15' }` |
+| GdUnit4 | under the suite in `bbyu.config.yaml`: `quarantine: [{ test: <name or file › name>, ticket: APP-12, until: 2027-01-15 }]` |
+
+The `quarantine` rule fires on a mark with no ticket, no date or a past date
+(today's date reaches the rule as an option, so it stays pure). `bbyu check`
+lists every valid quarantine; a measured finding on a quarantined test is
+listed as held and does not fail it. More open quarantines in a suite than
+`flake.quarantine_max` fails `bbyu check`. A quarantined test keeps running:
+`bbyu ab` leaves it out of O and lists it, and quarantined and known-flaky
+tests (an open `flaky` finding) never count as killers on K or catchers on R
+in either arm. They are listed as unreliable.
 
 ## Parallel efficiency
 

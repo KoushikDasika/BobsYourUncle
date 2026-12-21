@@ -6,6 +6,7 @@ import { formatMemo, probeMemo } from '../probes/memo.js'
 import { formatOrder, probeOrder } from '../probes/order.js'
 import { formatPollution, probePollution } from '../probes/pollution.js'
 import { formatHunt, formatRepro, huntFlakes, reproFlake } from '../probes/flake.js'
+import { formatVerify, verifyFlake } from '../probes/verify.js'
 import { Store } from '../store/db.js'
 import { UsageError, type Args } from './args.js'
 
@@ -57,6 +58,10 @@ export const FLAKE_USAGE = `  flake hunt [--suite S] [--tests <file[:name]>...] 
                              name the class and keep a repro. Targets default to open flaky findings
   flake repro <id> [--reps N] [--json]
                              rerun a hunt's repro condition and print its shell command
+  flake verify <id> [--json] rerun the repro on the working tree until it rules out the recorded
+                             fail rate (twice for an always-failing repro; flake.verify_max at most);
+                             refuses a change that only hides the flake (retry, timeout, sleep, skip,
+                             loosened assertion, serial module). Closes the finding on success
 `
 
 export async function flakeCommand({ args, root, io }: { args: Args; root: string; io: { out: (s: string) => void } }): Promise<number> {
@@ -64,9 +69,16 @@ export async function flakeCommand({ args, root, io }: { args: Args; root: strin
   const json = args.flag('--json')
   const { config } = loadConfig(root)
   const reps = args.int('--reps', config.flake.reps, 1)
-  if (sub !== 'hunt' && sub !== 'repro') throw new UsageError('flake takes hunt or repro')
+  if (sub !== 'hunt' && sub !== 'repro' && sub !== 'verify') throw new UsageError('flake takes hunt, repro or verify')
   const store = new Store(root)
   try {
+    if (sub === 'verify') {
+      const [id, ...extra] = args.positionals()
+      if (!id || extra.length) throw new UsageError('flake verify takes one finding id')
+      const v = await verifyFlake(root, store, config, id)
+      io.out(json ? JSON.stringify(v, null, 2) + '\n' : formatVerify(v))
+      return v.status === 'confirmed' ? 0 : 1
+    }
     const r = sub === 'repro' ? await repro(args, root, store, config, reps) : await hunt(args, root, store, config, reps)
     io.out(json ? JSON.stringify(r.report, null, 2) + '\n' : r.text)
     return 0

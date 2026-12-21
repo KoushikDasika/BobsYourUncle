@@ -1,20 +1,29 @@
 import os from 'node:os'
+import path from 'node:path'
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { findConfigFile, loadConfig, type BbyuConfig, type LintSourceConfig, type SuiteConfig } from '../core/config.js'
 import { git } from '../core/git.js'
 import type { RunStatus, TestStatus } from '../core/model.js'
 import { bootstrapRatioOfMedians, median, type RatioEstimate } from '../core/stats.js'
-import { runSuite } from '../runners/run.js'
+import { normalizePath } from '../core/glob.js'
+import { parseSource } from '../lang/source.js'
+import type { ParsedFile } from '../rules/types.js'
+import { runSuite, type RunOptions } from '../runners/run.js'
 import { applyWorkingChanges, createWorktree, removeWorktree, untrackedFiles } from '../runners/worktree.js'
 import type { Store } from '../store/db.js'
 import { measureKillAxis } from '../mutate/kaxis.js'
+import { testIdsOf } from '../mutate/run.js'
 import { MutateError } from '../mutate/generate.js'
 import type { Exec } from '../ingest/lint.js'
 import { codeChanges, suiteTestChanges } from './code.js'
 import { isSupportFile } from './diff.js'
 import { measureLintAxis } from './laxis.js'
 import { countCases, formatOrderScore, measureReplayAxis, ReplayError, type OrderScore } from './replay.js'
-import { flakesAxis, outcomesAxis, testKey, unmeasuredAxis, type Axis, type AxisResult, type Outcomes } from './axes.js'
+import { flakesAxis, outcomesAxis, testKey, unmeasuredAxis, type ArmObservation, type Axis, type AxisResult, type Outcomes } from './axes.js'
+import { flakyOn } from './flakes.js'
+import { lintTargets } from './lint.js'
+import { collectQuarantines, isoDay, quarantinedKeys, suiteOfFile, type Quarantine } from './quarantine.js'
 
 export class AbError extends Error {
   override name = 'AbError'
@@ -83,6 +92,8 @@ export interface RepResult {
   /** Sum of per-test seconds. */
   testSeconds: number
   outcomes: Outcomes
+  /** Tests that failed and then passed on a retry in this repetition. */
+  retried?: string[]
 }
 
 export interface PreparedArm {
@@ -92,12 +103,24 @@ export interface PreparedArm {
   config: BbyuConfig
 }
 
-export type RepRunner = (arm: PreparedArm, info: { cold: boolean; rep: number; experimentId: number }) => Promise<RepResult>
+export interface RepInfo {
+  cold: boolean
+  rep: number
+  experimentId: number
+  /** An untimed repetition for quality only (`--flake-reps`). */
+  flake?: boolean
+  /** The order seed a flake repetition runs with, where the runner takes one. */
+  orderSeed?: number
+}
+
+export type RepRunner = (arm: PreparedArm, info: RepInfo) => Promise<RepResult>
 
 export interface RepRecord {
   arm: ArmLabel
   rep: number
   cold: boolean
+  flake?: boolean
+  orderSeed?: number
   skipped: boolean
   load: number
   reason?: string
@@ -127,14 +150,16 @@ export interface ExperimentRecord {
   id: number
   suite: string
   arms: Record<ArmLabel, { spec: string; ref: string | null; variant: string | null; commit: string | null }>
-  protocol: { reps: number; maxLoad: number; minGain: number; seed: number; maxRetries: number; skipped: number; allowCodeDiff: boolean; codeChanges: string[] }
+  protocol: { reps: number; flakeReps: number; maxLoad: number; minGain: number; seed: number; maxRetries: number; skipped: number; allowCodeDiff: boolean; codeChanges: string[] }
   conditions: { cores: number; loads: number[] }
   speed: SpeedReport
   axes: AxisResult[]
+  /** Quarantined and known-flaky tests: never killers on K or catchers on R, in either arm. */
+  unreliable: string[]
   verdict: Verdict
   reason: string
   exitCode: number
-  reps: { arm: ArmLabel; rep: number; cold: boolean; skipped: boolean; load: number; runId: number | null; wall: number | null; status: string | null; reason?: string }[]
+  reps: { arm: ArmLabel; rep: number; cold: boolean; flake?: boolean; orderSeed?: number; skipped: boolean; load: number; runId: number | null; wall: number | null; status: string | null; reason?: string }[]
 }
 
 export interface AbOptions {
@@ -142,6 +167,8 @@ export interface AbOptions {
   a: ArmSpec
   b: ArmSpec
   reps?: number
+  /** Untimed repetitions per arm for quality only, each with its own order seed where the runner takes one. */
+  flakeReps?: number
   seed?: number
   speedOnly?: boolean
   allowCodeDiff?: boolean
@@ -164,23 +191,37 @@ export interface AbOptions {
 /** The default repetition runner: `runSuite` in the arm's worktree. */
 export function suiteRepRunner(root: string, suite: string, store: Store, timeoutSeconds?: number): RepRunner {
   return async (arm, info) => {
-    const r = await runSuite(root, arm.config, suite, store, { tree: arm.tree, variant: arm.spec.variant ?? undefined, experimentId: info.experimentId, timeoutSeconds })
+    const seeded = info.orderSeed === undefined ? {} : seedOptions(arm.config.suites[suite]!, arm.spec.variant, info.orderSeed)
+    const r = await runSuite(root, arm.config, suite, store, { tree: arm.tree, variant: arm.spec.variant ?? undefined, experimentId: info.experimentId, timeoutSeconds, ...seeded })
     return { runId: r.runId, status: r.status, wallSeconds: r.wallSeconds, cpuSeconds: r.cpuSeconds, ...observedOutcomes(store, r.runId) }
   }
 }
 
-/** A run's outcome per test (final attempt) and its summed test time. */
-export function observedOutcomes(store: Store, runId: number): { outcomes: Outcomes; testSeconds: number } {
+/**
+ * Run options for an order seed, where the runner takes one: ExUnit's `--seed`,
+ * else the suite's `run_seed` command. A variant's own command wins: no seed.
+ */
+export function seedOptions(suite: SuiteConfig, variant: string | null, seed: number): Pick<RunOptions, 'seed' | 'template'> {
+  if (variant) return {}
+  if (suite.runner === 'exunit') return { seed }
+  return suite.run_seed ? { template: suite.run_seed.split('{seed}').join(String(seed)) } : {}
+}
+
+/** A run's outcome per test (final attempt), its summed test time, and the tests that passed on a retry. */
+export function observedOutcomes(store: Store, runId: number): { outcomes: Outcomes; testSeconds: number; retried: string[] } {
   const rows = store.db
     .prepare('SELECT t.file, t.name, t.project, r.status, r.seconds FROM results r JOIN tests t ON t.id = r.test_id WHERE r.run_id = ? ORDER BY r.test_id, r.attempt')
     .all(runId) as { file: string; name: string; project: string; status: TestStatus; seconds: number }[]
   const outcomes: Outcomes = new Map()
+  const failedOnce = new Set<string>()
   let testSeconds = 0
   for (const r of rows) {
-    outcomes.set(testKey(r.file, r.name, r.project), r.status)
+    const k = testKey(r.file, r.name, r.project)
+    if (r.status === 'failed' || r.status === 'error') failedOnce.add(k)
+    outcomes.set(k, r.status)
     testSeconds += r.seconds
   }
-  return { outcomes, testSeconds }
+  return { outcomes, testSeconds, retried: [...failedOnce].filter((k) => outcomes.get(k) === 'passed').sort() }
 }
 
 /** The ABBA order: pair i runs A then B when i is even, B then A when odd. */
@@ -200,6 +241,7 @@ function armConfig(root: string, tree: string): BbyuConfig {
 interface Setup {
   suite: SuiteConfig
   reps: number
+  flakeReps: number
   seed: number
   maxLoad: number
   minGain: number
@@ -231,7 +273,7 @@ function setup(root: string, opts: AbOptions): Setup {
     )
   }
   const { max_load: maxLoad, min_gain: minGain, max_retries: maxRetries } = cfg.ab
-  return { suite, reps: opts.reps ?? cfg.ab.reps, seed: opts.seed ?? cfg.ab.seed, maxLoad, minGain, maxRetries, commits, code, tests: [...new Set([...suiteTestChanges(changed, suite), ...changed.filter((f) => isSupportFile(f, cfg))])].sort(), lintSources: cfg.lint_sources }
+  return { suite, reps: opts.reps ?? cfg.ab.reps, flakeReps: opts.flakeReps ?? 0, seed: opts.seed ?? cfg.ab.seed, maxLoad, minGain, maxRetries, commits, code, tests: [...new Set([...suiteTestChanges(changed, suite), ...changed.filter((f) => isSupportFile(f, cfg))])].sort(), lintSources: cfg.lint_sources }
 }
 
 /** Cold run per arm, then the interleaved repetitions, each behind the load gate. */
@@ -245,7 +287,13 @@ async function execute(
 ): Promise<{ records: RepRecord[]; skipped: number; noise: string | null }> {
   const records: RepRecord[] = []
   let skipped = 0
-  const schedule = [{ arm: 'A' as ArmLabel, rep: 0, cold: true }, { arm: 'B' as ArmLabel, rep: 0, cold: true }, ...interleave(st.reps).map((x) => ({ ...x, cold: false }))]
+  const schedule: { arm: ArmLabel; rep: number; cold: boolean; flake?: boolean; orderSeed?: number }[] = [
+    { arm: 'A', rep: 0, cold: true },
+    { arm: 'B', rep: 0, cold: true },
+    ...interleave(st.reps).map((x) => ({ ...x, cold: false })),
+    // Untimed, for quality only; each pair runs with its own order seed, so they double as an order probe.
+    ...interleave(st.flakeReps).map((x) => ({ arm: x.arm, rep: st.reps + x.rep, cold: false, flake: true, orderSeed: st.seed + x.rep })),
+  ]
   for (const step of schedule) {
     let l = load()
     while (l > st.maxLoad) {
@@ -255,7 +303,8 @@ async function execute(
       await sleep(Math.min(60_000, 2_000 * skipped))
       l = load()
     }
-    records.push({ ...step, skipped: false, load: l, result: await run(arms[step.arm], { cold: step.cold, rep: step.rep, experimentId: expId }) })
+    const info: RepInfo = { cold: step.cold, rep: step.rep, experimentId: expId, ...(step.flake ? { flake: true, orderSeed: step.orderSeed } : {}) }
+    records.push({ ...step, skipped: false, load: l, result: await run(arms[step.arm], info) })
   }
   return { records, skipped, noise: null }
 }
@@ -289,10 +338,14 @@ export async function runExperiment(root: string, store: Store, opts: AbOptions)
   }
   let run: Awaited<ReturnType<typeof execute>>
   let measured: Axis[] = []
+  let held: Record<ArmLabel, Quarantine[]> = { A: [], B: [] }
+  let unreliable: string[] = []
   try {
     const arms = { A: prepare(opts.a), B: prepare(opts.b) }
     run = await execute(arms, st, expId, opts.runRep ?? suiteRepRunner(root, opts.suite, store, opts.timeoutSeconds), opts.load ?? (() => os.loadavg()[0]), opts.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))
-    if (!opts.speedOnly && !run.noise) measured = await measureAxes(root, store, opts, expId, arms, st)
+    held = { A: await treeQuarantines(arms.A.tree, arms.A.config, opts.suite), B: await treeQuarantines(arms.B.tree, arms.B.config, opts.suite) }
+    unreliable = unreliableTests(store, opts.suite, run.records, held)
+    if (!opts.speedOnly && !run.noise) measured = await measureAxes(root, store, opts, expId, arms, st, testIdsOf(store, opts.suite, unreliable))
   } finally {
     if (!opts.keepWorktrees) for (const t of trees) removeWorktree(root, t)
   }
@@ -300,9 +353,11 @@ export async function runExperiment(root: string, store: Store, opts: AbOptions)
   const done = run.records.filter((r) => !r.skipped && r.result)
   const broken = done.filter(unusable)
   const noise = run.noise ?? (broken.length ? `${broken.length} repetition(s) produced no usable report (${broken.map((r) => `${r.arm}${r.rep}: ${r.result!.status}`).join(', ')})` : null)
-  const speed = speedReport(done, st.minGain, st.seed)
-  const observe = (label: ArmLabel) => ({ reps: done.filter((r) => r.arm === label && !unusable(r)).map((r) => r.result!.outcomes) })
-  const results = axesFor(store, opts.suite, st.lintSources, [...measured, ...(opts.axes ?? [])]).map((ax) => ax.evaluate({ suite: opts.suite, a: observe('A'), b: observe('B') }))
+  const speed = speedReport(done.filter((r) => !r.flake), st.minGain, st.seed)
+  const observe = (label: ArmLabel) => observation(store, opts.suite, label === 'A' ? opts.a : opts.b, done.filter((r) => r.arm === label && !unusable(r)), held[label])
+  const results = axesFor(store, opts.suite, st.lintSources, [...measured, ...(opts.axes ?? [])])
+    .map((ax) => ax.evaluate({ suite: opts.suite, a: observe('A'), b: observe('B') }))
+    .map((r) => withUnreliable(r, unreliable))
   const { verdict, reason } = decide(results, speed, noise, !!opts.speedOnly)
   const record: ExperimentRecord = {
     id: expId,
@@ -311,45 +366,89 @@ export async function runExperiment(root: string, store: Store, opts: AbOptions)
       A: { spec: describeArm(opts.a, st.commits.A), ref: opts.a.ref, variant: opts.a.variant, commit: st.commits.A },
       B: { spec: describeArm(opts.b, st.commits.B), ref: opts.b.ref, variant: opts.b.variant, commit: st.commits.B },
     },
-    protocol: { reps: st.reps, maxLoad: st.maxLoad, minGain: st.minGain, seed: st.seed, maxRetries: st.maxRetries, skipped: run.skipped, allowCodeDiff: !!opts.allowCodeDiff, codeChanges: st.code },
+    protocol: { reps: st.reps, flakeReps: st.flakeReps, maxLoad: st.maxLoad, minGain: st.minGain, seed: st.seed, maxRetries: st.maxRetries, skipped: run.skipped, allowCodeDiff: !!opts.allowCodeDiff, codeChanges: st.code },
     conditions: { cores: os.availableParallelism(), loads: run.records.map((r) => r.load) },
     speed,
     axes: results,
+    unreliable,
     verdict,
     reason,
     exitCode: verdict === 'same-quality-faster' ? 0 : verdict === 'speed-only' && speed.faster ? 3 : 1,
-    reps: run.records.map((r) => ({
-      arm: r.arm,
-      rep: r.rep,
-      cold: r.cold,
-      skipped: r.skipped,
-      load: r.load,
-      runId: r.result?.runId ?? null,
-      wall: r.result?.wallSeconds ?? null,
-      status: r.result?.status ?? null,
-      ...(r.reason ? { reason: r.reason } : {}),
-    })),
+    reps: run.records.map(repEntry),
   }
   saveRecord(store, record)
   return record
 }
 
+function repEntry(r: RepRecord): ExperimentRecord['reps'][number] {
+  return {
+    arm: r.arm,
+    rep: r.rep,
+    cold: r.cold,
+    ...(r.flake ? { flake: true, orderSeed: r.orderSeed } : {}),
+    skipped: r.skipped,
+    load: r.load,
+    runId: r.result?.runId ?? null,
+    wall: r.result?.wallSeconds ?? null,
+    status: r.result?.status ?? null,
+    ...(r.reason ? { reason: r.reason } : {}),
+  }
+}
+
+/** The quarantines in an arm's worktree that hold for the suite: valid marks in its test files and its config's entries. */
+export async function treeQuarantines(tree: string, config: BbyuConfig, suite: string, today = isoDay(Date.now())): Promise<Quarantine[]> {
+  const parsed: ParsedFile[] = []
+  for (const f of lintTargets(tree, config, {}).filter((x) => suiteOfFile(x, config) === suite)) {
+    const p = await parseSource(f, readFileSync(path.join(tree, f), 'utf8'))
+    if (p) parsed.push(p)
+  }
+  const file = findConfigFile(tree)
+  return collectQuarantines(parsed, config, today, file ? normalizePath(path.relative(tree, file)) : 'bbyu.config.yaml').filter((q) => q.suite === suite && !q.problem)
+}
+
+/** Tests reported in either arm that a quarantine covers, and every test with an open `flaky` finding. */
+function unreliableTests(store: Store, suite: string, records: RepRecord[], held: Record<ArmLabel, Quarantine[]>): string[] {
+  const keys = (label: ArmLabel) => new Set(records.filter((r) => r.arm === label && r.result).flatMap((r) => [...r.result!.outcomes.keys()]))
+  const flaky = (store.db.prepare("SELECT subject FROM findings WHERE rule='flaky' AND status='open' AND subject LIKE ?").all(`${suite}:%`) as { subject: string }[]).map((r) => r.subject.slice(suite.length + 1))
+  return [...new Set([...quarantinedKeys(held.A, suite, keys('A')), ...quarantinedKeys(held.B, suite, keys('B')), ...flaky])].sort()
+}
+
+/** What the axes see of one arm: every usable repetition, retries, the flake record for its tree, and its quarantined tests. */
+function observation(store: Store, suite: string, spec: ArmSpec, reps: RepRecord[], held: Quarantine[]): ArmObservation {
+  const runIds = reps.map((r) => r.result!.runId).filter((x): x is number => x !== null)
+  const trees = runIds.length ? (store.db.prepare(`SELECT DISTINCT tree_hash FROM runs WHERE tree_hash IS NOT NULL AND id IN (${runIds.map(() => '?').join(',')})`).all(...runIds) as { tree_hash: string }[]).map((r) => r.tree_hash) : []
+  const keys = new Set(reps.flatMap((r) => [...r.result!.outcomes.keys()]))
+  return {
+    reps: reps.map((r) => r.result!.outcomes),
+    retried: new Set(reps.flatMap((r) => r.result!.retried ?? [])),
+    recorded: trees.length ? flakyOn(store, suite, spec.variant, trees, new Set(runIds)) : new Set(),
+    quarantined: quarantinedKeys(held, suite, keys),
+  }
+}
+
+/** K and R list the tests they did not count. */
+function withUnreliable(r: AxisResult, unreliable: string[]): AxisResult {
+  if ((r.axis !== 'K' && r.axis !== 'R') || !unreliable.length) return r
+  const what = r.axis === 'K' ? 'killers' : 'catchers'
+  return { ...r, summary: `${r.summary}; ${unreliable.length} unreliable test(s) not counted as ${what} in either arm: ${unreliable.join(', ')}`, data: { ...r.data, unreliable } }
+}
+
 /** The axes that need runs of their own: K (mutants), R (replay cases) and L (lint sources), unless the caller supplied them. */
-async function measureAxes(root: string, store: Store, opts: AbOptions, expId: number, arms: Record<ArmLabel, PreparedArm>, st: Setup): Promise<Axis[]> {
+async function measureAxes(root: string, store: Store, opts: AbOptions, expId: number, arms: Record<ArmLabel, PreparedArm>, st: Setup, unreliable: ReadonlySet<number>): Promise<Axis[]> {
   const given = new Set((opts.axes ?? []).map((ax) => ax.id))
   const out: Axis[] = []
-  if (opts.kills !== false && !given.has('K')) out.push(await killAxis(root, store, opts.suite, expId, arms, st))
-  if (opts.replay !== false && !given.has('R') && countCases(store, opts.suite)) out.push(await replayAxis(root, store, opts.suite, expId, arms, opts.timeoutSeconds))
+  if (opts.kills !== false && !given.has('K')) out.push(await killAxis(root, store, opts.suite, expId, arms, st, unreliable))
+  if (opts.replay !== false && !given.has('R') && countCases(store, opts.suite)) out.push(await replayAxis(root, store, opts.suite, expId, arms, opts.timeoutSeconds, unreliable))
   if (!given.has('L')) out.push(measureLintAxis(st.lintSources, { dir: arms.A.tree, files: st.tests }, { dir: arms.B.tree, files: st.tests }, opts.exec))
   return out
 }
 
 /** K from the frozen mutant set; a failure to measure leaves K unmeasured, with the reason. */
-async function killAxis(root: string, store: Store, suite: string, expId: number, arms: Record<ArmLabel, PreparedArm>, st: Setup): Promise<Axis> {
+async function killAxis(root: string, store: Store, suite: string, expId: number, arms: Record<ArmLabel, PreparedArm>, st: Setup, unreliable: ReadonlySet<number>): Promise<Axis> {
   const src = (p: PreparedArm) => ({ label: p.spec.label, ref: p.spec.ref, variant: p.spec.variant, tree: p.tree, config: p.config })
   const cfg = arms.A.config.mutate
   try {
-    return await measureKillAxis(root, store, suite, expId, src(arms.A), src(arms.B), { cap: cfg.cap, seed: cfg.seed })
+    return await measureKillAxis(root, store, suite, expId, src(arms.A), src(arms.B), { cap: cfg.cap, seed: cfg.seed, unreliable })
   } catch (e) {
     if (!(e instanceof MutateError)) throw e
     return unmeasuredAxis('K', true, `not measured: ${e.message}`)
@@ -357,10 +456,10 @@ async function killAxis(root: string, store: Store, suite: string, expId: number
 }
 
 /** R from the replay cases; a failure to measure leaves R unmeasured, with the reason. */
-async function replayAxis(root: string, store: Store, suite: string, expId: number, arms: Record<ArmLabel, PreparedArm>, timeoutSeconds?: number): Promise<Axis> {
+async function replayAxis(root: string, store: Store, suite: string, expId: number, arms: Record<ArmLabel, PreparedArm>, timeoutSeconds: number | undefined, unreliable: ReadonlySet<number>): Promise<Axis> {
   const src = (p: PreparedArm) => ({ label: p.spec.label, tree: p.tree, config: p.config, variant: p.spec.variant })
   try {
-    return await measureReplayAxis(root, store, suite, expId, src(arms.A), src(arms.B), timeoutSeconds)
+    return await measureReplayAxis(root, store, suite, expId, src(arms.A), src(arms.B), timeoutSeconds, unreliable)
   } catch (e) {
     if (!(e instanceof ReplayError)) throw e
     return unmeasuredAxis('R', true, `not measured: ${e.message}`)
@@ -370,7 +469,7 @@ async function replayAxis(root: string, store: Store, suite: string, expId: numb
 function saveRecord(store: Store, record: ExperimentRecord) {
   store.tx(() => {
     const st = store.db.prepare('INSERT INTO experiment_reps(experiment_id, arm, rep, cold, run_id, wall_s, load, skipped, reason) VALUES(?,?,?,?,?,?,?,?,?)')
-    for (const r of record.reps) st.run(record.id, r.arm, r.rep, Number(r.cold), r.runId, r.wall, r.load, Number(r.skipped), r.reason ?? null)
+    for (const r of record.reps) st.run(record.id, r.arm, r.rep, Number(r.cold), r.runId, r.wall, r.load, Number(r.skipped), r.reason ?? (r.flake ? `flake repetition, untimed${r.orderSeed !== undefined ? `, order seed ${r.orderSeed}` : ''}` : null))
     store.db.prepare('UPDATE experiments SET finished_at=?, verdict=?, record=? WHERE id=?').run(Date.now(), record.verdict, JSON.stringify(record), record.id)
   })
 }
@@ -445,6 +544,7 @@ export function formatExperiment(r: ExperimentRecord): string {
         (sp.faster ? `B is faster (lower bound clears ${sp.threshold.toFixed(2)})` : `B is not shown faster (lower bound must clear ${sp.threshold.toFixed(2)})`),
     )
   }
+  if (r.protocol.flakeReps) L.push(`  flake repetitions: ${r.protocol.flakeReps} per arm, untimed, quality only (each pair with its own order seed where the runner takes one)`)
   if (r.protocol.skipped) L.push(`  load: ${r.protocol.skipped} repetition(s) skipped above ab.max_load ${r.protocol.maxLoad}`)
   if (r.protocol.codeChanges.length) L.push(`  non-test files differ (allowed): ${r.protocol.codeChanges.join(', ')}`)
   if (r.verdict !== 'speed-only') {

@@ -41,6 +41,8 @@ export interface KillRunOptions {
   exhaustive?: boolean
   /** Leave these tests out of every run, baseline included (a claim's conviction switches one test off). Runs the whole suite. */
   except?: readonly ExceptTest[]
+  /** Test ids that run but never count as killers: quarantined and known-flaky tests (docs/FLAKINESS.md 7). */
+  unreliable?: ReadonlySet<number>
 }
 
 interface Baseline {
@@ -106,6 +108,12 @@ function fileGroups(o: KillRunOptions, mapped: string[] | null, base: Baseline):
 }
 
 /** Apply one mutant in `tree`, run its mapped tests cheapest first, stop at the first kill (or, for the matrix, run them all), restore the file. */
+/** The failing tests among those seen, and those that count as killers: every one not unreliable. */
+function killersIn(seen: [number, TestStatus][], unreliable?: ReadonlySet<number>): { failing: number; killers: number[] } {
+  const failing = seen.filter(([, st]) => st === 'failed' || st === 'error').map(([id]) => id)
+  return { failing: failing.length, killers: failing.filter((id) => !unreliable?.has(id)) }
+}
+
 async function killOne(root: string, store: Store, o: KillRunOptions, tree: string, m: Mutant, base: Baseline, map: ReturnType<typeof buildTestMap>): Promise<KillResult> {
   const suite = o.config.suites[o.suite]
   const file = path.join(tree, suite.cwd, m.file)
@@ -127,9 +135,9 @@ async function killOne(root: string, store: Store, o: KillRunOptions, tree: stri
       if (run.status === 'timeout') return done('timeout', [], `over ${timeoutSeconds.toFixed(1)} s`)
       const seen = [...statuses(store, run.runId)].filter(([id]) => base.passing.has(id))
       ran?.push(...seen.map(([id]) => id))
-      const killers = seen.filter(([, st]) => st === 'failed' || st === 'error').map(([id]) => id)
+      const { failing, killers } = killersIn(seen, o.unreliable)
       if (killers.length) return done('killed', killers)
-      if (run.status === 'error' && run.exitCode !== 0) return done('killed', [], 'the suite failed without a report')
+      if (!failing && run.status === 'error' && run.exitCode !== 0) return done('killed', [], 'the suite failed without a report')
     }
     return done('survived', [])
   } finally {
@@ -231,6 +239,13 @@ export function storedMatrix(store: Store, setId: number, context: string): Map<
 }
 
 /** `file › name [project]` for test ids. */
+/** The ids of a suite's tests named by label (`file › name [project]`); labels never recorded are left out. */
+export function testIdsOf(store: Store, suite: string, labels: Iterable<string>): Set<number> {
+  const want = new Set(labels)
+  const rows = store.db.prepare('SELECT id, file, name, project FROM tests WHERE suite=?').all(suite) as { id: number; file: string; name: string; project: string }[]
+  return new Set(rows.filter((t) => want.has(`${t.file} › ${t.name}${t.project ? ` [${t.project}]` : ''}`)).map((t) => Number(t.id)))
+}
+
 export function testLabels(store: Store, ids: number[]): string[] {
   const st = store.db.prepare('SELECT file, name, project FROM tests WHERE id=?')
   return ids.map((id) => {

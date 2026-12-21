@@ -26,6 +26,8 @@ Every rule is `static`: a pure function of the parsed file and its options. Leve
 | [`unordered-assert`](#unordered-assert) | determinism | medium | warn | ExUnit, GdUnit4, Playwright |
 | [`fixed-port`](#fixed-port) | isolation | medium | warn | ExUnit, GdUnit4, Playwright |
 | [`tight-timeout`](#tight-timeout) | determinism | medium | warn | ExUnit, GdUnit4, Playwright |
+| [`quarantine`](#quarantine) | suppression | high | error | ExUnit, Playwright |
+| [`retry-enabled`](#retry-enabled) | suppression | low | warn | Playwright |
 | [`racy-assert`](#racy-assert) | determinism | high | error | ExUnit, GdUnit4, Playwright |
 | [`allow-reason`](#allow-reason) | suppression | medium | warn | all (suppression comments) |
 | [`unused-allow`](#unused-allow) | suppression | low | warn | all (suppression comments) |
@@ -1982,6 +1984,120 @@ test('saves a note', async ({ page }) => {
   await page.goto('/notes');
   await expect(page.getByText('Saved')).toBeVisible({ timeout: 10_000 });
   await page.getByRole('link').click({ timeout: 0 });
+});
+```
+
+
+## quarantine
+
+A quarantine with no ticket or no end date hides a flaky test for good; an expired one already has.
+
+### ExUnit
+
+Idiom: A test that may not block the gate yet carries `@tag quarantine: "<ticket> until YYYY-MM-DD"`; it keeps running and is still recorded. [Docs](https://hexdocs.pm/ex_unit/ExUnit.Case.html#module-tags)
+
+Reported (options: `{"today":"2026-12-01"}`): line 4, "The quarantine `@tag :quarantine` names no ticket, so nobody owns the fix."; line 9, "The quarantine `@tag quarantine: "APP-412"` has no expiry date, so it never ends."; line 14, "The quarantine `@tag quarantine: "APP-413 until 2026-11-30"` expired on 2026-11-30."
+
+```elixir
+defmodule MyApp.SyncTest do
+  use ExUnit.Case, async: true
+
+  @tag :quarantine
+  test "syncs the inbox" do
+    assert Sync.run() == :ok
+  end
+
+  @tag quarantine: "APP-412"
+  test "syncs the outbox" do
+    assert Sync.push() == :ok
+  end
+
+  @tag quarantine: "APP-413 until 2026-11-30"
+  test "syncs drafts" do
+    assert Sync.drafts() == :ok
+  end
+end
+```
+
+Not reported:
+
+```elixir
+defmodule MyApp.SyncTest do
+  use ExUnit.Case, async: true
+
+  @tag quarantine: "APP-412 until 2027-01-15"
+  test "syncs the inbox" do
+    assert Sync.run() == :ok
+  end
+end
+```
+
+### Playwright
+
+Idiom: A test that may not block the gate yet carries `tag: '@quarantine'` and `annotation: { type: 'quarantine', description: '<ticket> until YYYY-MM-DD' }`. [Docs](https://playwright.dev/docs/test-annotations)
+
+Reported (options: `{"today":"2026-12-01"}`): line 3, "The quarantine `test('syncs the inbox')` names no ticket, so nobody owns the fix."; line 8, "The quarantine `test('syncs drafts')` expired on 2026-11-30."
+
+```js
+const { test, expect } = require('@playwright/test');
+
+test('syncs the inbox', { tag: '@quarantine' }, async ({ page }) => {
+  await page.goto('/inbox');
+  await expect(page.getByRole('status')).toHaveText('Synced');
+});
+
+test('syncs drafts', { tag: ['@quarantine'], annotation: { type: 'quarantine', description: 'APP-413 until 2026-11-30' } }, async ({ page }) => {
+  await page.goto('/drafts');
+  await expect(page.getByRole('status')).toHaveText('Synced');
+});
+```
+
+Not reported:
+
+```js
+const { test, expect } = require('@playwright/test');
+
+test(
+  'syncs the inbox',
+  {
+    tag: '@quarantine',
+    annotation: { type: 'quarantine', description: 'APP-412 until 2027-01-15' },
+  },
+  async ({ page }) => {
+    await page.goto('/inbox');
+    await expect(page.getByRole('status')).toHaveText('Synced');
+  },
+);
+```
+
+
+## retry-enabled
+
+A retry turns a flaky failure into a pass, so the gate never sees the flake.
+
+### Playwright
+
+Idiom: Keep `retries: 0` in the gate run, or run it with `--fail-on-flaky-tests` so a pass on a retry still fails. [Docs](https://playwright.dev/docs/test-retries)
+
+Reported: line 5, "`retries: process.env.CI ? 2 : 0` reruns a failed test, so a flaky one passes the gate and shows only as `flaky` in the report."
+
+```js
+const { defineConfig } = require('@playwright/test');
+
+module.exports = defineConfig({
+  testDir: './e2e',
+  retries: process.env.CI ? 2 : 0,
+});
+```
+
+Not reported:
+
+```js
+const { defineConfig } = require('@playwright/test');
+
+module.exports = defineConfig({
+  testDir: './e2e',
+  retries: 0,
 });
 ```
 

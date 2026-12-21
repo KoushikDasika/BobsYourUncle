@@ -53,6 +53,18 @@ export interface SuiteConfig {
   timeout: number
   /** Test workers the runner uses, for parallel efficiency. */
   workers: number
+  /**
+   * Quarantined tests, for runners with no tags of their own (GdUnit4): the
+   * test as reports name it (`file › name`, or the name alone), the ticket and
+   * the expiry date. The `quarantine` rule checks the ticket and date.
+   */
+  quarantine: QuarantineEntry[]
+}
+
+export interface QuarantineEntry {
+  test: string
+  ticket: string | null
+  until: string | null
 }
 
 export type RuleLevel = 'off' | 'warn' | 'error'
@@ -95,6 +107,10 @@ export interface FlakeConfig {
    * `{time}` the faked clock. The first word (after VAR=value pairs) is the tool.
    */
   wrappers: Record<string, string>
+  /** Consecutive passes `bbyu flake verify` may ask for before it answers "not confirmed". */
+  verify_max: number
+  /** Open quarantines a suite may hold before `bbyu check` fails. */
+  quarantine_max: number
 }
 
 export const LINT_TOOLS = ['credo', 'eslint', 'biome'] as const
@@ -174,7 +190,7 @@ export function defaultConfig(): BbyuConfig {
     probe: { writable: [], seeds: 3, seed: 1, headless_variant: 'headless', shards: {}, memo: [] },
     claims: { threshold: 0.85, token_threshold: 0.5 },
     advise: { matrix_share: 0.1, shard_factor: 1.25 },
-    flake: { cluster_distance: 0.5, reps: 3, budget: 900, copies: 4, cpu_quota: 25, wrappers: {} },
+    flake: { cluster_distance: 0.5, reps: 3, budget: 900, copies: 4, cpu_quota: 25, wrappers: {}, verify_max: 60, quarantine_max: 5 },
     lint_sources: [],
   }
 }
@@ -267,7 +283,7 @@ function strMap(c: Ctx, key: string, v: unknown): Record<string, string> {
 }
 
 const TOP_KEYS = ['suites', 'budgets', 'ab', 'mutate', 'embeddings', 'inference', 'preset', 'rules', 'overrides', 'probe', 'claims', 'advise', 'flake', 'lint_sources'] as const
-const SUITE_KEYS = ['runner', 'cwd', 'run', 'run_files', 'run_except', 'run_repeat', 'run_copies', 'run_seed', 'mutants', 'report', 'format', 'tests', 'code', 'layers', 'variants', 'env', 'timeout', 'workers'] as const
+const SUITE_KEYS = ['runner', 'cwd', 'run', 'run_files', 'run_except', 'run_repeat', 'run_copies', 'run_seed', 'mutants', 'report', 'format', 'tests', 'code', 'layers', 'variants', 'env', 'timeout', 'workers', 'quarantine'] as const
 const VARIANT_KEYS = ['run', 'run_files', 'run_except', 'report', 'format', 'env'] as const
 const RULE_LEVELS: readonly RuleLevel[] = ['off', 'warn', 'error']
 
@@ -355,6 +371,8 @@ function validate(raw: unknown, c: Ctx): BbyuConfig {
     budget: (k, v) => num(c, k, v, 1),
     copies: (k, v) => int(c, k, v, 2),
     cpu_quota: (k, v) => num(c, k, v, 1, 100),
+    verify_max: (k, v) => int(c, k, v, 2),
+    quarantine_max: (k, v) => int(c, k, v, 0),
     wrappers: (k, v) => {
       const o = strMap(c, k, v)
       for (const [name, t] of Object.entries(o)) if (!t.includes('{cmd}')) c.fail(`${k}.${name}`, 'must contain {cmd}')
@@ -405,6 +423,7 @@ function suite(c: Ctx, key: string, raw: unknown): SuiteConfig {
     env: s.env === undefined ? {} : strMap(c, `${key}.env`, s.env),
     timeout: s.timeout === undefined ? SUITE_DEFAULTS.timeout : num(c, `${key}.timeout`, s.timeout, 1),
     workers: s.workers === undefined ? SUITE_DEFAULTS.workers : int(c, `${key}.workers`, s.workers, 1),
+    quarantine: quarantine(c, `${key}.quarantine`, s.quarantine),
   }
   if (path.isAbsolute(out.cwd)) c.fail(`${key}.cwd`, 'must be relative to the project root')
   for (const k of ['run', 'run_files', 'run_except', 'run_repeat', 'run_copies', 'run_seed', 'mutants', 'report'] as const) if (s[k] !== undefined) out[k] = str(c, `${key}.${k}`, s[k])
@@ -415,6 +434,22 @@ function suite(c: Ctx, key: string, raw: unknown): SuiteConfig {
     for (const [name, v] of Object.entries(vs)) out.variants[name] = variant(c, `${key}.variants.${name}`, v)
   }
   return out
+}
+
+/** Quarantine entries: only `test` is required here, so the `quarantine` rule can report a missing ticket or date. */
+function quarantine(c: Ctx, key: string, raw: unknown): QuarantineEntry[] {
+  if (raw === undefined || raw === null) return []
+  if (!Array.isArray(raw)) c.fail(key, 'expected a list of { test, ticket, until }')
+  return raw.map((x, i) => {
+    const o = obj(c, `${key}[${i}]`, x, ['test', 'ticket', 'until'])
+    const opt = (k: 'ticket' | 'until') => {
+      const v = o[k]
+      if (v === undefined || v === null || v === '') return null
+      if (v instanceof Date) return v.toISOString().slice(0, 10)
+      return typeof v === 'number' ? String(v) : str(c, `${key}[${i}].${k}`, v)
+    }
+    return { test: str(c, `${key}[${i}].test`, o.test), ticket: opt('ticket'), until: opt('until') }
+  })
 }
 
 function variant(c: Ctx, key: string, raw: unknown): VariantConfig {

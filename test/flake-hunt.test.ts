@@ -244,7 +244,7 @@ describe('perturbations', () => {
 
   it('read the flake section and the repeat, copies and seed templates, and reject bad ones', () => {
     const c = parseConfig('suites:\n  s:\n    runner: command\n    run: x\n    run_copies: "x --copies {n}"\nflake: { reps: 5, budget: 60, copies: 3, cpu_quota: 40, wrappers: { stress: "nice {cmd}" } }\n')
-    expect(c.flake).toEqual({ cluster_distance: 0.5, reps: 5, budget: 60, copies: 3, cpu_quota: 40, wrappers: { stress: 'nice {cmd}' } })
+    expect(c.flake).toEqual({ cluster_distance: 0.5, reps: 5, budget: 60, copies: 3, cpu_quota: 40, wrappers: { stress: 'nice {cmd}' }, verify_max: 60, quarantine_max: 5 })
     expect(c.suites.s!.run_copies).toBe('x --copies {n}')
     expect(() => parseConfig('flake: { wrappers: { stress: "nice" } }\n')).toThrow(/flake.wrappers.stress: must contain \{cmd\}/)
     expect(() => parseConfig('flake: { cpu_quota: 0 }\n')).toThrow(/flake.cpu_quota/)

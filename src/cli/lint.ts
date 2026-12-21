@@ -2,6 +2,7 @@ import { loadConfig, type BbyuConfig } from '../core/config.js'
 import { blocking } from '../core/findings.js'
 import { ack, FindingError, formatFindings, isNew, scan, storedFindings, visible, writeBaseline } from '../engine/baseline.js'
 import { lintProject, LintError, projectFiles } from '../engine/lint.js'
+import { formatQuarantines, quarantinedFinding } from '../engine/quarantine.js'
 import { collectNative, parseReportArgs, type NativeResult } from '../ingest/lint.js'
 import { unknownRules } from '../rules/engine.js'
 import { formatLint, LINT_FORMATS, type LintFormat } from '../rules/format.js'
@@ -62,6 +63,7 @@ export const LINT_COMMANDS: Record<string, (ctx: LintCtx) => Promise<number>> = 
     const target = fromStdin ? { stdin: { text: await stdin(), filename: filename! } } : changed ? { changed } : { paths }
     const result = await lintProject(root, c, { ...target, ...(native ? { native } : {}) })
     io.out(formatLint(result, format, version))
+    if (format === 'text') io.out(formatQuarantines(result.quarantines ?? []))
     return result.diagnostics.some((d) => d.level === 'error') ? 1 : 0
   },
 
@@ -98,11 +100,17 @@ export const LINT_COMMANDS: Record<string, (ctx: LintCtx) => Promise<number>> = 
     const c = config(root)
     const r = await withStoreAsync(root, (s) => scan(root, s, c, Date.now(), { native: native(c) }))
     warnings(io, r.native)
-    const failing = visible(r.findings, onlyNew).filter(blocking)
+    const shown = visible(r.findings, onlyNew).filter(blocking)
+    // A quarantined test's failures are listed, never blocking.
+    const held = shown.filter((f) => quarantinedFinding(f, r.quarantines))
+    const failing = shown.filter((f) => !held.includes(f))
     if (json) {
-      io.out(JSON.stringify({ ok: !failing.length, new: onlyNew, findings: failing }, null, 2) + '\n')
+      const quarantined = r.quarantines.filter((q) => !q.problem)
+      io.out(JSON.stringify({ ok: !failing.length, new: onlyNew, findings: failing, ...(quarantined.length ? { quarantined } : {}), ...(held.length ? { held } : {}) }, null, 2) + '\n')
       return failing.length ? 1 : 0
     }
+    io.out(formatQuarantines(r.quarantines))
+    if (held.length) io.out(`held by a quarantine, not blocking:\n${formatFindings(held)}`)
     if (!failing.length) {
       io.out(`bbyu check: ok (${onlyNew ? 'no new' : 'no'} high or medium findings)\n`)
       return 0

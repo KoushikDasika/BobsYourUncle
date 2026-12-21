@@ -36,6 +36,8 @@ export type Need =
   | 'order'
   | 'port'
   | 'teardown'
+  | 'quarantine'
+  | 'retries'
 
 const HEX = 'https://hexdocs.pm'
 const GD = 'https://godot-gdunit-labs.github.io/gdUnit4/latest'
@@ -153,6 +155,16 @@ export const IDIOMS: Record<Need, Record<Lang, Idiom>> = {
     gdscript: { construct: 'after_test()', form: 'Undo what the case changes in `after_test()`, and `auto_free()` the nodes it creates', docs: `${GD}/testing/hooks/` },
     javascript: { construct: 'await use(', form: 'A fixture that undoes its change after `await use(value)`, so each test gets it fresh', docs: `${PW}/test-fixtures` },
   },
+  quarantine: {
+    elixir: { construct: '@tag quarantine:', form: 'A test that may not block the gate yet carries `@tag quarantine: "<ticket> until YYYY-MM-DD"`; it keeps running and is still recorded', docs: `${HEX}/ex_unit/ExUnit.Case.html#module-tags` },
+    gdscript: { construct: '`ticket:` and `until:', form: 'GdUnit4 has no tags: list the case under `quarantine:` in the suite config with `test:`, `ticket:` and `until:`', docs: `${GD}/testing/test-case/` },
+    javascript: { construct: "annotation: { type: 'quarantine'", form: "A test that may not block the gate yet carries `tag: '@quarantine'` and `annotation: { type: 'quarantine', description: '<ticket> until YYYY-MM-DD' }`", docs: `${PW}/test-annotations` },
+  },
+  retries: {
+    elixir: { construct: '--repeat-until-failure', form: 'ExUnit has no retries: a flaky test fails the run, and `mix test --repeat-until-failure` reruns it until it fails again', docs: `${HEX}/mix/Mix.Tasks.Test.html` },
+    gdscript: { construct: 'flaky_check_enable', form: 'Leave `gdunit4/settings/test/flaky_check_enable` off in the gate, so a case that fails once fails the run', docs: `${GD}/first_steps/settings/` },
+    javascript: { construct: '--fail-on-flaky-tests', form: 'Keep `retries: 0` in the gate run, or run it with `--fail-on-flaky-tests` so a pass on a retry still fails', docs: `${PW}/test-retries` },
+  },
 }
 
 /** Which need each rule's fix answers, per language. */
@@ -178,6 +190,8 @@ export const RULE_NEED: Record<string, Partial<Record<Lang, Need>>> = {
   'fixed-port': { elixir: 'port', gdscript: 'port', javascript: 'port' },
   'tight-timeout': { elixir: 'wait', gdscript: 'wait', javascript: 'wait' },
   'racy-assert': { elixir: 'wait', gdscript: 'wait', javascript: 'wait' },
+  quarantine: { elixir: 'quarantine', gdscript: 'quarantine', javascript: 'quarantine' },
+  'retry-enabled': { elixir: 'retries', gdscript: 'retries', javascript: 'retries' },
 }
 
 /** The idiom a rule's fix names for a language. */

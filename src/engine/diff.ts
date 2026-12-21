@@ -340,7 +340,7 @@ export interface GuardResult {
  * and weakened tests from `commit` to the working tree, whose snapshot `to`
  * is when given. Throws GuardTimeout at the next step once `deadline` passes.
  */
-export async function guard(root: string, config: BbyuConfig, commit: string, opts: { to?: string; deadline?: number } = {}): Promise<GuardResult> {
+export async function guard(root: string, config: BbyuConfig, commit: string, opts: { to?: string; deadline?: number; hiding?: boolean } = {}): Promise<GuardResult> {
   const { to, deadline } = opts
   const due = () => {
     if (deadline !== undefined && Date.now() >= deadline) throw new GuardTimeout()
@@ -349,7 +349,7 @@ export async function guard(root: string, config: BbyuConfig, commit: string, op
   const s = split(root, config, commit, to)
   const changes = await testChanges(root, commit, s, due)
   due()
-  const events = weakened(changes, await suiteExcludes(root, config))
+  const events = weakened(changes, await suiteExcludes(root, config), { hiding: !!opts.hiding })
   due()
   return { findings: await newFindings(root, config, changes), weakened: events }
 }

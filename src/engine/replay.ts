@@ -242,6 +242,8 @@ export interface ReplayArmOptions {
   /** Where results are stored: `tree:<hash>@variant`, or `exp:<id>:A`. */
   context: string
   timeoutSeconds?: number
+  /** Test ids that run but never count as catchers: quarantined and known-flaky tests. */
+  unreliable?: ReadonlySet<number>
 }
 
 /** Run each case in `tree`: one unpatched baseline run, then the patch, the mapped tests, and the tree put back. */
@@ -283,7 +285,7 @@ async function replayCase(root: string, store: Store, o: ReplayArmOptions, c: Re
     return { case: c, outcome: 'error', catchers: [], detail, runId: r.runId }
   }
   const catchers = statuses(store, r.runId)
-    .filter((t) => passing.has(t.id) && (t.status === 'failed' || t.status === 'error'))
+    .filter((t) => passing.has(t.id) && !o.unreliable?.has(t.id) && (t.status === 'failed' || t.status === 'error'))
     .map((t) => t.id)
   if (catchers.length) return { case: c, outcome: 'caught', catchers, runId: r.runId }
   const detail = r.status === 'passed' ? undefined : 'the run failed, but only in tests that already failed without the patch'
@@ -438,20 +440,20 @@ export interface ReplayArmSource {
  * and left out, so a flaky catcher cannot fake a loss. A case A catches that does
  * not apply to B cannot be compared, which leaves R unmeasured.
  */
-export async function measureReplayAxis(root: string, store: Store, suite: string, expId: number, a: ReplayArmSource, b: ReplayArmSource, timeoutSeconds?: number): Promise<Axis> {
+export async function measureReplayAxis(root: string, store: Store, suite: string, expId: number, a: ReplayArmSource, b: ReplayArmSource, timeoutSeconds?: number, unreliable?: ReadonlySet<number>): Promise<Axis> {
   const cases = listCases(store, suite)
-  const runA = await replayArm(root, store, { suite, config: a.config, tree: a.tree, variant: a.variant, cases, context: `exp:${expId}:A`, timeoutSeconds })
+  const runA = await replayArm(root, store, { suite, config: a.config, tree: a.tree, variant: a.variant, cases, context: `exp:${expId}:A`, timeoutSeconds, unreliable })
   const caughtA = runA.results.filter((r) => r.outcome === 'caught')
   const skippedA = runA.results.filter((r) => r.outcome === 'stale' || r.outcome === 'error')
   const runB = caughtA.length
-    ? await replayArm(root, store, { suite, config: b.config, tree: b.tree, variant: b.variant, cases: caughtA.map((r) => r.case), context: `exp:${expId}:B`, timeoutSeconds })
+    ? await replayArm(root, store, { suite, config: b.config, tree: b.tree, variant: b.variant, cases: caughtA.map((r) => r.case), context: `exp:${expId}:B`, timeoutSeconds, unreliable })
     : { order: [], baselineRunId: 0, results: [] }
   const inB = new Map(runB.results.map((r) => [r.case.id, r]))
   const cannot = caughtA.filter((r) => ['stale', 'error'].includes(inB.get(r.case.id)!.outcome))
   const missedB = caughtA.filter((r) => inB.get(r.case.id)!.outcome === 'missed')
   let confirmed = new Set<number>()
   if (missedB.length) {
-    const again = await replayArm(root, store, { suite, config: a.config, tree: a.tree, variant: a.variant, cases: missedB.map((r) => r.case), context: `exp:${expId}:A-confirm`, timeoutSeconds })
+    const again = await replayArm(root, store, { suite, config: a.config, tree: a.tree, variant: a.variant, cases: missedB.map((r) => r.case), context: `exp:${expId}:A-confirm`, timeoutSeconds, unreliable })
     confirmed = new Set(again.results.filter((r) => r.outcome === 'caught').map((r) => r.case.id))
   }
   const by = (r: ReplayResult) => (r.catchers.length ? testLabels(store, r.catchers).join(', ') : (r.detail ?? 'a failing run'))

@@ -7,7 +7,7 @@ import { toyProject } from './helpers/toy.js'
 import { Store } from '../src/store/db.js'
 import { interleave, parseArm, runExperiment, type ExperimentRecord, type RepRunner } from '../src/engine/ab.js'
 import { prng } from '../src/core/stats.js'
-import type { Axis } from '../src/engine/axes.js'
+import { flakesAxis, outcomesAxis, type Axis, type Outcomes } from '../src/engine/axes.js'
 
 async function abJson(root: string, ...args: string[]): Promise<{ code: number; record: ExperimentRecord; text: string }> {
   const r = await bbyu(root, 'ab', '--suite', 'toy', '--json', ...args)
@@ -92,11 +92,82 @@ describe('bbyu ab on the toy project', () => {
     appendFileSync(path.join(root, 'tests/text.tests'), 'wobbles 10 flaky:2\n')
     const { record } = await abJson(root)
     const f = record.axes.find((a) => a.axis === 'F')!
-    expect(f.data).toEqual({ a: [], b: ['tests/text.tests › wobbles'] })
-    expect(f.items).toEqual(['tests/text.tests › wobbles: flaky in B'])
+    expect(f.data).toMatchObject({ a: [], b: ['tests/text.tests › wobbles'], new: ['tests/text.tests › wobbles'] })
+    expect(f.items).toEqual(['tests/text.tests › wobbles: flaky in B, not in A (mixed outcomes)'])
     expect(record.verdict).toBe('quality-lost')
     const o = record.axes.find((a) => a.axis === 'O')!
     expect(o.data?.added).toEqual(['tests/text.tests › wobbles'])
+  })
+
+  it('fails F when B fixes one flaky test and adds another, which the old count rule passed', async () => {
+    const root = toyProject()
+    appendFileSync(path.join(root, 'tests/text.tests'), 'wobbles 10 flaky:2\n')
+    execFileSync('git', ['commit', '-qam', 'a flaky test'], { cwd: root })
+    edit(root, 'tests/text.tests', 'wobbles 10 flaky:2\n', 'wobbles 10\n')
+    appendFileSync(path.join(root, 'tests/math.tests'), 'jitters 10 flaky:2\n')
+    const { record, code } = await abJson(root)
+    expect(code).toBe(1)
+    const f = record.axes.find((a) => a.axis === 'F')!
+    const data = f.data as { a: string[]; b: string[]; new: string[]; fixed: string[] }
+    expect(data.a).toEqual(['tests/text.tests › wobbles'])
+    expect(data.b).toEqual(['tests/math.tests › jitters'])
+    // The count rule (F_B <= F_A) would have passed: one flaky test on each side.
+    expect(data.b.length).toBeLessThanOrEqual(data.a.length)
+    expect(f.ok).toBe(false)
+    expect(data.fixed).toEqual(['tests/text.tests › wobbles'])
+    expect(f.items).toEqual(['tests/math.tests › jitters: flaky in B, not in A (mixed outcomes)'])
+    expect(record.reason).toContain('F (flakes): tests/math.tests › jitters')
+  })
+
+  it("leaves a quarantined test's kills out of K in both arms, lists it as unreliable, and out of O", async () => {
+    const root = toyProject()
+    edit(root, 'bbyu.config.yaml', '    timeout: 60\n', "    timeout: 60\n    quarantine:\n      - { test: 'tests/math.tests › adds', ticket: TOY-1, until: 2099-12-31 }\n")
+    execFileSync('git', ['commit', '-qam', 'quarantine adds'], { cwd: root })
+    const { record } = await abJson(root)
+    const k = record.axes.find((a) => a.axis === 'K')!
+    expect(k.summary).toBe('A kills 0 of 2 mutants; B keeps 0; 1 unreliable test(s) not counted as killers in either arm: tests/math.tests › adds')
+    expect(record.unreliable).toEqual(['tests/math.tests › adds'])
+    const o = record.axes.find((a) => a.axis === 'O')!
+    expect(o.data?.quarantined).toEqual(['tests/math.tests › adds'])
+    expect(o.summary).toContain('1 quarantined, not compared: tests/math.tests › adds')
+
+    // Without the quarantine the same test kills the mutant in both arms.
+    const plain = await abJson(toyProject())
+    expect(plain.record.axes.find((a) => a.axis === 'K')!.summary).toBe('A kills 1 of 2 mutants; B keeps 1')
+    expect(plain.record.unreliable).toEqual([])
+  })
+
+  it('counts a test with an open flaky finding as unreliable on K', async () => {
+    const root = toyProject()
+    const s = new Store(root)
+    s.db
+      .prepare("INSERT INTO findings (id, rule, kind, subject, file, line, value, severity, message, fix, status, confirmed, first_seen, last_seen) VALUES ('bbyu-x', 'flaky', 'measured', 'toy:tests/math.tests › adds', 'tests/math.tests', 1, 0.5, 'medium', 'm', 'f', 'open', 1, 0, 0)")
+      .run()
+    s.close()
+    const { record } = await abJson(root)
+    expect(record.unreliable).toEqual(['tests/math.tests › adds'])
+    expect(record.axes.find((a) => a.axis === 'K')!.summary).toMatch(/^A kills 0 of 2 mutants; B keeps 0; 1 unreliable/)
+  })
+
+  it('--flake-reps adds untimed runs per arm, each with its own order seed, that stay out of the speed estimate', async () => {
+    const root = toyProject()
+    const { record, text } = await abJson(root, '--flake-reps', '10')
+    const flake = (arm: string) => record.reps.filter((r) => r.arm === arm && r.flake && !r.skipped)
+    expect(flake('A')).toHaveLength(10)
+    expect(flake('B')).toHaveLength(10)
+    expect(new Set(flake('A').map((r) => r.orderSeed)).size).toBe(10)
+    expect(record.protocol.flakeReps).toBe(10)
+    expect(record.speed.A.walls).toHaveLength(3)
+    expect(record.speed.B.walls).toHaveLength(3)
+    expect(record.speed.estimate!.pairs).toBe(3)
+    const f = record.axes.find((a) => a.axis === 'F')!
+    expect((f.data as { reps: number }).reps).toBe(14)
+    expect(JSON.parse(text).reps.filter((r: { flake?: boolean }) => r.flake)).toHaveLength(20)
+    const s = new Store(root)
+    const rows = s.db.prepare("SELECT reason FROM experiment_reps WHERE experiment_id=? AND reason LIKE 'flake repetition%'").all(record.id) as { reason: string }[]
+    s.close()
+    expect(rows).toHaveLength(20)
+    expect(rows[0]!.reason).toMatch(/^flake repetition, untimed, order seed \d+$/)
   })
 
   it('refuses arms whose non-test files differ unless --allow-code-diff', async () => {
@@ -241,5 +312,42 @@ describe('arms and schedule', () => {
 
   it('interleaves A B B A', () => {
     expect(interleave(4).map((x) => x.arm).join('')).toBe('ABBAABBA')
+  })
+})
+
+describe('the F axis as a set rule', () => {
+  const reps = (n: number, flaky: string[] = []): Outcomes[] =>
+    Array.from({ length: n }, (_, i) => new Map([['t › stable', 'passed' as const], ...flaky.map((k) => [k, i % 2 ? 'failed' : 'passed'] as [string, 'passed' | 'failed'])]))
+
+  it('prints the detection floor for the repetitions run: 0.451 for five', () => {
+    const r = flakesAxis.evaluate({ suite: 's', a: { reps: reps(5) }, b: { reps: reps(5) } })
+    expect(r.ok).toBe(true)
+    expect(r.summary).toBe('A 0 flaky, B 0 flaky; 0 new in B, 0 fixed; over 5 repetitions per arm a flip rate above 45.1% (floor 0.451) would have shown')
+    expect(r.data?.floor).toBeCloseTo(0.451, 3)
+  })
+
+  it('counts a pass on a retry and the flake record for the arm, and names why', () => {
+    const r = flakesAxis.evaluate({
+      suite: 's',
+      a: { reps: reps(3), recorded: new Set(['t › old']) },
+      b: { reps: reps(3), retried: new Set(['t › retried']), recorded: new Set(['t › old', 't › recorded']) },
+    })
+    expect(r.ok).toBe(false)
+    expect(r.items).toEqual(['t › recorded: flaky in B, not in A (in the flake record for this tree)', 't › retried: flaky in B, not in A (passed on a retry)'])
+  })
+
+  it('passes when B only drops flaky tests', () => {
+    const r = flakesAxis.evaluate({ suite: 's', a: { reps: reps(4, ['t › x', 't › y']) }, b: { reps: reps(4, ['t › x']) } })
+    expect(r.ok).toBe(true)
+    expect(r.data?.fixed).toEqual(['t › y'])
+  })
+
+  it('O leaves out quarantined tests and lists them', () => {
+    const a = [new Map([['t › q', 'passed' as const], ['t › s', 'passed' as const]])]
+    const b = [new Map([['t › q', 'failed' as const], ['t › s', 'passed' as const]])]
+    expect(outcomesAxis.evaluate({ suite: 's', a: { reps: a }, b: { reps: b } }).ok).toBe(false)
+    const held = outcomesAxis.evaluate({ suite: 's', a: { reps: a }, b: { reps: b, quarantined: new Set(['t › q']) } })
+    expect(held.ok).toBe(true)
+    expect(held.data?.quarantined).toEqual(['t › q'])
   })
 })

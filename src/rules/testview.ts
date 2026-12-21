@@ -61,6 +61,10 @@ export interface FileView {
   limits: Limit[]
   /** Tags or patterns the file excludes from the run: ExUnit `exclude:`, Playwright `testIgnore` and `grepInvert`. */
   excludes: Map<string, Node>
+  /** What lets the file's tests run beside others: ExUnit `async: true`, Playwright `fullyParallel: true` or `mode: 'parallel'`. */
+  parallel: Map<string, Node>
+  /** What makes them run one at a time: `test.describe.serial`, `mode: 'serial'`, `workers: 1`. */
+  serial: Map<string, Node>
 }
 
 const squash = (s: string) => s.replace(/\s+/g, '')
@@ -94,7 +98,7 @@ export function fileView(file: ParsedFile): FileView {
 const VIEW: Record<Lang, (file: ParsedFile) => FileView> = { elixir: elixirView, gdscript: gdscriptView, javascript: javascriptView }
 
 function emptyView(): FileView {
-  return { cases: [], marks: new Map(), limits: [], excludes: new Map() }
+  return { cases: [], marks: new Map(), limits: [], excludes: new Map(), parallel: new Map(), serial: new Map() }
 }
 
 function caseOf(file: ParsedFile, name: string, title: string, node: Node, body: Node, marks: Set<string>, asserts: (body: Node) => Assertion[]): TestView {
@@ -181,7 +185,19 @@ function elixirView(file: ParsedFile): FileView {
   const view = emptyView()
   elixirBlock(file, view, file.root, { prefix: '', marks: new Set(), limits: [] })
   exunitConfig(file, view)
+  exunitAsync(file, view)
   return view
+}
+
+/** `use ExUnit.Case, async: true` (or a case template): the module runs beside the other async ones. */
+function exunitAsync(file: ParsedFile, view: FileView): void {
+  for (const c of calls(file.root, 'elixir')) {
+    if (c.callee !== 'use' || !c.args[0] || !(c.args[0].text === 'ExUnit.Case' || /(^|\.)\w*Case$/.test(c.args[0].text))) continue
+    for (const p of c.args.filter((a) => a.type === 'keywords').flatMap((kw) => kw.namedChildren)) {
+      const key = p?.childForFieldName('key')?.text.replace(/:\s*$/, '').trim()
+      if (p && key === 'async' && p.childForFieldName('value')?.text === 'true') view.parallel.set('async: true', p)
+    }
+  }
 }
 
 /** One `do` block of a module or describe: tags attach to the next test, module and describe tags to the scope. */
@@ -461,6 +477,7 @@ function javascriptView(file: ParsedFile): FileView {
     view.cases.push(c)
   }
   jsAnnotations(view, { all, describes, scopesOf })
+  jsConcurrency(file, view, all)
   view.limits.push(...jsLimits(file.root).filter((l) => !view.cases.some((c) => inside(l.node, c.node))))
   if (/playwright\.config\.[cm]?[jt]s$/.test(file.path)) playwrightExcludes(file, view)
   return view
@@ -489,6 +506,28 @@ function jsAnnotations(view: FileView, { all, describes, scopesOf }: JsScopes): 
       if (mark) c.marks.add(mark)
       if (limit) c.limits.push(limit)
     }
+  }
+}
+
+/**
+ * Playwright's concurrency settings: `test.describe.serial`, `describe.configure({ mode })`,
+ * and in a config `fullyParallel: true` and `workers: 1`.
+ */
+function jsConcurrency(file: ParsedFile, view: FileView, all: Call[]): void {
+  for (const c of all) {
+    const callee = jsCallee(c)
+    if (callee.startsWith('test.describe.serial')) view.serial.set('test.describe.serial', c.node)
+    if (callee !== 'test.describe.configure') continue
+    const mode = /mode\s*:\s*['"](\w+)['"]/.exec(c.args[0]?.text ?? '')?.[1]
+    if (mode === 'serial') view.serial.set("mode: 'serial'", c.node)
+    if (mode === 'parallel') view.parallel.set("mode: 'parallel'", c.node)
+  }
+  if (!/playwright\.config\.[cm]?[jt]s$/.test(file.path)) return
+  for (const p of descendants(file.root, (x) => x.type === 'pair')) {
+    const key = p.childForFieldName('key')?.text.replace(/['"]/g, '')
+    const value = p.childForFieldName('value')?.text
+    if (key === 'fullyParallel' && value === 'true') view.parallel.set('fullyParallel: true', p)
+    if (key === 'workers' && value === '1') view.serial.set('workers: 1', p)
   }
 }
 

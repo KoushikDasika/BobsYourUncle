@@ -1,3 +1,4 @@
+import type { Quarantine } from '../rules/quarantine.js'
 import type { BbyuConfig } from '../core/config.js'
 import { toFindings, type Finding } from '../core/findings.js'
 import type { Store } from '../store/db.js'
@@ -21,6 +22,8 @@ export interface ScanResult {
   fixed: number
   /** Native source lines (mapped, dropped, failed), when sources were read. */
   native?: string[]
+  /** Every quarantine in the project, valid or not. */
+  quarantines: Quarantine[]
 }
 
 /** Lint the project and write the result to the store: new and changed findings open, vanished ones fixed. */
@@ -47,7 +50,7 @@ export async function scan(root: string, store: Store, config: BbyuConfig, now =
   // Measured findings come from the probes, not the lint: they stay as the last probe left them.
   // Unconfirmed nominations only with --unconfirmed: they never reach a gate.
   const shown = (f: StoredFinding) => seen.has(f.id) || (f.kind === 'measured' && f.status === 'open') || (!!opts.unconfirmed && f.kind === 'inferential' && f.status === 'open')
-  return { findings: storedFindings(store, opts).filter(shown), fixed, ...(result.native ? { native: result.native } : {}) }
+  return { findings: storedFindings(store, opts).filter(shown), fixed, quarantines: result.quarantines ?? [], ...(result.native ? { native: result.native } : {}) }
 }
 
 interface Row {

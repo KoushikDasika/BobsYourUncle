@@ -8,6 +8,8 @@ export interface AbArgs {
   a: ArmSpec | undefined
   b: ArmSpec | undefined
   reps: number | undefined
+  /** Untimed repetitions per arm for quality only (F and O), each with its own order seed where the runner takes one. */
+  flakeReps: number | undefined
   seed: number | undefined
   timeoutSeconds: number | undefined
   speedOnly: boolean
@@ -29,6 +31,7 @@ export function parseAbArgs(args: Args): AbArgs {
   const aSpec = args.opt('--a')
   const bSpec = args.opt('--b')
   const reps = whole('--reps', args.opt('--reps'), 1)
+  const flakeReps = whole('--flake-reps', args.opt('--flake-reps'), 1)
   const seed = whole('--seed', args.opt('--seed'), 0)
   const timeout = args.opt('--timeout')
   const out = {
@@ -36,6 +39,7 @@ export function parseAbArgs(args: Args): AbArgs {
     a: aSpec !== undefined ? parseArm('A', aSpec) : undefined,
     b: bSpec !== undefined ? parseArm('B', bSpec) : undefined,
     reps,
+    flakeReps,
     seed,
     timeoutSeconds: timeout === undefined ? undefined : Number(timeout),
     speedOnly: args.flag('--speed-only'),

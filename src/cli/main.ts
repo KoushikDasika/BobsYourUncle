@@ -55,7 +55,7 @@ Usage: bbyu <command> [options]
                              import a mutation report: mutants, outcomes and killing tests
   run <suite> [--variant V] [--reps N] [--timeout S]
                              run a suite, record its conditions and ingest its report
-  ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--seed N]
+  ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--flake-reps N] [--seed N]
      [--speed-only] [--allow-code-diff] [--keep] [--timeout S] [--json]
                              A/B experiment: speed-up with a 95% CI and the quality axes.
                              A defaults to the merge-base with the default branch, B to the
@@ -206,6 +206,7 @@ const COMMANDS: Record<string, Command> = {
         a: o.a ?? { label: 'A', ref: defaultBaseRef(root), variant: null },
         b: o.b ?? { label: 'B', ref: null, variant: null },
         reps: o.reps,
+        ...(o.flakeReps ? { flakeReps: o.flakeReps } : {}),
         seed: o.seed,
         speedOnly: o.speedOnly,
         allowCodeDiff: o.allowCodeDiff,

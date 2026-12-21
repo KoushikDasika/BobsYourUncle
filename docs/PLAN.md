@@ -96,7 +96,7 @@ For a suite on a fixed code tree:
 | **K, kills** | The set of mutants the suite kills, from a frozen, seeded mutant set | Required |
 | **R, replay** | The set of replay cases the suite fails on | Required once any case is recorded |
 | **O, outcomes** | Pass, fail or skip for every test present in both arms | Required |
-| **F, flakes** | Tests with mixed outcomes across repetitions of one arm | Required |
+| **F, flakes** | Tests flaky in one arm: mixed outcomes across repetitions, a pass on a retry, or the flake record for the arm's tree | Required |
 | **P, pollution** | Tests that leave state behind or depend on order | When probes are available |
 | **L, lint** | Diagnostics from the project's own linter and formatter on test files | When a native source is configured |
 | **C, claims** | Claims held by at least one test | Advisory, never decides a verdict |
@@ -118,7 +118,7 @@ Arm B has the same quality as arm A when all of these hold:
   without a report is `error`. Neither counts, and both are listed. A loss
   is re-checked on A once, as for K;
 - no test present in both arms changed outcome;
-- `F_B ≤ F_A`, and `P_B ≤ P_A` where measured;
+- `F_B ⊆ F_A`: B has no flaky test that A lacks (a set rule since byu-2ef.20; the old count `F_B ≤ F_A` passed a swap of one flaky test for another). The F line prints the detection floor for the repetitions run. `P_B ≤ P_A` where measured;
 - arm B's test files add no diagnostic from the project's own linter or
   formatter, where one is configured. A faster suite that stopped being
   idiomatic is not the same quality.
@@ -581,7 +581,7 @@ bbyu ingest <report> --suite S --format junit|playwright-json|playwright-list|sh
 bbyu ledger [--suite S] [--top N] [--json]
 bbyu mutate [--suite S] [--since ref] [--cap N] [--json]   (--matrix lands with byu-2ef.6)
 bbyu replay add <fix-commit> [--paths …] | list | suggest | run
-bbyu ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--json]
+bbyu ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--flake-reps N] [--json]
 bbyu lint [paths] [--changed] [--stdin] [--format text|json|sarif|github]
 bbyu scan | findings [--new] [--unconfirmed] | explain <id> | ack <id> <reason> | baseline | check [--new] [--json]
 bbyu advise [--suite S] [--top N] [--last N] [--json]

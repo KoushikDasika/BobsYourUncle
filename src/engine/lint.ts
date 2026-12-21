@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
-import type { BbyuConfig } from '../core/config.js'
+import { findConfigFile, type BbyuConfig } from '../core/config.js'
 import { defaultBase } from '../core/git.js'
 import { matchAny, normalizePath } from '../core/glob.js'
 import { autoloadsOf, buildIndex, followable, resPath, type GodotProject } from '../lang/index.js'
@@ -14,6 +14,7 @@ import type { LintResult } from '../rules/format.js'
 import { imports } from '../rules/syntax.js'
 import type { Diagnostic, ParsedFile } from '../rules/types.js'
 import { listFiles } from '../mutate/generate.js'
+import { collectQuarantines, isoDay, quarantineDiagnostics, type Quarantine } from './quarantine.js'
 
 /**
  * `bbyu lint` and `bbyu scan`: find the files, read and parse them, build the
@@ -35,6 +36,8 @@ export interface LintOptions {
   cache?: Map<string, ParsedFile | null>
   /** Native linter diagnostics (`collectNative`): mapped ones join the result, and switch bbyu's own rule off where their tool covered the file. */
   native?: NativeResult
+  /** Today as `YYYY-MM-DD`, for the `quarantine` rule's expiry check; the clock's date when omitted. */
+  today?: string
 }
 
 const SKIP_DIRS = new Set(['node_modules', 'deps', '_build', '.git', '.bbyu', 'addons', '.godot'])
@@ -175,12 +178,25 @@ export async function lintProject(root: string, config: BbyuConfig, opts: LintOp
   const indexed = await indexFiles(root, config, parsed, godot, cache, sources)
   const code = await codeFiles(root, config, indexed, godot, cache, sources)
   const index = buildIndex(indexed, godot, code)
-  const own = parsed.flatMap((f) => lintParsed(f, config, index))
-  if (!opts.native) return { files: parsed.length, diagnostics: own.sort(byPosition) }
+  const today = opts.today ?? isoDay(Date.now())
+  const own = parsed.flatMap((f) => lintParsed(f, { ...config, today }, index))
+  // Quarantine budgets and config entries need the whole project.
+  const whole = !sources && !opts.paths?.length && !opts.changed
+  const q = whole ? projectQuarantines(root, config, parsed, today) : null
+  if (q) own.push(...q.diagnostics)
+  const extra = q ? { quarantines: q.list } : {}
+  if (!opts.native) return { files: parsed.length, diagnostics: own.sort(byPosition), ...extra }
   const native = opts.native
   const kept = own.filter((d) => !switchedOff(native, d.file, d.rule))
   const diagnostics = [...kept, ...nativeDiagnostics(native, new Set(parsed.map((f) => f.path)), config)].sort(byPosition)
-  return { files: parsed.length, diagnostics, native: nativeSummary(native) }
+  return { files: parsed.length, diagnostics, native: nativeSummary(native), ...extra }
+}
+
+function projectQuarantines(root: string, config: BbyuConfig, parsed: ParsedFile[], today: string): { list: Quarantine[]; diagnostics: Diagnostic[] } {
+  const file = findConfigFile(root)
+  const rel = file ? normalizePath(path.relative(root, file)) : 'bbyu.config.yaml'
+  const list = collectQuarantines(parsed, config, today, rel)
+  return { list, diagnostics: quarantineDiagnostics(list, config, rel, file ? readFileSync(file, 'utf8') : '') }
 }
 
 /** Mapped native diagnostics on the linted files, as bbyu diagnostics at the level the config gives their bbyu rule. */

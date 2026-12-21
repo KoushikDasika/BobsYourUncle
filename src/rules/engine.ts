@@ -1,7 +1,7 @@
 import { matchAny } from '../core/glob.js'
 import type { RuleSetting } from '../core/config.js'
 import { allows, covering } from './suppress.js'
-import { ENGINE_RULES, IMPLS, META, RULES, presetLevel } from './registry.js'
+import { ENGINE_RULES, IMPLS, META, RULES, presetLevel, presetSeverity } from './registry.js'
 import { enclosingName, functions, testCases } from './syntax.js'
 import type { Diagnostic, Level, ParsedFile, ProjectIndex, Report, RuleImpl } from './types.js'
 
@@ -12,6 +12,8 @@ export interface LintConfig {
   overrides: { files: string[]; rules: Record<string, RuleSetting> }[]
   /** Native sources: the bbyu ids their maps name must exist. */
   lint_sources?: { map: Record<string, string> }[]
+  /** Today, `YYYY-MM-DD`: rules that check a date (`quarantine`) read it as `options.today`, so they stay pure. */
+  today?: string
 }
 
 export interface Setting {
@@ -49,7 +51,7 @@ export function unknownRules(config: LintConfig): string[] {
 
 const firstLine = (s: string) => s.split('\n')[0].replace(/\s+/g, ' ').trim().slice(0, 80)
 
-function toDiagnostic(file: ParsedFile, rule: string, level: Exclude<Level, 'off'>, r: Report, subjectBase: string): Diagnostic {
+function toDiagnostic(file: ParsedFile, rule: string, level: Exclude<Level, 'off'>, r: Report, subjectBase: string, preset: LintConfig['preset'] = 'recommended'): Diagnostic {
   return {
     rule,
     file: file.path,
@@ -58,7 +60,7 @@ function toDiagnostic(file: ParsedFile, rule: string, level: Exclude<Level, 'off
     message: r.message,
     fix: r.fix,
     level,
-    severity: META.get(rule)!.severity,
+    severity: presetSeverity(preset, META.get(rule)!),
     subject: subjectBase,
     value: r.value ?? 1,
   }
@@ -84,7 +86,8 @@ export function lintParsed(file: ParsedFile, config: LintConfig, index: ProjectI
     if (impl.lang !== file.lang || (only && !only.has(impl.rule))) continue
     const s = settings.get(impl.rule)!
     if (s.level === 'off') continue
-    for (const r of runRule(impl, file, s.options, index)) {
+    const options = config.today ? { today: config.today, ...s.options } : s.options
+    for (const r of runRule(impl, file, options, index)) {
       const line = r.node.startPosition.row + 1
       const allow = covering(list, impl.rule, line)
       if (allow) {
@@ -94,7 +97,7 @@ export function lintParsed(file: ParsedFile, config: LintConfig, index: ProjectI
       const base = `${impl.rule}|${file.path}|${enclosingName(r.node, cases, funcs)}|${r.key ?? firstLine(r.node.text)}`
       const n = seen.get(base) ?? 0
       seen.set(base, n + 1)
-      out.push(toDiagnostic(file, impl.rule, s.level, r, n ? `${base}#${n}` : base))
+      out.push(toDiagnostic(file, impl.rule, s.level, r, n ? `${base}#${n}` : base, config.preset))
     }
   }
   out.push(...suppressionDiagnostics(file, list, settings, only))

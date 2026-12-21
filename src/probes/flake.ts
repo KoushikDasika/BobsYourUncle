@@ -169,7 +169,8 @@ export function resolveTargets(root: string, store: Store, config: BbyuConfig, s
 }
 
 /** Whether a target failed, passed or did not run, in one run's results (any attempt failing counts). */
-function verdict(store: Store, runId: number, t: HuntTarget): 'failed' | 'passed' | null {
+/** Whether the target failed or passed in a run; null when the run did not report it. */
+export function verdict(store: Store, runId: number, t: HuntTarget): 'failed' | 'passed' | null {
   const rows = store.db.prepare('SELECT r.status, t.file, t.name, t.project FROM results r JOIN tests t ON t.id = r.test_id WHERE r.run_id=?').all(runId) as { status: TestStatus; file: string; name: string; project: string }[]
   const mine = rows.filter((r) => (t.whole ? r.file === t.file : label(r) === t.test))
   if (mine.some((r) => failedStatus(r.status))) return 'failed'
@@ -515,11 +516,12 @@ export function formatHunt(r: HuntReport): string {
 }
 
 /** The latest hunt result for a finding id. */
-export function huntResult(store: Store, id: string): { suite: string; result: HuntResult } | null {
-  const rows = store.db.prepare("SELECT suite, record FROM probes WHERE kind='flake' ORDER BY id DESC").all() as { suite: string; record: string }[]
+export function huntResult(store: Store, id: string): { suite: string; result: HuntResult; runs: number[]; at: number } | null {
+  const rows = store.db.prepare("SELECT suite, at, record FROM probes WHERE kind='flake' ORDER BY id DESC").all() as { suite: string; at: number; record: string }[]
   for (const row of rows) {
-    const hit = (JSON.parse(row.record) as HuntReport).results.find((x) => x.finding === id && x.condition)
-    if (hit) return { suite: row.suite, result: hit }
+    const report = JSON.parse(row.record) as HuntReport
+    const hit = report.results.find((x) => x.finding === id && x.condition)
+    if (hit) return { suite: row.suite, result: hit, runs: report.runs, at: Number(row.at) }
   }
   return null
 }

@@ -3,7 +3,7 @@ import { ELIXIR_RULES } from './elixir.js'
 import { GDSCRIPT_RULES } from './gdscript.js'
 import { PLAYWRIGHT_RULES } from './playwright.js'
 
-const meta = (id: string, category: RuleMeta['category'], severity: RuleMeta['severity'], level: Level, rationale: string, needsIndex = false): RuleMeta => ({
+const meta = (id: string, category: RuleMeta['category'], severity: RuleMeta['severity'], level: Level, rationale: string, needsIndex = false, strict?: RuleMeta['severity']): RuleMeta => ({
   id,
   kind: 'static',
   category,
@@ -11,6 +11,7 @@ const meta = (id: string, category: RuleMeta['category'], severity: RuleMeta['se
   level,
   rationale,
   ...(needsIndex ? { needsIndex } : {}),
+  ...(strict ? { strict } : {}),
 })
 
 /** Every static rule, in the order docs and output list them. */
@@ -35,6 +36,8 @@ export const RULES: readonly RuleMeta[] = [
   meta('unordered-assert', 'determinism', 'medium', 'warn', 'A list compared in an order its source does not promise passes or fails by chance.'),
   meta('fixed-port', 'isolation', 'medium', 'warn', 'A fixed port collides with any other run of the suite on the same machine.'),
   meta('tight-timeout', 'determinism', 'medium', 'warn', 'A deadline shorter than a loaded machine needs fails the test while the code is fine.'),
+  meta('quarantine', 'suppression', 'high', 'error', 'A quarantine with no ticket or no end date hides a flaky test for good; an expired one already has.'),
+  meta('retry-enabled', 'suppression', 'low', 'warn', 'A retry turns a flaky failure into a pass, so the gate never sees the flake.', false, 'high'),
   meta('racy-assert', 'determinism', 'high', 'error', 'An assertion that reads the state once, before the work it checks has finished, passes or fails by timing.'),
   meta('allow-reason', 'suppression', 'medium', 'warn', 'A suppression records why the rule does not apply.'),
   meta('unused-allow', 'suppression', 'low', 'warn', 'A suppression that silences nothing hides the next real diagnostic.'),
@@ -71,5 +74,10 @@ export function implsFor(lang: Lang): RuleImpl[] {
 /** The level a preset gives a rule before the project's own settings. */
 export function presetLevel(preset: 'recommended' | 'strict', rule: RuleMeta): Level {
   if (preset === 'recommended') return rule.level
-  return rule.severity === 'low' ? 'warn' : 'error'
+  return presetSeverity(preset, rule) === 'low' ? 'warn' : 'error'
+}
+
+/** The severity a preset gives a rule: `strict` raises the few rules that say so (`retry-enabled`). */
+export function presetSeverity(preset: 'recommended' | 'strict', rule: RuleMeta): RuleMeta['severity'] {
+  return preset === 'strict' && rule.strict ? rule.strict : rule.severity
 }

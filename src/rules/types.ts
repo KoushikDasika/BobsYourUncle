@@ -125,6 +125,8 @@ export interface RuleMeta {
   rationale: string
   /** True when the rule reads the project index. */
   needsIndex?: boolean
+  /** The severity under the `strict` preset, when it differs: a rule that only informs in `recommended`. */
+  strict?: Severity
 }
 
 export const EMPTY_INDEX: ProjectIndex = {

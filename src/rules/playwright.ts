@@ -1,5 +1,6 @@
 import type { Node } from '../lang/treesitter.js'
 import { asserts, callsIn, copiedConstants, copiedMessage, expandNames, fileCalls, floatMessage, fractionalFloat, halving, bindablePort, layerViolations, literalCount, localPort, mentions, num, report, resolveSpecifier, strings, taintedNames, tightMessage } from './common.js'
+import { quarantineReports } from './quarantine.js'
 import { calls, comments, descendants, hooks, imports, stringValue, testCases, type Call } from './syntax.js'
 import type { ParsedFile, Report, RuleContext, RuleImpl } from './types.js'
 
@@ -789,6 +790,64 @@ const racyAssert = rule(
   ],
 )
 
-export const PLAYWRIGHT_RULES: RuleImpl[] = [serialOnly, globalState, sleep, wallClock, unseededRandom, fsOutsideTmp, network, subprocess, sharedSetup, noAssert, weakAssert, generatedCount, layerReason, layerImport, changeDetector, skipped, floatEquality, unorderedAssert, fixedPort, tightTimeout, racyAssert]
+const quarantine = rule(
+  'quarantine',
+  ({ file, options }) => quarantineReports(file, options),
+  [
+    {
+      code: "const { test, expect } = require('@playwright/test');\n\ntest(\n  'syncs the inbox',\n  {\n    tag: '@quarantine',\n    annotation: { type: 'quarantine', description: 'APP-412 until 2027-01-15' },\n  },\n  async ({ page }) => {\n    await page.goto('/inbox');\n    await expect(page.getByRole('status')).toHaveText('Synced');\n  },\n);\n",
+      options: { today: '2026-12-01' },
+    },
+  ],
+  [
+    {
+      code: "const { test, expect } = require('@playwright/test');\n\ntest('syncs the inbox', { tag: '@quarantine' }, async ({ page }) => {\n  await page.goto('/inbox');\n  await expect(page.getByRole('status')).toHaveText('Synced');\n});\n\ntest('syncs drafts', { tag: ['@quarantine'], annotation: { type: 'quarantine', description: 'APP-413 until 2026-11-30' } }, async ({ page }) => {\n  await page.goto('/drafts');\n  await expect(page.getByRole('status')).toHaveText('Synced');\n});\n",
+      options: { today: '2026-12-01' },
+      errors: [
+        { line: 3, message: "The quarantine `test('syncs the inbox')` names no ticket, so nobody owns the fix." },
+        { line: 8, message: "The quarantine `test('syncs drafts')` expired on 2026-11-30." },
+      ],
+    },
+  ],
+)
+
+/** A retry count above zero, or a branch of one (`process.env.CI ? 2 : 0`). */
+function retryCount(value: Node): number {
+  const nums = [value, ...descendants(value, (x) => x.type === 'number')].filter((x) => x.type === 'number').map((x) => Number(x.text))
+  return Math.max(0, ...nums.filter(Number.isFinite))
+}
+
+const retryEnabled = rule(
+  'retry-enabled',
+  ({ file }) => {
+    const config = isConfig(file)
+    const out: Report[] = []
+    for (const p of descendants(file.root, (x) => x.type === 'pair')) {
+      const value = p.childForFieldName('value')
+      if (p.childForFieldName('key')?.text.replace(/['"]/g, '') !== 'retries' || !value || retryCount(value) <= 0) continue
+      // In a test file only `test.describe.configure({ retries })` sets the runner's retries.
+      const call = p.parent?.parent
+      if (!config && !(call?.parent?.type === 'call_expression' && /describe\.configure$/.test(call.parent.childForFieldName('function')?.text ?? ''))) continue
+      out.push(report(p, `\`${p.text.replace(/\s+/g, ' ')}\` reruns a failed test, so a flaky one passes the gate and shows only as \`flaky\` in the report.`, 'Keep `retries: 0` in the gate run, or run it with `--fail-on-flaky-tests` so a pass on a retry still fails it.'))
+    }
+    return out
+  },
+  [
+    { code: "const { defineConfig } = require('@playwright/test');\n\nmodule.exports = defineConfig({\n  testDir: './e2e',\n  retries: 0,\n});\n", filename: CONFIG },
+  ],
+  [
+    {
+      code: "const { defineConfig } = require('@playwright/test');\n\nmodule.exports = defineConfig({\n  testDir: './e2e',\n  retries: process.env.CI ? 2 : 0,\n});\n",
+      filename: CONFIG,
+      errors: [{ line: 5, message: '`retries: process.env.CI ? 2 : 0` reruns a failed test, so a flaky one passes the gate and shows only as `flaky` in the report.' }],
+    },
+    {
+      code: "const { test, expect } = require('@playwright/test');\n\ntest.describe.configure({ retries: 1 });\n\ntest('saves a note', async ({ page }) => {\n  await page.goto('/notes');\n  await expect(page.getByRole('status')).toHaveText('Saved');\n});\n",
+      errors: [{ line: 3, message: '`retries: 1` reruns a failed test, so a flaky one passes the gate and shows only as `flaky` in the report.' }],
+    },
+  ],
+)
+
+export const PLAYWRIGHT_RULES: RuleImpl[] = [serialOnly, globalState, sleep, wallClock, unseededRandom, fsOutsideTmp, network, subprocess, sharedSetup, noAssert, weakAssert, generatedCount, layerReason, layerImport, changeDetector, skipped, floatEquality, unorderedAssert, fixedPort, tightTimeout, racyAssert, quarantine, retryEnabled]
 
 export const playwrightIsAssert = isAssert

@@ -157,6 +157,13 @@ an assertion loosened, a module turned serial.
 `bbyu ab` with the fix as arm B is the general proof: B has no flaky test that
 A lacks, and K and R hold.
 
+**As built (byu-2ef.20).** `bbyu flake verify` reads the change from the
+commit the hunt's runs recorded. A refused change is one in the flaky test's
+own file, or a file-wide one anywhere (a config that turns retries on, a
+polluter made serial); weakenings of other tests stay the guard's business.
+After a failure it runs on to the hunt's own count, so the rate now compares
+with the recorded one.
+
 ## 7. Contain while unfixed
 
 - **Quarantine uses the ecosystem's own mark.** ExUnit:
@@ -174,6 +181,15 @@ A lacks, and K and R hold.
 - **Retries stay off in the gate.** Where a project keeps them, a pass on a
   retry is a flake event in every bbyu report. Playwright calls that outcome
   `flaky` and has `--fail-on-flaky-tests`.
+
+**As built (byu-2ef.20).** There is no `info` level, so a valid quarantine
+is not a diagnostic: `bbyu check` and `bbyu lint` list them after the
+findings. The budget and the config entries are checked when the whole
+project is linted, and reported on the config file. `retry-enabled` reads
+Playwright configs and `test.describe.configure({ retries })`: low severity
+(`warn`, never blocking) in `recommended`, high (`error`, blocking) in
+`strict`. GdUnit4's `flaky_check_enable` lives in `project.godot`, which no
+rule reads yet.
 
 ## 8. Prevent
 
@@ -208,6 +224,14 @@ Added to the suite card and to `bbyu flakes`:
   repetitions double as an order probe.
 - Class 1 strategies (PLAN 13.2) are the ones that surface hidden order and
   concurrency flakes. Their experiments should use `--flake-reps`.
+
+**As built (byu-2ef.20).** The flake record counts for an arm when a test
+flipped in earlier runs of the same variant on the arm's tree; the
+experiment's own repetitions count as mixed outcomes. Flake repetitions run
+in ABBA pairs after the timed ones, each pair with seed `ab.seed + i`
+(ExUnit `--seed`, else the suite's `run_seed`; an arm with a variant keeps
+its own command). The floor uses the smaller arm's repetition count, cold and
+flake repetitions included.
 
 ## 11. Where inference may help
 

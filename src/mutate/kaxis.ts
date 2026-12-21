@@ -69,27 +69,52 @@ export async function killsForArm(root: string, store: Store, suite: string, arm
   return { set: { ...set, mutants: live }, context, results }
 }
 
-/**
- * The K axis (PLAN 4.2): arm B must kill every mutant arm A killed. A kill that
- * B loses is re-run on A once; one A no longer makes is reported as unstable and
- * left out, so a flaky test cannot fake a loss.
- */
-export async function measureKillAxis(root: string, store: Store, suite: string, expId: number, a: ArmSource, b: ArmSource, opts: { cap: number; seed: number }): Promise<Axis> {
-  const sets: { setId: number; label: string; killedA: Map<string, KillResult>; total: number }[] = []
-  const kA = await killsForArm(root, store, suite, a, opts)
-  if (kA.set.mutants.length) {
-    sets.push({ setId: kA.set.id, label: 'bbyu', killedA: new Map([...kA.results].filter(([, r]) => isKill(r.outcome))), total: kA.set.mutants.length })
-  }
-  for (const imp of applicableImports(store, suite, path.join(a.tree, a.config.suites[suite].cwd))) {
+/** A's kills from imported reports (Stryker, Muex) that still apply; a kill by unreliable tests only cannot be re-run here, so it does not count. */
+function importedSets(store: Store, suite: string, a: ArmSource, unreliable: ReadonlySet<number>): { setId: number; label: string; killedA: Map<string, KillResult>; total: number }[] {
+  return applicableImports(store, suite, path.join(a.tree, a.config.suites[suite].cwd)).map((imp) => {
     const skip = waived(store, imp.setId)
     const stored = storedKills(store, imp.setId, imp.context)
     const killedA = new Map<string, KillResult>()
     for (const m of imp.mutants) {
       const k = stored.get(m.id)
-      if (k && isKill(k.outcome) && !skip.has(m.id)) killedA.set(m.id, { mutant: m, outcome: k.outcome, killers: k.killers })
+      if (!k || !isKill(k.outcome) || skip.has(m.id)) continue
+      if (k.killers.length && k.killers.every((id) => unreliable.has(id))) continue
+      killedA.set(m.id, { mutant: m, outcome: k.outcome, killers: k.killers.filter((id) => !unreliable.has(id)) })
     }
-    sets.push({ setId: imp.setId, label: imp.engine, killedA, total: imp.mutants.length })
+    return { setId: imp.setId, label: imp.engine, killedA, total: imp.mutants.length }
+  })
+}
+
+/**
+ * A's kills without unreliable killers. Stored kills stop at the first failing
+ * file group, so a mutant whose only killers are unreliable is run again on A
+ * with them ignored: a reliable test in a later group may still kill it.
+ */
+async function reliableKills(root: string, store: Store, suite: string, expId: number, a: ArmSource, setId: number, killed: Map<string, KillResult>, unreliable: ReadonlySet<number>): Promise<Map<string, KillResult>> {
+  if (!unreliable.size) return killed
+  const only = [...killed.values()].filter((r) => r.killers.length && r.killers.every((id) => unreliable.has(id)))
+  const out = new Map([...killed].map(([id, r]) => [id, { ...r, killers: r.killers.filter((t) => !unreliable.has(t)) }]))
+  if (!only.length) return out
+  for (const r of only) out.delete(r.mutant.id)
+  const again = await runKills(root, store, { suite, config: a.config, ref: a.ref, variant: a.variant, setId, mutants: only.map((r) => r.mutant), context: `exp:${expId}:A-reliable`, unreliable })
+  for (const r of again) if (isKill(r.outcome)) out.set(r.mutant.id, r)
+  return out
+}
+
+/**
+ * The K axis (PLAN 4.2): arm B must kill every mutant arm A killed. A kill that
+ * B loses is re-run on A once; one A no longer makes is reported as unstable and
+ * left out, so a flaky test cannot fake a loss.
+ */
+export async function measureKillAxis(root: string, store: Store, suite: string, expId: number, a: ArmSource, b: ArmSource, opts: { cap: number; seed: number; unreliable?: ReadonlySet<number> }): Promise<Axis> {
+  const sets: { setId: number; label: string; killedA: Map<string, KillResult>; total: number }[] = []
+  const unreliable = opts.unreliable ?? new Set<number>()
+  const kA = await killsForArm(root, store, suite, a, opts)
+  if (kA.set.mutants.length) {
+    const killed = new Map([...kA.results].filter(([, r]) => isKill(r.outcome)))
+    sets.push({ setId: kA.set.id, label: 'bbyu', killedA: await reliableKills(root, store, suite, expId, a, kA.set.id, killed, unreliable), total: kA.set.mutants.length })
   }
+  sets.push(...importedSets(store, suite, a, unreliable))
   if (!sets.length) {
     const why = 'not measured: no mutants (the suite has no GDScript code globs, no mutants list and no imported Stryker or Muex report for this code)'
     return { id: 'K', evaluate: () => ({ axis: 'K', name: AXIS_NAMES.K, required: true, measured: false, ok: false, summary: why, items: [] }) }
@@ -103,11 +128,11 @@ export async function measureKillAxis(root: string, store: Store, suite: string,
     total += s.total
     const mutants = [...s.killedA.values()].map((r) => r.mutant)
     if (!mutants.length) continue
-    const resB = await runKills(root, store, { suite, config: b.config, ref: b.ref, variant: b.variant, setId: s.setId, mutants, context: `exp:${expId}:B` })
+    const resB = await runKills(root, store, { suite, config: b.config, ref: b.ref, variant: b.variant, setId: s.setId, mutants, context: `exp:${expId}:B`, unreliable })
     const survivors = resB.filter((r) => !isKill(r.outcome)).map((r) => r.mutant)
     let confirmed = new Set(survivors.map((m) => m.id))
     if (survivors.length) {
-      const again = await runKills(root, store, { suite, config: a.config, ref: a.ref, variant: a.variant, setId: s.setId, mutants: survivors, context: `exp:${expId}:A-confirm` })
+      const again = await runKills(root, store, { suite, config: a.config, ref: a.ref, variant: a.variant, setId: s.setId, mutants: survivors, context: `exp:${expId}:A-confirm`, unreliable })
       confirmed = new Set(again.filter((r) => isKill(r.outcome)).map((r) => r.mutant.id))
     }
     for (const m of mutants) {

@@ -44,6 +44,8 @@ export interface FlakyTest {
   /** A message of one of its failures, for a person to read. */
   message: string | null
   conditions: Condition[]
+  /** When the latest flip's run started (ms). */
+  lastFlip: number
 }
 
 export interface FlakeGroup {
@@ -183,7 +185,7 @@ function facts(key: string, file: string, byRun: Map<number, Attempt[]>, runs: M
   if (!flipRuns.size) return null
   const fingerprints = [...fps].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([f]) => f)
   return {
-    test: { test: key, file, flips: flipRuns.size, observations, rate: flipRuns.size / observations, interval: wilson(flipRuns.size, observations), retryPasses, fingerprints, message, conditions: [] },
+    test: { test: key, file, flips: flipRuns.size, observations, rate: flipRuns.size / observations, interval: wilson(flipRuns.size, observations), retryPasses, fingerprints, message, conditions: [], lastFlip: Math.max(...[...flipRuns].map((id) => runs.get(id)!.startedAt)) },
     flipRuns,
     passRuns,
     lost,
@@ -325,6 +327,34 @@ export function analyzeFlakes(store: Store, suite: string, opts: FlakeOptions): 
   }
 }
 
+/**
+ * Tests the flake record has as flaky on one arm: a flip in a run of this
+ * variant on one of these trees, leaving out the runs in `exclude` (the
+ * experiment's own, which F reads directly). `bbyu ab` reads it for F.
+ */
+export function flakyOn(store: Store, suite: string, variant: string | null, trees: readonly string[], exclude: ReadonlySet<number> = new Set()): Set<string> {
+  const want = new Set(trees.map((t) => `${variant ?? ''}\u0000${t}`))
+  const runList = loadRuns(store, suite).filter((r) => !exclude.has(r.id))
+  const runs = new Map(runList.map((r) => [r.id, r]))
+  const out = new Set<string>()
+  for (const [key, t] of loadAttempts(store, runList.map((r) => r.id))) {
+    const f = facts(key, t.file, t.byRun, runs)
+    if (f && [...f.flipRuns].some((id) => want.has(groupOf(runs.get(id)!)))) out.add(key)
+  }
+  return out
+}
+
+/** When `bbyu flake verify` last confirmed each test fixed (ms): flips and hunts before then are history. */
+export function verifiedAt(store: Store, suite: string): Map<string, number> {
+  const out = new Map<string, number>()
+  const rows = store.db.prepare("SELECT at, record FROM probes WHERE kind='flake-verify' AND suite=? ORDER BY id").all(suite) as { at: number; record: string }[]
+  for (const row of rows) {
+    const r = JSON.parse(row.record) as { test: string; confirmed: boolean }
+    if (r.confirmed) out.set(r.test, Number(row.at))
+  }
+  return out
+}
+
 const pct = (x: number) => `${(x * 100).toFixed(x > 0 && x < 0.1 ? 1 : 0)}%`
 
 /** What a clean result is worth: the observations and the rates they rule out. */
@@ -373,20 +403,25 @@ interface Hunted {
   condition: { label: string } | null
 }
 
-function latestHunts(store: Store, suite: string): Map<string, Hunted> {
+function latestHunts(store: Store, suite: string, verified: Map<string, number>): Map<string, Hunted> {
   const out = new Map<string, Hunted>()
-  const rows = store.db.prepare("SELECT record FROM probes WHERE kind='flake' AND suite=? ORDER BY id").all(suite) as { record: string }[]
-  for (const row of rows) for (const h of (JSON.parse(row.record) as { results: Hunted[] }).results) if (h.class !== 'unknown') out.set(h.test, h)
+  const rows = store.db.prepare("SELECT at, record FROM probes WHERE kind='flake' AND suite=? ORDER BY id").all(suite) as { at: number; record: string }[]
+  for (const row of rows) {
+    for (const h of (JSON.parse(row.record) as { results: Hunted[] }).results) if (h.class !== 'unknown' && !(Number(row.at) <= (verified.get(h.test) ?? -1))) out.set(h.test, h)
+  }
   return out
 }
 
 /** Store the record as measured findings: `flaky` per test, `flaky-cluster` per cluster. A hunt's class and repro stay on the finding. */
 export function recordFlakes(store: Store, r: FlakeReport): number {
   const fix = 'Find the cause before changing the test: bbyu flake hunt reruns it under the conditions that provoke each cause class'
-  const hunts = latestHunts(store, r.suite)
+  const verified = verifiedAt(store, r.suite)
+  const hunts = latestHunts(store, r.suite, verified)
+  // A verified fix closes the finding; only a flip after it reopens one.
+  const current = r.flaky.filter((t) => t.lastFlip > (verified.get(t.test) ?? -1))
   const flaky = new Set(r.flaky.map((t) => t.test))
   const found: MeasuredFinding[] = [
-    ...r.flaky.map((t) => {
+    ...current.map((t) => {
       const h = hunts.get(t.test)
       return {
         rule: 'flaky',

@@ -13,7 +13,7 @@ export class ProbeError extends Error {
   override name = 'ProbeError'
 }
 
-export type ProbeKind = 'hermetic' | 'order' | 'pollution' | 'display' | 'memo' | 'flake'
+export type ProbeKind = 'hermetic' | 'order' | 'pollution' | 'display' | 'memo' | 'flake' | 'flake-verify'
 
 export interface ProbeRule {
   id: string
