@@ -52,11 +52,11 @@ stripped out, and `--send` files it once you say yes.
 
 ## Quick start
 
-Node 22.5 or later (for `node:sqlite`) and pnpm.
+Node 26 and pnpm to build. The build is one executable that needs neither.
 
 ```sh
-pnpm install                                  # also builds dist/
-alias bbyu="node $PWD/bin/bbyu.js"
+pnpm install && pnpm build                    # writes dist/bbyu
+cp dist/bbyu ~/.local/bin/                    # or anywhere on your PATH
 
 cd ~/code/your-repo
 bbyu triage                                   # first look: suites, cost, risk, what to run next
@@ -66,6 +66,9 @@ bbyu lint                                     # findings in the test code
 bbyu ab --suite unit --a HEAD --b WORKTREE    # is my change faster at the same quality?
 bbyu check --new                              # the gate: exit 1 on new high or medium findings
 ```
+
+The executable is for the platform it was built on. On Node 22.5 to 25, which
+cannot build one, run `node bin/bbyu.js` instead.
 
 `bbyu triage` needs no config and starts no test. State lives in `.bbyu/`
 (git-ignored; `bbyu repo init` and `bbyu triage` add it to `.git/info/exclude`).

@@ -11,9 +11,9 @@
  *
  * Noting a gap never throws and never prints.
  */
+import { OWN_ROOT } from './own.js'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 export const GAP_KINDS = [
   'unsupported-runner',
@@ -87,7 +87,6 @@ export function takeGaps(): GapNote[] {
 }
 
 /** bbyu's install directory: frames outside it are the project's or Node's and are left out of a crash. */
-const OWN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 
 /**
  * bbyu's own frames of an error's stack, as `function@file:line` relative to

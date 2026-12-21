@@ -1,8 +1,8 @@
+import { ownFile } from '../core/own.js'
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, openSync, closeSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { CONTAINER_FULL, type BbyuConfig, type SuiteConfig, type VariantConfig } from '../core/config.js'
 import { followOutput, note, span } from '../core/progress.js'
 import { gitDirty, gitHead, gitTreeHash } from '../core/git.js'
@@ -22,7 +22,7 @@ export class RunError extends Error {
 }
 
 /** The ExUnit formatter shim, shipped with bbyu and loaded from outside the project. */
-export const EXUNIT_SHIM = fileURLToPath(new URL('../../src/runners/exunit_formatter.exs', import.meta.url))
+export const EXUNIT_SHIM = ownFile('src/runners/exunit_formatter.exs')
 
 export interface ResolvedCommand {
   /** Shell command with `{report_dir}` substituted. */

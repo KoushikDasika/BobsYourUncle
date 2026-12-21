@@ -1,5 +1,5 @@
+import { ownFile, STANDALONE } from '../core/own.js'
 import { Language, Parser, type Node } from 'web-tree-sitter'
-import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 
@@ -8,7 +8,7 @@ export type { Node }
 /** Grammars shipped in `grammars/` as WASM. */
 export type GrammarName = 'gdscript' | 'elixir' | 'javascript' | 'typescript'
 
-const grammarFile = (name: GrammarName) => fileURLToPath(new URL(`../../grammars/tree-sitter-${name}.wasm`, import.meta.url))
+const grammarFile = (name: GrammarName) => ownFile(`grammars/tree-sitter-${name}.wasm`)
 
 let ready: Promise<void> | null = null
 const parsers = new Map<GrammarName, Promise<Parser>>()
@@ -17,7 +17,8 @@ const parsers = new Map<GrammarName, Promise<Parser>>()
 export function getParser(name: GrammarName): Promise<Parser> {
   let p = parsers.get(name)
   if (!p) {
-    ready ??= Parser.init()
+    // The executable carries the runtime's own WASM beside the grammars; a checkout loads it from the package.
+    ready ??= STANDALONE ? Parser.init({ locateFile: () => ownFile('grammars/web-tree-sitter.wasm') }) : Parser.init()
     p = ready.then(async () => {
       const parser = new Parser()
       parser.setLanguage(await Language.load(grammarFile(name)))

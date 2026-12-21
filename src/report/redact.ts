@@ -12,15 +12,14 @@
  *
  * Reading the context starts no process and opens no connection.
  */
+import { OWN_ROOT } from '../core/own.js'
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import type { BbyuConfig } from '../core/config.js'
 import type { Store } from '../store/db.js'
 
 /** bbyu's install directory: a path under it is one of bbyu's own frames, and is kept. */
-const OWN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 
 export interface RedactContext {
   /** Strings to remove wherever they appear, longest first. */

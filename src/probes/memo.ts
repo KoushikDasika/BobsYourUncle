@@ -15,9 +15,9 @@
  * once would save. The same arguments giving different results mean the
  * function is not deterministic, and nothing is reported for it.
  */
+import { ownFile } from '../core/own.js'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import type { BbyuConfig } from '../core/config.js'
 import { parseSource } from '../lang/source.js'
 import type { Node } from '../lang/treesitter.js'
@@ -27,7 +27,7 @@ import type { Store } from '../store/db.js'
 import { outcomes, probeFix, ProbeError, recordMeasured, saveProbe, type MeasuredFinding, type Outcome } from './common.js'
 import { gdunitHookTree, matchTest, type HelperTest } from './pollution.js'
 
-export const GDUNIT_MEMO_HOOK = fileURLToPath(new URL('../../src/probes/gdunit_memo_hook.gd', import.meta.url))
+export const GDUNIT_MEMO_HOOK = ownFile('src/probes/gdunit_memo_hook.gd')
 
 /** One wrapped call, as the hook writes it. */
 export interface MemoCall {

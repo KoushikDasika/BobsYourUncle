@@ -5,10 +5,10 @@
  * from the gap record, bbyu's own version and this machine's platform, and
  * redacted before anyone sees it. Nothing here starts a process.
  */
+import { OWN_ROOT } from '../core/own.js'
 import { readFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import type { BbyuConfig } from '../core/config.js'
 import { GAP_KINDS, type GapKind } from '../core/gaps.js'
 import { grammarDigest, type GrammarName } from '../lang/treesitter.js'
@@ -30,7 +30,6 @@ export const SECTIONS = [
 ] as const
 export type SectionId = (typeof SECTIONS)[number]['id']
 
-const OWN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 
 /** What each kind says, from the gap's key parts (bbyu's own words). */
 interface KindText {

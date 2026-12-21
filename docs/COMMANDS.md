@@ -4,6 +4,16 @@ The details behind the command table in [README](../README.md#commands):
 what each command reports, its config and its JSON. `bbyu help <group>` and
 `bbyu help --all` print every usage from the command line.
 
+## The executable
+
+`pnpm build` compiles bbyu and writes `dist/bbyu`: Node, bbyu and its own files
+(the grammars, the ExUnit formatter, the probe scripts) in one file of about
+150 MB, for the platform it is built on. Copy it anywhere on your PATH. On its
+first run it unpacks those files, about 4 MB, into `~/.cache/bbyu/`
+(`BBYU_OWN_DIR` names another place), because other programs read them by path.
+The hooks `bbyu harness install` writes call `bbyu` when it is on the PATH, and
+the executable's own path otherwise.
+
 ## Notes per command
 
 - `bbyu triage` reports in five parts: what bbyu found (stacks, frameworks bbyu has a runner for and those it needs a command for, with their evidence, suites with test files and cases, how tests are started today, reports on disk, native linters and mutation tools); a run/ingest/rules/lint/mutation/flakes/ab matrix per suite; where the time and the risk probably are (the ledger headline from reports on disk, advice from stored runs, the recommended rules' findings); a ladder of commands with rough costs; and the gaps met. Every line about the suite is marked `static`, `measured` or `not measured`. It writes only `.bbyu/`; `--run` runs each suite once under `ab.max_load`; `--selftest` adds precision and recall per rule. See [PLAN 14.1](PLAN.md).

@@ -1,8 +1,8 @@
+import { SELF } from '../core/own.js'
 import { spawn } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { loadConfig, type BbyuConfig } from '../core/config.js'
 import { git, snapshotCommit } from '../core/git.js'
 import { normalizePath } from '../core/glob.js'
@@ -356,14 +356,13 @@ async function backgroundHunt(root: string): Promise<string> {
 /** The words after bbyu's own argv that run its hook (PLAN 15); installed hooks and the detached runs use them. */
 export const HOOK_WORDS = ['harness', 'hook'] as const
 
-const BIN = fileURLToPath(new URL('../../bin/bbyu.js', import.meta.url))
 
 function spawnGuard(root: string, harness: Harness): void {
-  spawn(process.execPath, [BIN, ...HOOK_WORDS, 'guard', '--harness', harness], { cwd: root, detached: true, stdio: 'ignore' }).unref()
+  spawn(SELF[0]!, [...SELF.slice(1), ...HOOK_WORDS, 'guard', '--harness', harness], { cwd: root, detached: true, stdio: 'ignore' }).unref()
 }
 
 function spawnHunt(root: string, harness: Harness): void {
-  spawn(process.execPath, [BIN, ...HOOK_WORDS, 'hunt', '--harness', harness], { cwd: root, detached: true, stdio: 'ignore' }).unref()
+  spawn(SELF[0]!, [...SELF.slice(1), ...HOOK_WORDS, 'hunt', '--harness', harness], { cwd: root, detached: true, stdio: 'ignore' }).unref()
 }
 
 function logError(root: string, event: string, e: unknown): void {

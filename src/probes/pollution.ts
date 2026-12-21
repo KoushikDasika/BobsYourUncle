@@ -10,10 +10,11 @@
  *   project: the ExUnit formatter shim, `gdunit_hook.gd`, `playwright_fixture.js`.
  *   Each writes one JSON line per resource a test changed and did not restore.
  */
+import { ownFile } from '../core/own.js'
 import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { pathToFileURL } from 'node:url'
 import type { BbyuConfig } from '../core/config.js'
 import { TITLE_SEP } from '../ingest/playwright.js'
 import { godotRoot } from '../mutate/map.js'
@@ -23,7 +24,7 @@ import type { Store } from '../store/db.js'
 import { bisect } from './order.js'
 import { filesOf, outcomes, probeFix, ProbeError, recordMeasured, saveProbe, type MeasuredFinding, type Outcome } from './common.js'
 
-const here = (f: string) => fileURLToPath(new URL(`../../src/probes/${f}`, import.meta.url))
+const here = (f: string) => ownFile(`src/probes/${f}`)
 /** Helpers bbyu ships and loads from outside the project. */
 export const GDUNIT_HOOK = here('gdunit_hook.gd')
 export const PLAYWRIGHT_FIXTURE = here('playwright_fixture.js')

@@ -13,12 +13,12 @@
  * the worktree, the run's own report directory, bbyu's own helper files and
  * the configured mounts. `args` goes through as written.
  */
+import { ownFile } from '../core/own.js'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import type { BbyuConfig, ContainerConfig, ProfileConfig } from '../core/config.js'
 import { coreCount, cpuList, ioLimits, parseCpuList } from './limits.js'
 
@@ -30,7 +30,7 @@ export class ContainerError extends Error {
 export const RUN_LABEL = 'bbyu.run'
 
 /** bbyu's own shipped files (the ExUnit formatter, probe hooks), mounted read-only at the same path. */
-export const HELPERS_DIR = fileURLToPath(new URL('../../src', import.meta.url))
+export const HELPERS_DIR = ownFile('src')
 
 /** What the container backend needs to know about the machine; injected by tests. */
 export interface ContainerMachine {

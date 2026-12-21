@@ -1,5 +1,5 @@
+import { ownFile } from '../core/own.js'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import type { ReportFormat, ToolRunner } from '../core/model.js'
 import { shellQuote } from './quote.js'
 
@@ -95,4 +95,4 @@ export function withFlags(template: string, flags: string): string {
 }
 
 /** A directory whose `mix` adds bbyu's formatter to `mix test`, for an ExUnit suite started by a recipe or a script. */
-export const MIX_WRAPPER = fileURLToPath(new URL('../../src/runners/wrappers', import.meta.url))
+export const MIX_WRAPPER = ownFile('src/runners/wrappers')

@@ -18,7 +18,7 @@
     "node": ">=22.5"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/build-exe.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "test": "vitest run",
     "prepare": "tsc -p tsconfig.json",
@@ -34,6 +34,7 @@
     "ajv": "^8.20.0",
     "ajv-draft-04": "^1.0.0",
     "ajv-formats": "^3.0.1",
+    "esbuild": "^0.28.2",
     "prettier": "^3.10.3",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"

@@ -1,8 +1,8 @@
+import { OWN_ROOT, SELF } from '../core/own.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { Check } from '../report/doctor.js'
-import { fileURLToPath } from 'node:url'
 import { git } from '../core/git.js'
 import { excludeLocally } from '../engine/init.js'
 import { HOOK_WORDS, type Harness } from './hook.js'
@@ -17,7 +17,7 @@ import { HOOK_WORDS, type Harness } from './hook.js'
  * install created once nothing else is left in them.
  */
 
-export const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+export const PKG_ROOT = OWN_ROOT
 export const BIN = path.join(PKG_ROOT, 'bin', 'bbyu.js')
 export const PLUGIN_DIR = path.join(PKG_ROOT, 'plugins', 'claude')
 export const MARKETPLACE = 'bobsyouruncle'
@@ -272,7 +272,7 @@ function defaultArgv(): string[] {
     execFileSync('sh', ['-c', 'command -v bbyu'], { stdio: 'ignore' })
     return ['bbyu']
   } catch {
-    return [process.execPath, BIN]
+    return [...SELF]
   }
 }
 

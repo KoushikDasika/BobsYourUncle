@@ -1,3 +1,4 @@
+import { ownFile } from '../core/own.js'
 import { readFileSync } from 'node:fs'
 import type { Readable, Writable } from 'node:stream'
 import type { Args } from './args.js'
@@ -39,6 +40,6 @@ export type Handler = (ctx: Ctx) => Promise<number> | number
 export const line = (io: Pick<Io, 'out'>, s: string) => io.out(s.endsWith('\n') ? s : s + '\n')
 
 export function version(): string {
-  const pj = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string }
+  const pj = JSON.parse(readFileSync(ownFile('package.json'), 'utf8')) as { version: string }
   return pj.version
 }
