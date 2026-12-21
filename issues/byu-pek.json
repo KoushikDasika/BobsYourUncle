@@ -2,13 +2,14 @@
   "assignee": "Koushik Dasika",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-21T22:07:43Z",
   "created": "2026-12-21T21:50:08Z",
   "description": "### Why\nlint_sources takes a command, but only for Credo, ESLint and Biome; just lint, Ruff and PHPStan cannot be used, and repo init writes none (asked for on 2026-12-21: every command should be configurable).\n\n### What\n- Any tool name with a format: credo, eslint, biome (by name, as today), sarif, gitlab (Ruff, PHPStan and Psalm write these), or exit: the exit code alone, for just lint.\n- An exit check is part of L: passing on A and failing on B is a loss.\n- repo init writes a lint source for each linter it finds, and lists the project's own lint commands.\n- docs/COMMANDS.md says so.\n\n### Acceptance\nRuff, PHPStan and a just recipe run for real.",
   "id": "byu-pek",
   "labels": [],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Any lint or check command as a lint source",
   "type": "feature",
-  "updated_at": "2026-12-21T21:54:10Z"
+  "updated_at": "2026-12-21T22:07:43Z"
 }
