@@ -10,7 +10,7 @@ import { Store } from '../store/db.js'
 import { Args, UsageError } from './args.js'
 import { readFileSync as readText } from 'node:fs'
 import { REPORT_FORMATS, type ReportFormat } from '../core/model.js'
-import { parseReport, ParseError } from '../ingest/index.js'
+import { parseReports, ParseError } from '../ingest/index.js'
 import { runSuite, RunError } from '../runners/run.js'
 import { AbError, defaultBaseRef, formatExperiment, lastExperiment, runExperiment } from '../engine/ab.js'
 import { parseAbArgs } from './abargs.js'
@@ -49,8 +49,8 @@ Usage: bbyu <command> [options]
   init [--local] [--force]   write a starter config and exclude .bbyu/ from git
   doctor                     check Node, config, store and each suite's cwd
   status                     one-line summary
-  ingest <report> --suite S --format junit|playwright-json|playwright-list|shard-times [--variant V] [--commit SHA]
-                             store one run and its results
+  ingest <report>... --suite S --format junit|playwright-json|playwright-list|shard-times [--variant V] [--commit SHA]
+                             store one run and its results; several reports (one per shard) make one run
   ingest <report> --suite S --format stryker|muex
                              import a mutation report: mutants, outcomes and killing tests
   run <suite> [--variant V] [--reps N] [--timeout S]
@@ -122,14 +122,16 @@ const COMMANDS: Record<string, Command> = {
     const format = args.opt('--format')
     const variant = args.opt('--variant')
     const commit = args.opt('--commit')
-    const [report, ...extra] = args.positionals()
-    if (!report || extra.length) throw new UsageError('ingest takes exactly one report file')
+    const reports = args.positionals()
+    if (!reports.length) throw new UsageError('ingest needs a report file')
     if (commit !== undefined && !/^[0-9a-f]{7,64}$/i.test(commit)) throw new UsageError('--commit takes a commit id (hex)')
     if (!suite) throw new UsageError('ingest needs --suite')
     if (!format || ![...REPORT_FORMATS, ...MUTATION_FORMATS].includes(format as ReportFormat)) throw new UsageError(`--format must be one of: ${[...REPORT_FORMATS, ...MUTATION_FORMATS].join(', ')}`)
     const { config } = loadConfig(root)
-    const file = path.resolve(root, report)
+    const files = reports.map((r) => path.resolve(root, r))
     if (MUTATION_FORMATS.includes(format as MutationFormat)) {
+      if (files.length > 1) throw new UsageError(`--format ${format} takes exactly one report file`)
+      const file = files[0]!
       const cwd = path.resolve(root, config.suites[suite]?.cwd ?? '.')
       const text = readText(file, 'utf8')
       const set = format === 'stryker' ? parseStryker(text) : parseMuex(text, cwd)
@@ -142,7 +144,12 @@ const COMMANDS: Record<string, Command> = {
       }
       return 0
     }
-    const results = parseReport(readText(file, 'utf8'), format as ReportFormat, suite)
+    const results = parseReports(
+      files.map((f) => readText(f, 'utf8')),
+      format as ReportFormat,
+      suite,
+      reports,
+    )
     const store = new Store(root)
     try {
       const now = Date.now()
@@ -153,13 +160,14 @@ const COMMANDS: Record<string, Command> = {
           startedAt: now,
           finishedAt: now,
           status: 'ingested',
-          source: path.relative(root, file),
+          source: files.map((f) => path.relative(root, f)).join(' '),
           format: format as ReportFormat,
           ...(commit ? { commit, treeHash: commitTreeHash(root, commit) } : {}),
         },
         results,
       )
-      line(io, `run #${id}: ${results.length} results into suite ${suite} (${store.countTests(suite)} tests known)`)
+      const from = files.length > 1 ? ` from ${files.length} reports` : ''
+      line(io, `run #${id}: ${results.length} results${from} into suite ${suite} (${store.countTests(suite)} tests known)`)
     } finally {
       store.close()
     }

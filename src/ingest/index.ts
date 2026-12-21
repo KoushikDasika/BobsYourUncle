@@ -3,11 +3,32 @@ import { parseJunit } from './junit.js'
 import { parsePlaywrightJson, parsePlaywrightList } from './playwright.js'
 import { parseShardTimes } from './shard-times.js'
 
-export { ParseError } from './shard-times.js'
+import { ParseError } from './shard-times.js'
+
+export { ParseError }
 
 /** Parse any supported report into results for `suite`. */
 export function parseReport(text: string, format: ReportFormat, suite: string): TestResult[] {
-  return numberRepeats(parseRaw(text, format, suite))
+  return parseReports([text], format, suite)
+}
+
+/**
+ * Several reports of one run (a sharded suite writes one per shard) as one
+ * result list, in the order given. A test in two reports keeps both results
+ * as attempts, so a duplicate shows instead of one overwriting the other.
+ */
+export function parseReports(texts: readonly string[], format: ReportFormat, suite: string, names?: readonly string[]): TestResult[] {
+  return numberRepeats(
+    texts.flatMap((t, i) => {
+      try {
+        return parseRaw(t, format, suite)
+      } catch (e) {
+        // With several reports, say which one is malformed.
+        if (e instanceof ParseError && names?.[i] && texts.length > 1) throw new ParseError(`${names[i]}: ${e.message}`)
+        throw e
+      }
+    }),
+  )
 }
 
 function parseRaw(text: string, format: ReportFormat, suite: string): TestResult[] {

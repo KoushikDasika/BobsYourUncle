@@ -29,7 +29,7 @@ State lives in `.bbyu/` (git-ignored; `bbyu init` adds it to `.git/info/exclude`
 | `bbyu init [--local] [--force]` | Write `bbyu.config.yaml` (or `.bbyu/config.yaml` with `--local`) with detected ExUnit, GdUnit4 and Playwright suites |
 | `bbyu doctor` | Check Node, config, store and each suite's `cwd` |
 | `bbyu status` | One line: suites, tests, runs, open findings |
-| `bbyu ingest <report> --suite S --format F [--commit SHA]` | Store one run from a report; `--commit` joins a CI report to the history of that commit's tree (see [`bbyu flakes`](#bbyu-flakes)). Formats: `junit`, `playwright-json`, `playwright-list`, `shard-times`; `stryker` and `muex` store a mutant set with its kills |
+| `bbyu ingest <report>... --suite S --format F [--commit SHA]` | Store one run from a report, or from several (one per shard: results concatenated, a test in two reports kept as two attempts); `--commit` joins a CI report to the history of that commit's tree (see [`bbyu flakes`](#bbyu-flakes)). Formats: `junit`, `playwright-json`, `playwright-list`, `shard-times`; `stryker` and `muex` store a mutant set with its kills |
 | `bbyu ledger [--suite S] [--top N] [--last N] [--value] [--json]` | Measured cost per suite; `--value` adds what each test is worth from the last kill matrix |
 | `bbyu run <suite> [--variant V] [--reps N] [--timeout S]` | Run a suite, record wall and CPU time, load, cores, commit and code tree, ingest its report |
 | `bbyu flakes [--suite S] [--json]` | The flake record from stored runs: flip rates with 95% intervals, seconds lost, co-failure clusters, conditions, and the detection floor. See [`bbyu flakes`](#bbyu-flakes) |

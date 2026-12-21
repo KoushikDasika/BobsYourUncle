@@ -4,7 +4,7 @@ import path from 'node:path'
 import { parseJunit } from '../src/ingest/junit.js'
 import { parsePlaywrightJson, parsePlaywrightList } from '../src/ingest/playwright.js'
 import { parseShardTimes } from '../src/ingest/shard-times.js'
-import { parseReport, ParseError } from '../src/ingest/index.js'
+import { parseReport, parseReports, ParseError } from '../src/ingest/index.js'
 import { Store } from '../src/store/db.js'
 import { bbyu } from './helpers/cli.js'
 import { tempDir } from './helpers/tmp.js'
@@ -129,6 +129,51 @@ describe('bbyu ingest', () => {
     expect((await bbyu(root, 'ingest', 'r.txt', '--format', 'shard-times')).code).toBe(2)
     expect((await bbyu(root, 'ingest', 'r.txt', '--suite', 's', '--format', 'tap')).code).toBe(2)
     expect((await bbyu(root, 'ingest', '--suite', 's', '--format', 'junit')).code).toBe(2)
+  })
+
+  it('stores two shard reports of one suite as one run with the sum of their results', async () => {
+    const root = tempDir()
+    const shard = (name: string, cases: string) => `<?xml version="1.0"?>\n<testsuites>\n  <testsuite name="${name}" file="tests/unit/${name}.gd">\n${cases}  </testsuite>\n</testsuites>\n`
+    writeFileSync(path.join(root, 'shard_0.xml'), shard('ride_test', '    <testcase name="test_boost" classname="ride_test" time="1.5"/>\n    <testcase name="test_brake" classname="ride_test" time="0.5"/>\n'))
+    writeFileSync(path.join(root, 'shard_1.xml'), shard('garage_test', '    <testcase name="test_buy" classname="garage_test" time="2.0"><failure message="price"/></testcase>\n'))
+    const r = await bbyu(root, 'ingest', 'shard_0.xml', 'shard_1.xml', '--suite', 'od-unit', '--format', 'junit')
+    expect(r.code).toBe(0)
+    expect(r.stdout).toBe('run #1: 3 results from 2 reports into suite od-unit (3 tests known)\n')
+    const s = new Store(root)
+    expect(s.countRuns()).toBe(1)
+    expect(s.getRun(1)).toMatchObject({ status: 'ingested', format: 'junit', source: 'shard_0.xml shard_1.xml' })
+    expect(s.results(1).map((x) => [x.status, x.seconds])).toEqual([
+      ['passed', 1.5],
+      ['passed', 0.5],
+      ['failed', 2],
+    ])
+    s.close()
+  })
+
+  it('keeps a test that two shards both ran as two attempts, so the duplicate shows', () => {
+    const a = 'tests/unit/ride_test.gd:test_boost 1.5\ntests/unit/ride_test.gd:test_brake 0.5\n'
+    const b = 'tests/unit/ride_test.gd:test_boost 1.25\n'
+    const r = parseReports([a, b], 'shard-times', 'od')
+    expect(r).toHaveLength(3)
+    expect(r.filter((x) => x.case === 'test_boost').map((x) => [x.attempt, x.seconds])).toEqual([
+      [1, 1.5],
+      [2, 1.25],
+    ])
+  })
+
+  it('names the malformed report among several, and takes one mutation report only', async () => {
+    const root = tempDir()
+    writeFileSync(path.join(root, 'a.txt'), 'a.gd:test_a 1\n')
+    writeFileSync(path.join(root, 'b.txt'), 'garbage\n')
+    const r = await bbyu(root, 'ingest', 'a.txt', 'b.txt', '--suite', 's', '--format', 'shard-times')
+    expect(r.code).toBe(1)
+    expect(r.stderr).toContain('b.txt: shard-times line 1')
+    const m = await bbyu(root, 'ingest', 'a.txt', 'b.txt', '--suite', 's', '--format', 'stryker')
+    expect(m.code).toBe(2)
+    expect(m.stderr).toContain('--format stryker takes exactly one report file')
+    const s = new Store(root)
+    expect(s.countRuns()).toBe(0)
+    s.close()
   })
 
   it('exits 1 on a malformed report and stores nothing', async () => {
