@@ -7,9 +7,15 @@
   "id": "byu-2ef.38",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Decisions: overhead = baseline wall − span of its tests from recorded start_ms (Playwright and JUnit timestamps); without start times, wall − Σ seconds / suite.workers. A timed-out run: the descendant tree is listed with ps (pid, ppid) at SIGTERM, while servers still hang under the runner, and every listed pid gets SIGTERM, then SIGKILL 2 s later, besides the process group. Found by byu-2ef.30's layout experiment: every layout mutant timed out at the 5–6 s floor during app boot, and each left a fake-LLM server holding a port partition. Docs: the timeout sentence went into docs/COMMANDS.md on PR #2 (the README section moves there), to avoid a conflict.",
+      "timestamp": "2026-12-21T16:20:21Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Mutant timeouts: count parallel workers in the overhead, and stop a timed-out run's whole process tree",
   "type": "bug",
-  "updated_at": "2026-12-21T16:17:35Z"
+  "updated_at": "2026-12-21T16:20:21Z"
 }
