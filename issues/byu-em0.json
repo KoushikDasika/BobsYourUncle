@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T21:07:03Z",
+  "description": "### Why\nThe user asked for it on 2026-12-21: a suite proved 8% faster at the same quality was reported as not faster.\n\n### What\nab.min_gain defaults to 0.05, in the code, the starter config, the examples and the docs. Recorded experiment output stays as it was printed.",
+  "id": "byu-em0",
+  "labels": [],
+  "priority": 2,
+  "status": "open",
+  "title": "ab calls a change faster from 5%, not 10%",
+  "type": "task",
+  "updated_at": "2026-12-21T21:07:03Z"
+}
