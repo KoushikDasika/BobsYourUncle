@@ -36,6 +36,13 @@ $ bbyu ab --suite e2e --a HEAD --b WORKTREE
 Pairs with [BobsMyUncle](https://github.com/johnkabler/BobsMyUncle), which keeps
 an eye on the code itself.
 
+**See it on real projects:** the [pilot report](docs/PILOT.md) has the numbers
+from two codebases: where the test time goes, what bbyu found, and the A/B runs.
+
+**Found a problem?** [Open an issue](https://github.com/KoushikDasika/BobsYourUncle/issues),
+or let bbyu write it: `bbyu gap report` drafts one with your project's details
+stripped out, and `--send` files it once you say yes.
+
 ## Quick start
 
 Node 22.5 or later (for `node:sqlite`) and pnpm.
