@@ -10,9 +10,15 @@
   "id": "byu-2ef.34",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Decisions (byu-2ef.34):\n1. Gaps are queued in src/core/gaps.ts (any layer may note one; noting never throws or prints) and flushed by main() in finally, whatever the exit. Recording failures are swallowed.\n2. A directory with no .bbyu gets no gap (no stray .bbyu from bbyu lint in an unset-up dir); bbyu init is the exception, since it sets bbyu up.\n3. One command meeting the same gap twice records it once; count = commands that met it. A dismissed gap stays dismissed when met again; count/last_seen/detail/version move on.\n4. Crash = any error not Usage/Config/REPORTED (GapError added to REPORTED). Key = error class + sha1 of bbyu's own frames (under the install root, outside node_modules); detail = frames as fn@path:line, never the message. The command still throws, so the non-zero exit and message are unchanged.\n5. Unknown JUnit element: keyed by a sha1 prefix of its name; the name goes only to the local note (an element name comes from the report, so it is not bbyu vocabulary). Known set: testsuites, testsuite, testcase, failure, error, skipped, system-out, system-err, properties, property, rerun*/flaky*, stackTrace.\n6. no-case loss uses the report's own count: JUnit tests attr, Playwright JSON stats, list-reporter summary lines. shard-times has no count and errors on unreadable lines, so it never records one.\n7. parse-error key = [lang, grammar]; detail names the grammar WASM sha1[0:10] (grammars ship no version) and the first error's parent node type.\n8. fp: suppressions are noted in lintProject with no note (reason stays in the file); ack --false-positive keeps the typed reason in the local note. Notes never enter fingerprint or detail.\n9. unsupported-language: whole-project lint only, by other languages' test-file conventions (python, go, ruby, java, kotlin, csharp, rust, swift, php, tsx, c-cpp), detail = file count.\n10. unsupported-runner: bbyu init only, from a fixed list (jest, vitest, mocha, ava, cypress, jasmine, tap, uvu from package.json deps; pytest, go-test, cargo-test, rspec, maven-surefire, gradle-test, dotnet-test, gut by their files).\n11. axis-not-measured only for an inconclusive verdict caused by a missing required axis, never for noise. AxisResult.code added: not-run, no-mutants, mutate-error, replay-error, lint-error.\n12. rule-miss: selftest --target, recall \u003c feedback.min_recall (new config section, default 0.8), one gap per language of the missed files.\n13. Fixed a pre-existing time-dependent test (prime quarantine at +10.5 days read 11 days after UTC noon).",
+      "timestamp": "2026-12-21T12:11:04Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Gap record: bbyu notes what it could not handle, and false positives from the field",
   "type": "feature",
-  "updated_at": "2026-12-21T11:47:44Z"
+  "updated_at": "2026-12-21T12:11:04Z"
 }
