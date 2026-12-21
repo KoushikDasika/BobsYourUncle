@@ -9,9 +9,15 @@
   "id": "byu-2ef.33",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Decisions (byu-2ef.33):\n1. Throttled share = nr_throttled/nr_periods (share of CPU periods throttled). throttled_usec sums per-CPU runqueues and can exceed wall time, so it is kept raw as throttled_ms but not used as the share. Supersedes 'throttled time over wall time' in 14.5's plan text.\n2. container-full is a built-in profile only under the container backend (it is meaningless on the host).\n3. One choke point: under hardware.backend: container every run (run, ab, hunt, sweep, mutate, replay) goes into the image under container-full or its profile; hunt wrappers run inside the container, stressors beside it on the host.\n4. --entrypoint /bin/sh replaces the image's entrypoint (GitHub Actions job-container precedent); found because hooray-egress has a python broker entrypoint that would have eaten the command.\n5. Extra mounts: the report dir at its own host path, and bbyu's src read-only at its own path, so no command or env is rewritten. Env passes by name only.\n6. Block device for IO limits from stat(dev) + /sys/dev/block, not mount-table text. IOPS are container-only (host skips with reason), per the ticket.\n7. OOM rule: out-of-memory only when the run's own process died of SIGKILL (137 or no status) AND engine OOMKilled or cgroup oom_kill \u003e 0. Docker sets OOMKilled for any process killed in the container (verified on real Docker); a surviving runner keeps its results plus a note. A mutant killed for memory counts as killed.\n8. quota-vs-cores: container pairs {cpus:N} vs {cpuset:N}; host pairs CPUQuota=N*100% vs taskset N. Quota side also fails when the test failed at all while throttled \u003e flake.oversub_min (25%). Both failing = async-wait.\n9. environment class: stored as a flaky finding with class environment, repro under container-full; excluded from nominations (no perturbation proves it).\n10. Sweep runs a host reference (host-full, not a level) first under the container backend; environment = separates('either') between host-full and container-full (needs \u003e=2 reps against a clean baseline, same rule as the hunt).\n11. Headroom/flips never compared across backend or image id; sweep and bbyu flakes say why.\n12. Image pinning: sweep pins one id for all levels; hunt and flake repro resolve the tag to its id once (pinnedConfig) so runs and repro commands name the id; ab refuses arms whose build contexts differ and names --image.\n13. CDI GPU detection via docker info DiscoveredDevices; fallback --gpus all.\n14. When the container cgroup is unreadable from the host, exec-in-container reads it every ceil(2000/sample_ms) samples, and the run notes it. A run that dies within one sample has no peak memory (null, not guessed).\n15. Integration test run with alpine:latest on the pilot host: all 4 checks pass (limits, OOM, throttled \u003e 50%, write_bps 10M within 2x).",
+      "timestamp": "2026-12-21T13:23:36Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Container backend for hardware profiles: run suites under Docker limits, with throttle and out-of-memory evidence",
   "type": "feature",
-  "updated_at": "2026-12-21T12:36:18Z"
+  "updated_at": "2026-12-21T13:23:36Z"
 }
