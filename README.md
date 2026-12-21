@@ -50,32 +50,32 @@ from two codebases: where the test time goes, what bbyu found, and the A/B runs.
 or let bbyu write it: `bbyu gap report` drafts one with your project's details
 stripped out, and `--send` files it once you say yes.
 
-## How is this different from a mutation testing tool?
+## Compared with mutation testing tools
 
-A mutation tool answers one question: do the tests catch planted bugs? `bbyu`
-uses that as one instrument to answer another: **did the suite get faster while
-still catching the same bugs?**
+`bbyu` runs mutation testing, its own or Stryker's and Muex's, and builds on
+the result. A mutation tool tells you how many planted bugs your tests catch.
+`bbyu` takes two versions of a suite and tells you whether the second is faster
+and still catches every bug the first one caught.
 
-- **A verdict, not a score.** A mutation tool prints a kill percentage.
-  `bbyu ab` compares two versions of a suite and says `same-quality-faster`,
-  `quality-lost` or `inconclusive`.
-- **The same bugs, not the same percentage.** The new suite must catch every
-  planted bug the old one caught, on one frozen set. Two suites at 80% can catch
-  different bugs, and a score hides that.
-- **Kills are one check of several.** The others are replays of real bug fixes
-  from your history, test outcomes and flakiness. A suite can keep its mutation
-  score and still get flakier.
-- **Speed is measured, not assumed.** The two suites run in turn, a run on a
-  busy machine is thrown out, and the speed-up comes with a confidence interval.
-- **What each test is worth.** Bugs only this test catches, for each second it
-  costs, so a slow test that catches nothing new stands out.
-- **Guards that need no mutation run.** Lint rules for test code, a check for
-  weakened tests on every diff, flake hunting, and runs on reduced hardware.
-- **Any stack.** It reads Stryker and Muex reports, and plants its own bugs
-  where no such tool exists, as for GDScript.
+It checks that bug by bug, on one fixed set of planted bugs. A percentage would
+miss the case where both suites score 80% and catch different bugs.
 
-If all you want to know is how strong your tests are today, a mutation tool
-alone will tell you.
+Planted bugs are only part of the check. `bbyu ab` also replays real bug fixes
+from your history, compares test outcomes and reruns the suite to look for
+flakiness, since a suite can hold its mutation score and still get flakier. It
+times the two suites in alternating runs, drops any run made while the machine
+was busy, and reports the speed-up with a confidence interval.
+
+The same data shows what each test is worth: the bugs that only it catches,
+against the seconds it costs.
+
+Some of `bbyu` needs no mutation run at all: the lint rules for test code, the
+check on every diff for weakened tests, flake hunting, and reruns on reduced
+hardware. For GDScript, where there is no mutation tool, it plants the bugs
+itself.
+
+If you only want to know how strong your tests are today, Stryker or Muex on
+their own will do.
 
 ## Quick start
 
