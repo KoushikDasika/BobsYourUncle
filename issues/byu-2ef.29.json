@@ -7,9 +7,15 @@
   "id": "byu-2ef.29",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Decisions: (a) Folding uses exact BigInt rationals; a literal must itself be a binary64 value (1.1 is not), every intermediate must be dyadic with \u003c=53 significant bits; GDScript int/int '/' does not fold. (b) Constants resolve within the file (GDScript const, Elixir @attr, top-level JS const), via GDScript class_name, and via a file's 'const X = preload(\"res://...\")' (the pilot's Lob/Street are preloads, not class_names). (c) float-equality now declares needsIndex. (d) Pilot result: 3 of the 5 false float-equality diagnostics gone (drydock 365, neon_row 198, expert 178); 2 remain (main_scene 1916, expert 202: runtime hull * 1.25), which cannot be folded and keep today's behaviour per the ticket. The sleep diagnostic at tick_clock_test.gd:77 is gone. (e) Stall detection follows the next statement out of an if/elif/else branch, not out of loops; a create_timer/await_millis await does not count. 720/720 pass.",
+      "timestamp": "2026-12-21T10:39:55Z"
+    }
+  ],
   "priority": 3,
   "status": "in_progress",
   "title": "float-equality and sleep: no diagnostic for exact arithmetic or a deliberate stall",
   "type": "bug",
-  "updated_at": "2026-12-21T10:30:44Z"
+  "updated_at": "2026-12-21T10:39:55Z"
 }
