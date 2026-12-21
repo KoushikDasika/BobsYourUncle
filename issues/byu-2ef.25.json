@@ -7,9 +7,15 @@
   "id": "byu-2ef.25",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Decisions: (1) Elixir: a File write is reported only when its target is provably shared: a string literal (or one whose literal head says where it lands, 'priv/#{x}'), anything built from File.cwd!/Application.app_dir/:code.priv_dir/__DIR__/Mix.Project paths, Path.join/expand/absname/relative_to_cwd over such a root, a list's head, a pipe's left, a binding in an enclosing block, or a module attribute holding one. Helper calls, setup context keys, parameters, struct fields and access are unknown and not reported. Pipes are read as the first argument (dir |\u003e File.write!(x) writes to dir), which the old code got wrong. (2) Playwright: outputPath/outputDir are always trusted; the tmp option adds to them instead of replacing them (the harness set tmp: [tmp_dir, ram_dir] for all languages, which dropped outputPath: that was the screenshot false positive). (3) GDScript message: user:// is shared by every case in the run and every parallel run that shares its XDG data directory. Image.save_png/jpg/webp/exr now count as writes, so res://reports/x.png is reported (boss_uniqueness_test:315 and partner_loss_scene_test:175, both true). Pilot: harness fs-outside-tmp 662 in 98 files -\u003e 2 in 1 (test/support/suite/tmp.ex writing the shared tmp/test base under File.cwd!(), true); Overdrive 70 -\u003e 72 (+2 save_png, both true).",
+      "timestamp": "2026-12-21T06:09:44Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "fs-outside-tmp: report only paths provably outside the test's directories",
   "type": "bug",
-  "updated_at": "2026-12-21T05:34:05Z"
+  "updated_at": "2026-12-21T06:09:44Z"
 }
