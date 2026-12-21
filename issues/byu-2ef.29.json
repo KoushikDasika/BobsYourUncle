@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Koushik Dasika",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-21T07:55:54Z",
@@ -8,8 +8,8 @@
   "labels": [],
   "parent": "byu-2ef",
   "priority": 3,
-  "status": "open",
+  "status": "in_progress",
   "title": "float-equality and sleep: no diagnostic for exact arithmetic or a deliberate stall",
   "type": "bug",
-  "updated_at": "2026-12-21T07:55:54Z"
+  "updated_at": "2026-12-21T10:30:44Z"
 }
