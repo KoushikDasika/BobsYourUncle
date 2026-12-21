@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Koushik Dasika",
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-21T07:55:37Z",
@@ -18,8 +18,8 @@
     }
   ],
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "flake hunt: keep what every run saw, share whole-suite runs across files",
   "type": "bug",
-  "updated_at": "2026-12-21T09:21:11Z"
+  "updated_at": "2026-12-21T10:10:56Z"
 }
