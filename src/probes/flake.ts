@@ -151,7 +151,7 @@ const NEUTRAL_FIX: Record<Exclude<CauseClass, 'unknown'>, string> = {
   'async-wait': 'Wait for the event itself, with a generous deadline; a deadline is not a wait',
   concurrency: 'Give each test its own data, and ports from the OS or the worker index',
   time: 'Inject or control the clock and the zone',
-  random: 'Seed the randomness and print the seed on failure',
+  random: "Take the seed from the run, never a fixed one, and print it on failure",
   external: 'Fake the network or disk at the boundary',
   'memory-pressure': 'Free what the test allocates and keep its data small',
   'gpu-contention': 'Assert on state and count game ticks, not frames, pixels or wall time',

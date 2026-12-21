@@ -224,19 +224,30 @@ const wallClock = rule(
 
 const RANDOM = set('randi', 'randf', 'randf_range', 'randi_range', 'randfn', 'randomize', '*.pick_random', '*.shuffle')
 
+const SEED_FROM_RUN = 'an environment variable when it is set, `randi()` otherwise, shown in the failure message. Never a hard-coded seed: it checks the same values on every run'
+
 const unseededRandom = rule(
   'unseeded-random',
   ({ file }) => {
     if (fileCalls(file).some((c) => c.callee === 'seed')) return []
-    const out = has(file, RANDOM).map((c) => report(c.node, `\`${c.callee}\` uses the global generator without a seed, so a failure cannot be replayed.`, 'Pass in a `RandomNumberGenerator` with a fixed `seed`, or call `seed(42)` in `before_test()`.'))
-    const seeded = new Set(assignments(file.root).filter((a) => a.target.endsWith('.seed')).map((a) => a.target.split('.')[0]))
+    const seeds = assignments(file.root).filter((a) => a.target.endsWith('.seed'))
+    // A call that draws the seed itself is how a run gets a fresh one.
+    const drawsSeed = (n: Node) => seeds.some((a) => n.startIndex >= a.node.startIndex && n.endIndex <= a.node.endIndex)
+    const out = has(file, RANDOM)
+      .filter((c) => !drawsSeed(c.node))
+      .map((c) => report(c.node, `\`${c.callee}\` uses the global generator without a seed, so a failure cannot be replayed.`, `Pass in a \`RandomNumberGenerator\` whose \`seed\` comes from the run: ${SEED_FROM_RUN}.`))
+    const seeded = new Set(seeds.map((a) => a.target.split('.')[0]))
     for (const n of descendants(file.root, (x) => x.type === 'variable_statement')) {
       const name = n.childForFieldName('name')?.text ?? ''
-      if (/^RandomNumberGenerator\.new\(\)/.test(n.childForFieldName('value')?.text ?? '') && !seeded.has(name)) out.push(report(n, `\`${name}\` is a \`RandomNumberGenerator\` that never gets a seed.`, `Set \`${name}.seed\` to a fixed value so the \`RandomNumberGenerator\` gives the same values on each run.`))
+      if (/^RandomNumberGenerator\.new\(\)/.test(n.childForFieldName('value')?.text ?? '') && !seeded.has(name)) out.push(report(n, `\`${name}\` is a \`RandomNumberGenerator\` that never gets a seed.`, `Set \`${name}.seed\` from the run: ${SEED_FROM_RUN}.`))
     }
     return out
   },
-  [{ code: 'extends GdUnitTestSuite\n\n\nfunc test_loot_roll_is_in_range() -> void:\n\tvar rng := RandomNumberGenerator.new()\n\trng.seed = 42\n\tassert_int(Loot.roll(rng)).is_between(1, 6)\n' }],
+  [
+    {
+      code: 'extends GdUnitTestSuite\n\n\nfunc test_loot_roll_is_in_range() -> void:\n\tvar rng := RandomNumberGenerator.new()\n\trng.seed = OS.get_environment("TEST_SEED").to_int() if OS.has_environment("TEST_SEED") else randi()\n\tassert_int(Loot.roll(rng)).override_failure_message("seed %d" % rng.seed).is_between(1, 6)\n',
+    },
+  ],
   [{ code: 'extends GdUnitTestSuite\n\n\nfunc test_loot_roll_is_in_range() -> void:\n\tassert_int(Loot.roll_value(randi() % 6)).is_between(1, 6)\n', errors: [{ line: 5, message: '`randi` uses the global generator without a seed, so a failure cannot be replayed.' }] }],
 )
 

@@ -140,18 +140,20 @@ const wallClock = rule(
   ],
 )
 
-const RANDOM = set(':rand.uniform', ':rand.uniform_real', ':rand.normal', ':rand.bytes', 'Enum.random', 'Enum.shuffle', 'Enum.take_random')
+// ExUnit seeds `:rand` in each test's process from the run's seed, so `:rand`, `Enum.random/1`
+// and `Enum.shuffle/1` replay with `mix test --seed`. What it cannot seed is flagged.
+const UNSEEDABLE = set(':crypto.strong_rand_bytes')
 
 const unseededRandom = rule(
   'unseeded-random',
-  ({ file }) => {
-    if (fileCalls(file).some((c) => c.callee === ':rand.seed')) return []
-    return matching(file, RANDOM).map((c) => report(c.node, `\`${c.callee}\` without a seed gives a different value on each run, so a failure cannot be replayed.`, 'Seed it with `:rand.seed(:exsss, 42)` in `setup`, or write the value as data.'))
-  },
+  ({ file }) =>
+    matching(file, UNSEEDABLE).map((c) =>
+      report(c.node, `\`${c.callee}\` cannot be seeded, so a failure cannot be replayed.`, 'Use `:rand.bytes/1` or `Enum.random/1`: ExUnit seeds `:rand` per test from the run\'s seed, so `mix test --seed <the seed it printed>` replays the values. For a unique name, use `System.unique_integer/1`. Never a hard-coded seed.'),
+    ),
   [
-    { code: 'defmodule MyApp.DeckTest do\n  use ExUnit.Case, async: true\n\n  setup do\n    :rand.seed(:exsss, 42)\n    :ok\n  end\n\n  test "deals five" do\n    assert length(Deck.deal(Enum.shuffle(Deck.new()), 5)) == 5\n  end\nend\n' },
+    { code: 'defmodule MyApp.DeckTest do\n  use ExUnit.Case, async: true\n\n  test "deals five" do\n    assert length(Deck.deal(Enum.shuffle(Deck.new()), 5)) == 5\n  end\nend\n' },
   ],
-  [{ code: 'defmodule MyApp.DeckTest do\n  use ExUnit.Case, async: true\n\n  test "deals five" do\n    assert length(Deck.deal(Enum.shuffle(Deck.new()), 5)) == 5\n  end\nend\n', errors: [{ line: 5, message: '`Enum.shuffle` without a seed gives a different value on each run, so a failure cannot be replayed.' }] }],
+  [{ code: 'defmodule MyApp.TokenTest do\n  use ExUnit.Case, async: true\n\n  test "round-trips a token" do\n    token = :crypto.strong_rand_bytes(16)\n    assert Token.decode(Token.encode(token)) == token\n  end\nend\n', errors: [{ line: 5, message: '`:crypto.strong_rand_bytes` cannot be seeded, so a failure cannot be replayed.' }] }],
 )
 
 const FILE_WRITES = new Set(['write', 'write!', 'mkdir', 'mkdir!', 'mkdir_p', 'mkdir_p!', 'rm', 'rm!', 'rm_rf', 'rm_rf!', 'cp', 'cp!', 'cp_r', 'cp_r!', 'rename', 'rename!', 'touch', 'touch!', 'ln_s', 'ln_s!', 'copy', 'copy!'])

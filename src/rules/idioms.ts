@@ -88,8 +88,8 @@ export const IDIOMS: Record<Need, Record<Lang, Idiom>> = {
     javascript: { construct: 'projects', form: 'A loop that emits `test(...)`, or projects', docs: `${PW}/test-parameterize` },
   },
   seed: {
-    elixir: { construct: ':rand.seed', form: '`:rand.seed/2` with a fixed seed in `setup`, or the value as data', docs: 'https://www.erlang.org/doc/apps/stdlib/rand.html' },
-    gdscript: { construct: 'RandomNumberGenerator', form: 'A `RandomNumberGenerator` with a fixed `seed`, passed in', docs: 'https://docs.godotengine.org/en/stable/classes/class_randomnumbergenerator.html' },
+    elixir: { construct: '--seed', form: "`:rand` and `Enum.random/1`, which ExUnit seeds per test from the run's `--seed`; never a hard-coded seed", docs: `${HEX}/ex_unit/ExUnit.html#configure/1` },
+    gdscript: { construct: 'RandomNumberGenerator', form: 'A `RandomNumberGenerator` passed in, its `seed` taken from the run and shown on failure; never a hard-coded seed', docs: 'https://docs.godotengine.org/en/stable/classes/class_randomnumbergenerator.html' },
     javascript: { construct: 'testInfo.testId', form: 'A fixed value, or `testInfo.testId` for a unique name', docs: `${PW}/api/class-testinfo` },
   },
   check: {

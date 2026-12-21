@@ -8,6 +8,6 @@ defmodule MyApp.SleepyTest do
   end
 
   test "deals a card" do
-    Deck.deal(Enum.shuffle(Deck.new()), 1)
+    Deck.deal(Deck.new(), :crypto.strong_rand_bytes(1))
   end
 end

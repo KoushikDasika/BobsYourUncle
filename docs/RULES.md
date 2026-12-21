@@ -415,16 +415,17 @@ An unseeded random value makes a failure impossible to replay.
 
 ### ExUnit
 
-Idiom: `:rand.seed/2` with a fixed seed in `setup`, or the value as data. [Docs](https://www.erlang.org/doc/apps/stdlib/rand.html)
+Idiom: `:rand` and `Enum.random/1`, which ExUnit seeds per test from the run's `--seed`; never a hard-coded seed. [Docs](https://hexdocs.pm/ex_unit/ExUnit.html#configure/1)
 
-Reported: line 5, "`Enum.shuffle` without a seed gives a different value on each run, so a failure cannot be replayed."
+Reported: line 5, "`:crypto.strong_rand_bytes` cannot be seeded, so a failure cannot be replayed."
 
 ```elixir
-defmodule MyApp.DeckTest do
+defmodule MyApp.TokenTest do
   use ExUnit.Case, async: true
 
-  test "deals five" do
-    assert length(Deck.deal(Enum.shuffle(Deck.new()), 5)) == 5
+  test "round-trips a token" do
+    token = :crypto.strong_rand_bytes(16)
+    assert Token.decode(Token.encode(token)) == token
   end
 end
 ```
@@ -435,11 +436,6 @@ Not reported:
 defmodule MyApp.DeckTest do
   use ExUnit.Case, async: true
 
-  setup do
-    :rand.seed(:exsss, 42)
-    :ok
-  end
-
   test "deals five" do
     assert length(Deck.deal(Enum.shuffle(Deck.new()), 5)) == 5
   end
@@ -448,7 +444,7 @@ end
 
 ### GdUnit4
 
-Idiom: A `RandomNumberGenerator` with a fixed `seed`, passed in. [Docs](https://docs.godotengine.org/en/stable/classes/class_randomnumbergenerator.html)
+Idiom: A `RandomNumberGenerator` passed in, its `seed` taken from the run and shown on failure; never a hard-coded seed. [Docs](https://docs.godotengine.org/en/stable/classes/class_randomnumbergenerator.html)
 
 Reported: line 5, "`randi` uses the global generator without a seed, so a failure cannot be replayed."
 
@@ -468,8 +464,8 @@ extends GdUnitTestSuite
 
 func test_loot_roll_is_in_range() -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 42
-	assert_int(Loot.roll(rng)).is_between(1, 6)
+	rng.seed = OS.get_environment("TEST_SEED").to_int() if OS.has_environment("TEST_SEED") else randi()
+	assert_int(Loot.roll(rng)).override_failure_message("seed %d" % rng.seed).is_between(1, 6)
 ```
 
 ### Playwright

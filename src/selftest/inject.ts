@@ -200,7 +200,7 @@ export const INJECTORS: Record<string, Injector> = {
       : statement('global-state', { elixir: 'Application.put_env(:bbyu_selftest, :flag, true)', gdscript: 'Engine.time_scale = 0.5', javascript: '' })(f, ctx),
   sleep: statement('sleep', { elixir: 'Process.sleep(10)', gdscript: 'await get_tree().create_timer(0.1).timeout', javascript: 'await page.waitForTimeout(100);' }),
   'wall-clock': statement('wall-clock', { elixir: '_bbyu_now = DateTime.utc_now()', gdscript: 'var _bbyu_now := Time.get_unix_time_from_system()', javascript: 'const bbyuNow = Date.now();' }),
-  'unseeded-random': statement('unseeded-random', { elixir: '_bbyu_pick = Enum.random(1..10)', gdscript: 'var _bbyu_roll := randi()', javascript: 'const bbyuRoll = Math.random();' }),
+  'unseeded-random': statement('unseeded-random', { elixir: '_bbyu_bytes = :crypto.strong_rand_bytes(4)', gdscript: 'var _bbyu_roll := randi()', javascript: 'const bbyuRoll = Math.random();' }),
   'fs-outside-tmp': (f, ctx) =>
     f.lang === 'javascript'
       ? topLevel('fs-outside-tmp', { elixir: '', gdscript: '', javascript: jsImport(f, 'bbyuFs', 'node:fs') }, { javascript: "bbyuFs.writeFileSync('bbyu-selftest.txt', 'x');" })(f, ctx)

@@ -929,7 +929,7 @@ every `fix` sentence draw from this table (`src/rules/idioms.ts`).
 | Start only what is needed | A plain `ExUnit.Case` for pure logic, no endpoint, Repo or app boot | `--headless` for suites that need no display | One browser per worker, a fresh `browser.newContext()` per test |
 | Select and reorder | `mix test --stale`, `--failed`, `--slowest` | The static `preload` graph (bbyu) | `--only-changed`, `--last-failed` |
 | Split across machines | `--partitions` with `MIX_TEST_PARTITION` | The project's shard script | `--shard=i/n` |
-| Replayable randomness | `:rand.seed/2` with a fixed seed (ExUnit already seeds per run) | A `RandomNumberGenerator` with a fixed `seed` | Derive values from `testInfo.testId`, or seed a generator |
+| Replayable randomness (never a hard-coded seed: it checks the same values on every run) | `:rand` as it is: ExUnit seeds it per test from the run's `--seed` | A `RandomNumberGenerator` whose `seed` comes from the run and is shown on failure | Derive values from `testInfo.testId` |
 | Check the outcome | `assert`, `assert_receive`, a literal pattern match | `assert_that()` and the typed `assert_*` | `await expect(...)` |
 | Undo a global change | Mox in private mode; `on_exit` restoring env | Restore in `after_test()` | A fixture (`test.extend`) that sets up and tears down |
 | Avoid an OS process | Mox behind a behaviour for the command | `mock()` the class that shells out | `webServer` in the config starts the app once |
