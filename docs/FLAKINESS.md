@@ -269,3 +269,62 @@ logs, run the repro, fix the cause in the idiom, run verify.
 ## 13. Sources
 
 See the flakiness group in `docs/READING.md`.
+
+## 14. Load and reduced hardware
+
+Tickets `byu-2ef.31` (track and correlate) and `byu-2ef.32` (reduced hardware).
+
+**Observe, then experiment.** History can show that a test fails more often
+when the machine is busy. That is an association. Running the test with less
+hardware and watching it fail is the proof.
+
+### 14.1 Track
+
+- A sampler runs beside every suite run: CPU busy fraction, CPU, memory and IO
+  pressure (`/proc/pressure`), run queue, free memory, and GPU utilisation and
+  memory from `nvidia-smi`.
+- **Own against foreign load.** A slow test makes its own load. The run's
+  process tree is measured apart, and foreign load is the total minus it.
+  Associations are reported for foreign load, or they would be circular.
+- Each test gets the load in its own time window, from start times in the
+  report. A run-level average hides a spike that lasted one test.
+- CI runs that bbyu does not start are covered by `bbyu sample -- <command>`.
+- Missing data reads `not measured`, never zero.
+
+### 14.2 Correlate
+
+- Per flaky test and per cluster: the probability that a failing observation
+  saw more load than a passing one (AUC, 0.5 means none), with a bootstrap
+  interval; the fail rate by load tercile; a threshold only when the interval
+  clears 0.65.
+- At least three failing and three passing observations, or no verdict.
+- Several metrics are tried per test, so results are corrected for that.
+- The wording stays "association", and each one prints the experiment that
+  would confirm it.
+
+### 14.3 Reduce the hardware
+
+- Named profiles: a core count or share, a CPU quota, a memory cap, an IO
+  limit, a busy GPU. `ci_profile` names what CI really has.
+- `bbyu run --profile`, `bbyu ab --profile`, and a sweep,
+  `bbyu probe hardware`, that walks from full hardware down and reports, per
+  test, the fail rate at each level and the weakest level it survived.
+- A failure at or above the CI profile is a real flake with the profile as its
+  repro. A failure only below it is `provoked`, and is reported as headroom.
+- **Headroom** is the weakest profile at which a suite stays green. Tracked
+  over time, it warns before the flakes reach CI.
+- Controls are cgroup limits through `systemd-run --user`, `taskset`, and a
+  stressor for the GPU. A control the machine cannot apply is reported and
+  skipped. A busy-GPU run is kept only if the sampler confirms the GPU was
+  busy.
+- Software rendering is a profile option, off unless asked for: some projects
+  forbid it in their gates.
+
+### 14.4 Limits
+
+- A GPU cannot be made smaller without root. Contention from a stressor is the
+  available stand-in, and it is not the same as a weaker card.
+- Reduced hardware makes legitimate deadlines fail too. That is the point for
+  a test that waits on time, and noise for one that measures speed.
+- Samples are once a second. A test shorter than two seconds gets a coarse
+  reading.

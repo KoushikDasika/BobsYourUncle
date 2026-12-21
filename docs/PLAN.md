@@ -801,6 +801,8 @@ Epic `byu-2ef`. `bw show byu-2ef` lists the children and what blocks what.
 | Static rules for flake-prone test code | `byu-2ef.21` |
 | Flake hunt in hooks, prime and advise | `byu-2ef.22` |
 | Pilot flake baseline | `byu-2ef.23` |
+| Load tracking and correlation with flakes (`docs/FLAKINESS.md` 14) | `byu-2ef.31` |
+| Reduced-hardware profiles and the sweep | `byu-2ef.32` |
 
 Two tracks can run side by side after `.1`: the experiment track
 (`.2` → `.3` → `.4` → `.5`) and the guard track (`.8` → `.9`, `.10`).
