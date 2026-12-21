@@ -13,9 +13,15 @@
   "id": "byu-2ef.23",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Decisions: (1) Fresh stores per pilot clone; old ones kept as bbyu.pilot-2026-12-20.db. (2) ab.max_load raised to 12 in both pilot configs and examples, because the host idles at 5-8 and the default of 4 skipped every perturbation. (3) Flake rates are taken over whole-suite runs of one tree (52 runs: 3 bbyu run plus 49 hunt runs), read from the store by hand, because the hunt drops non-target results and flakes leaves hunt runs out (filed as byu-2ef.27). (4) Classes by hand where the tool was wrong or silent: TUI app_test is async-wait, not the hunt's 'order'. The persona flake is concurrency (a row lock; holder personas_live_test:239). Dispatcher is async-wait. The od-web journeys are environment (GPU shared with llama-server; same tree passed its gate 12-19), class unknown for bbyu because of the Playwright path-identity split (filed in byu-2ef.28). (5) Seconds per week assume 175 commits in 14 days, each through the unit gate once, at the 74 s mean suite wall, as a lower bound. (6) Verify commands: bbyu-cb64f works today. bbyu-dc7bb and bbyu-bd7be need byu-2ef.27 (verify on a history-only flake), which is next in this epic. (7) Follow-ups: .27 hunt, .28 ingest/probe, .29 rule precision, .30 harness e2e A/B (asked by the user). Verified: both pilot repos clean (hooray-games only its pre-existing ?? docs/), pnpm test 697 passed.",
+      "timestamp": "2026-12-21T10:10:34Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Pilot flake baseline on hooray-harness and hooray-games",
   "type": "task",
-  "updated_at": "2026-12-21T06:54:26Z"
+  "updated_at": "2026-12-21T10:10:34Z"
 }
