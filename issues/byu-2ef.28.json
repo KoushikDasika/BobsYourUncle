@@ -1,0 +1,15 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-21T07:55:54Z",
+  "description": "### Why\nTwo places where the tools were blind on the pilots (byu-2ef.23, docs/PILOT-FLAKES.md):\n1. The Overdrive journey log of the `wel-web` gate failed \"boots, renders the garage...\" with \"Error: a kill between route 5 s and 13 s\", but the result stored from the `playwright-list` log has no message and no fingerprint. The list reporter prints each failure as a numbered block (`  1) file:line:col › title ───`) after the result lines, and the parser ignores that block.\n2. The hunt's hermetic condition (bwrap with a read-only root and a tmpfs /tmp) made hooray-harness fail to boot, with `:erofs` from its egress listener under `$XDG_RUNTIME_DIR` (/run/user/1000). The perturbation was lost to the probe's own environment, not to the test.\n\n### Files\n- src/ingest/playwright.ts, test/ingest.test.ts (or the playwright ingest test), src/probes/hermetic.ts and/or src/probes/perturb.ts, their tests, docs/PROBES.md\n\n### Action items\n1. parsePlaywrightList attaches the first `Error:` line (and the stack up to the next numbered block, as detail) of each numbered failure block to the failed result with the same file, line and title. The message gives a fingerprint as for other formats.\n2. The hermetic sandbox binds `$XDG_RUNTIME_DIR` (when set) to a fresh writable directory under the run's report dir, like /tmp. The network stays cut and the rest of the root stays read-only.\n3. A hermetic run that produces no report says in its skip reason whether the log shows a read-only file system error (erofs), so the cause is visible.\n\n### Verification\n- `pnpm test`\n\n### Acceptance\n- [ ] A list log with a failure block stores that failure's message and fingerprint.\n- [ ] The hermetic command gives the suite a writable runtime dir, shown in a unit test of the built command.",
+  "id": "byu-2ef.28",
+  "labels": [],
+  "parent": "byu-2ef",
+  "priority": 2,
+  "status": "open",
+  "title": "playwright-list ingest keeps each failure's error; hermetic probe keeps the runtime dir writable",
+  "type": "bug",
+  "updated_at": "2026-12-21T07:55:54Z"
+}
