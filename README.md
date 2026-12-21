@@ -1,25 +1,35 @@
 # BobsYourUncle (`bbyu`)
 
-A test-suite evaluator for codebases where agents write most of the code and
-the tests. It measures what each test costs and what only it catches, runs A/B
-experiments that show a faster suite kept the same quality, and gives coding
-agents guards against slow, shared or weakened tests. It pairs with
-[BobsMyUncle](https://github.com/johnkabler/BobsMyUncle).
+**Your agents write a thousand tests. Which ones earn their keep?**
 
-- **Measure.** Wall and CPU time per suite and per test, with the host's load
-  recorded, so a slow run is told from a busy machine.
-- **Prove.** `bbyu ab` says a faster suite kept the same quality only when it
-  measured that: the bugs it still catches (mutants), past fixes it still
-  catches, outcomes, flakiness and lint. Anything unmeasured makes the verdict
-  inconclusive, never a pass.
-- **Guard.** Static rules for ExUnit, GdUnit4 and Playwright tests, run in an
-  agent's hooks and in CI gates.
-- **Explain flakes.** Provoke each cause class, keep a command that reproduces
-  the failure, and verify the fix.
+`bbyu` finds the slow, the flaky and the pointless, and **proves you lose nothing by cutting them**.
 
-It runs ExUnit, Playwright, Vitest, Jest, pytest, PHPUnit, `node --test` and
-GdUnit4 suites, started directly, by a `just` or `make` recipe, or in Docker
-([your own test command](docs/COMMANDS.md#your-own-test-command)).
+- ⚡ **Faster suites, with proof.** Plants bugs, runs your old suite against
+  the new one, and calls it a win only if the new one catches everything the old did.
+- 🔍 **Every second accounted for.** What each test costs, and what only it catches.
+- 🎲 **Flakes, solved.** Provokes the failure, names the cause, hands you the
+  command that repeats it, and checks your fix.
+- 🛡️ **No cheating.** Spots the agent that weakens a test to get to green.
+- 🤖 **Built for agents.** Hooks and MCP tools for Claude Code, Codex and
+  OpenCode, and a gate for CI.
+- 🔒 **Yours.** Runs on your machine. No telemetry, and no model unless you turn one on.
+
+```
+$ bbyu ab --suite e2e --a HEAD --b WORKTREE
+  speed-up A/B 1.14× [95% CI 1.13–1.17]
+  kills:    A catches 10 of 30 planted bugs; B keeps all 10
+  outcomes: 526 tests in both, 0 changed; 96 removed
+  verdict:  same-quality-faster
+```
+
+<sub>A real run, shortened: 96 end-to-end tests gone, 20 seconds saved every time, nothing lost.</sub>
+
+**Works with** ExUnit · Playwright · Vitest · Jest · pytest · PHPUnit ·
+`node --test` · GdUnit4, run directly, through `just` or `make`, or
+[in Docker](docs/COMMANDS.md#your-own-test-command).
+
+Pairs with [BobsMyUncle](https://github.com/johnkabler/BobsMyUncle), which keeps
+an eye on the code itself.
 
 ## Quick start
 
