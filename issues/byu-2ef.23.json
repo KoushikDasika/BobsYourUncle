@@ -8,6 +8,7 @@
     "byu-2ef.21"
   ],
   "blocks": [],
+  "closed_at": "2026-12-21T10:10:34Z",
   "created": "2026-12-21T02:19:55Z",
   "description": "### Why\nThe flake tools need a first run on real suites, and both pilot repos need a baseline: how flaky each suite is today, which causes account for it, and which fixes would remove the most lost time. Known suspects already exist: game journeys that slow down under host load, and browser specs that wait on fixed timeouts.\n\n### Files\n- docs/PILOT-FLAKES.md (new)\n- examples/hooray-harness.bbyu.config.yaml\n- examples/overdrive.bbyu.config.yaml\n- docs/FLAKINESS.md\n- Read only, no change: /home/halcyonicstorm/git/hooray-harness (gate logs in tmp/gates/logs/).\n- Read only, no change: /home/halcyonicstorm/git/hooray-games (gate logs beside the worktrees, reports under each game's reports/).\n- Read docs/PILOT.md for how the pilots are configured.\n\n### Action items\n1. Ingest every stored gate report and log for both pilots with its commit, so the flake record has history. Report how many runs and distinct trees that gives, and the detection floor.\n2. `bbyu flakes` per suite: flaky run rate, tests with flips, clusters, conditions. Record the numbers.\n3. `bbyu lint` with the new flake rules on both repos. Count diagnostics per rule, and read at least ten per rule to judge them true or false. Report precision per rule.\n4. `bbyu flake hunt` on the top suspects, one suite at a time, with host load checked first. Godot suites run on Xvfb. hooray-harness commands run under `mise exec --`.\n5. For each flake with a class: the repro command, the fix in the stack's idiom, and the seconds it costs per week at the observed rate.\n6. Write `docs/PILOT-FLAKES.md`: the baseline, the causes ranked by seconds lost, three fixes to make first with their `bbyu flake verify` commands, and every place the tools were wrong or blind. Feed corrections back into `docs/FLAKINESS.md`.\n7. All bbyu state stays under each pilot's git-ignored `.bbyu/` or outside the repo.\n\n### Verification\n- `git -C /home/halcyonicstorm/git/hooray-harness status --short`\n- `git -C /home/halcyonicstorm/git/hooray-games status --short`\n- `pnpm test`\n\n### Acceptance\n- [ ] `docs/PILOT-FLAKES.md` gives, per suite, the runs ingested, the flaky run rate and the detection floor.\n- [ ] Every flake it reports has a cause class or is marked `unknown`, and every classed one has a repro command.\n- [ ] Precision is reported for each new static rule, from at least ten diagnostics read by hand where that many exist.\n- [ ] Three first fixes are named, each with its verify command.\n- [ ] Neither pilot repo has a changed or new tracked file.",
   "id": "byu-2ef.23",
@@ -20,7 +21,7 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "Pilot flake baseline on hooray-harness and hooray-games",
   "type": "task",
   "updated_at": "2026-12-21T10:10:34Z"
