@@ -87,7 +87,10 @@ mutant runs only the tests mapped to its file (`mutate.map`, then a static
 GDScript map through `preload`, `load` and `class_name`), cheapest first, using
 the suite's `run_files` command with `{files}` or `{files:<fmt>}`; a file with
 no map runs the whole suite. A kill is a test that passed in the baseline run
-and fails on the mutant; a timeout counts as killed.
+and fails on the mutant; a timeout counts as killed. A mutant's run times out at three times
+its files' recorded seconds plus the baseline's start-up (its wall time beyond
+the span its tests ran over), and a timed-out run is stopped with every process
+it started.
 
 ## `bbyu quality mutate --matrix`
 
