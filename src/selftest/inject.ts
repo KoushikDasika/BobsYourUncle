@@ -97,19 +97,20 @@ function topAnchor(f: ParsedFile): number | null {
 }
 
 /** A top-level block (`top`) plus, optionally, a statement in the first case that uses it. */
-function topLevel(rule: string, top: Record<Lang, string>, inCase: Partial<Record<Lang, string>>, skipIf?: Partial<Record<Lang, RegExp>>): Injector {
+function topLevel(rule: string, top: Record<Lang, string>, inCase: Partial<Record<Lang, string>>, skipIf?: Partial<Record<Lang, RegExp>>, markTop = false): Injector {
   return (f, { avoid }) => {
     if (skipIf?.[f.lang]?.test(f.text)) return null
     const at = topAnchor(f)
     if (at === null || at > f.text.length) return null
     const edits = [{ start: at, end: at, text: `${top[f.lang]}\n` }]
     const stmt = inCase[f.lang]
-    if (!stmt) return { edits, line: lineOf(f.text, at) + (top[f.lang].match(/^\n*/)![0].length), what: top[f.lang].trim().split('\n')[0]! }
+    const atTop = { line: lineOf(f.text, at) + (top[f.lang].match(/^\n*/)![0].length), what: top[f.lang].trim().split('\n')[0]! }
+    if (!stmt) return { edits, ...atTop }
     const t = firstCase(f, rule, avoid)
     if (!t) return null
     const s = lineStart(f.text, statements(t)[0]!.startIndex)
     edits.push({ start: s, end: s, text: `${indentAt(f.text, s)}${stmt}\n` })
-    return { edits, line: lineOf(f.text, s) + top[f.lang].split('\n').length, what: stmt, testCase: t.name }
+    return markTop ? { edits, ...atTop } : { edits, line: lineOf(f.text, s) + top[f.lang].split('\n').length, what: stmt, testCase: t.name }
   }
 }
 
@@ -216,8 +217,10 @@ export const INJECTORS: Record<string, Injector> = {
       gdscript: '\nvar _bbyu_shared\n\n\nfunc before() -> void:\n\t_bbyu_shared = RefCounted.new()\n',
       javascript: '\nlet bbyuShared;\n\ntest.beforeAll(async ({ browser }) => {\n  bbyuShared = await browser.newPage();\n});',
     },
-    {},
+    // A case changes what the hook built: state only read is compute-once, which the rule leaves alone.
+    { elixir: 'Agent.update(:bbyu_store, & &1)', gdscript: '_bbyu_shared = RefCounted.new()', javascript: 'bbyuShared = null;' },
     { elixir: /^\s*setup_all\b/m, gdscript: /^func before\(/m, javascript: /test\.beforeAll\(/ },
+    true,
   ),
   'no-assert': rewriteAsserts('no-assert', { elixir: () => ':ok', gdscript: () => 'pass', javascript: () => 'void 0' }, 'every assertion in the case removed', true),
   'weak-assert': rewriteAsserts('weak-assert', { elixir: (s) => `assert ${s} != nil`, gdscript: (s) => `assert_that(${s}).is_not_null()`, javascript: (s) => `expect(${s}).toBeTruthy()` }, 'every assertion in the case loosened to a shape check'),

@@ -151,6 +151,26 @@ Most of the false findings come from two rules (`fs-outside-tmp`,
 `change-detector` on strings) and one missing piece of context (a clock read
 relative to now). Follow-ups are in section 5.
 
+### After the rule fixes
+
+The same lint on the same commits after the follow-up tickets, as files and
+findings, bbyu alone:
+
+| Rule | Pilot | Before | After | What changed |
+|---|---|---|---|---|
+| `change-detector` | Overdrive | 34, 102 | 17, 29 | Numbers only (byu-2ef.24). All 29 compare a number; no numeric finding was lost |
+| `change-detector` | harness | 1, 1 | 0 | The masked `"{stored}"` string |
+| `wall-clock` | harness | 47, 84 | 24, 46 | Offsets and date arithmetic no longer count, except a start bound to a start name. Both true live-elapsed findings stay (`tool_card_test.exs:18`, `tool_steps_test.exs:49`) |
+| `wall-clock` | Overdrive | 1, 3 | 0 | The watchdog's `Date.now() - lastChange` is an elapsed time |
+| `shared-setup` | Overdrive | 1, 1 | 0 | `checkpoint_test.gd`'s `before()`: no case writes what it built |
+| `generated-count` | Overdrive | 71, 186 | 64, 146 | Loops that assert nothing are steps; a list of objects under one assertion is not a dimension. `partner_loss_test.gd` 60 to none, `gauntlet_test.gd` 48 to 24 (3 × 8), `partner_scene_test.gd` 4,032 to 1,344, `attract_test.gd` 2 × 2 × 6 to 2 × 4 × 2 (the phone sizes, read from the file's constant) |
+| `generated-count` | harness | 4, 6 | 4, 6 | Playwright, unchanged |
+
+One correction to the table above. `balance_test.gd:72`, counted as a true
+2 × 7 × 4 matrix, builds a printed table in those loops and asserts nothing
+in them. It checks 2 rows, so it is no longer reported. `balance_test.gd:105`
+shrinks to 2 × 3 for the same reason: its 5-step loop only sets clocks.
+
 ### What the native sources showed
 
 - Running Credo inside `bbyu scan` first failed: `mix` printed compiler output

@@ -1,5 +1,5 @@
 import type { Node } from '../lang/treesitter.js'
-import { asserts, balanced, bindablePort, callsIn, copiedConstants, copiedMessage, expandNames, fileCalls, floatMessage, fractionalFloat, halving, keyword, layerViolations, literalCount, localPort, matching, mentions, num, report, strings, taintedNames, tightMessage } from './common.js'
+import { asserts, balanced, bindablePort, callsIn, copiedConstants, copiedMessage, countingReadings, expandNames, fileCalls, floatMessage, fractionalFloat, halving, keyword, layerViolations, literalCount, localPort, matching, mentions, num, report, strings, taintedNames, tightMessage } from './common.js'
 import { quarantineReports } from './quarantine.js'
 import { calls, descendants, hooks, stringValue, testCases, type Call } from './syntax.js'
 import type { Report, RuleContext, RuleImpl } from './types.js'
@@ -107,12 +107,34 @@ const CLOCK = set(
 
 const wallClock = rule(
   'wall-clock',
-  ({ file }) => matching(file, CLOCK).map((c) => report(c.node, `\`${c.callee}\` reads the real clock, so the result depends on when the test runs.`, 'Inject the clock and pass the time in, so the test fixes it: `Billing.due(now: ~U[2026-01-01 00:00:00Z])`.')),
-  [{ code: 'defmodule MyApp.BillingTest do\n  use ExUnit.Case, async: true\n\n  test "is due after thirty days" do\n    assert Billing.due?(~D[2026-01-01], today: ~D[2026-02-01])\n  end\nend\n' }],
+  ({ file }) => {
+    const found = matching(file, CLOCK)
+    const counting = new Set(countingReadings(file, found.map((c) => c.node)))
+    return found.filter((c) => counting.has(c.node)).map((c) => report(c.node, `\`${c.callee}\` reads the real clock, so the result depends on when the test runs.`, 'Inject the clock and pass the time in, so the test fixes it: `Billing.due(now: ~U[2026-01-01 00:00:00Z])`.'))
+  },
+  [
+    { code: 'defmodule MyApp.BillingTest do\n  use ExUnit.Case, async: true\n\n  test "is due after thirty days" do\n    assert Billing.due?(~D[2026-01-01], today: ~D[2026-02-01])\n  end\nend\n' },
+    {
+      // Offsets from now build an expired token and a reset time; the code compares them with its own clock.
+      code: 'defmodule MyApp.TokenTest do\n  use ExUnit.Case, async: true\n\n  test "refuses an expired token" do\n    token = Token.sign(%{"exp" => System.os_time(:second) - 60})\n    reset = DateTime.utc_now() |> DateTime.add(3, :day) |> DateTime.truncate(:second)\n    assert {:error, :expired} = Token.verify(token)\n    assert Limits.blocked?(reset_at: reset)\n    assert Lease.expired?(DateTime.add(DateTime.utc_now(), -65, :minute))\n  end\nend\n',
+    },
+    {
+      // An elapsed time the test measures itself.
+      code: 'defmodule MyApp.PollTest do\n  use ExUnit.Case, async: true\n\n  test "answers within a second" do\n    began = System.system_time(:millisecond)\n    assert {:ok, _} = Poll.ask()\n    assert System.system_time(:millisecond) - began < 1000\n  end\nend\n',
+    },
+    {
+      code: 'defmodule MyApp.ExportTest do\n  use ExUnit.Case, async: true\n\n  test "exports within five seconds" do\n    began = DateTime.utc_now()\n    assert {:ok, _} = Export.run()\n    assert DateTime.diff(DateTime.utc_now(), began) < 5\n  end\nend\n',
+    },
+  ],
   [
     {
       code: 'defmodule MyApp.BillingTest do\n  use ExUnit.Case, async: true\n\n  test "is due after thirty days" do\n    assert Billing.due?(~D[2026-01-01], today: Date.utc_today())\n  end\nend\n',
       errors: [{ line: 5, message: '`Date.utc_today` reads the real clock, so the result depends on when the test runs.' }],
+    },
+    {
+      // A start shifted into the past that the code renders as a live elapsed time: it ticks past a second.
+      code: 'defmodule MyApp.ToolCardTest do\n  use ExUnit.Case, async: true\n\n  test "shows how long the tool has run" do\n    started = System.system_time(:millisecond) - 12_000\n    assert ToolCard.render(%{started: started}) =~ "12s"\n  end\nend\n',
+      errors: [{ line: 5, message: '`System.system_time` reads the real clock, so the result depends on when the test runs.' }],
     },
   ],
 )
@@ -220,12 +242,21 @@ function buildsState(c: Call): boolean {
   return c.receiver === 'File' && FILE_WRITES.has(c.name)
 }
 
+/** State that lives only in memory for the module's run: a process or a table. Rows, files and the app env outlive it. */
+const inMemory = (c: Call) => c.callee === ':ets.new' || (['GenServer', 'Agent', 'Task', 'Supervisor'].includes(c.receiver) && c.name.startsWith('start'))
+
+/** Calls through which a test changes a process or a table. */
+const changesMemory = (c: Call) => /^:ets\.(insert|delete|update|take|match_delete|select_delete)/.test(c.callee) || ['Agent.update', 'Agent.get_and_update', 'Agent.cast', 'GenServer.cast', 'GenServer.call', 'Kernel.send', 'send'].includes(c.callee)
+
 const sharedSetup = rule(
   'shared-setup',
   ({ file }) => {
     const out: Report[] = []
+    const tests = testCases(file)
     for (const h of hooks(file, ['setup_all'])) {
-      const c = callsIn(file, h.body).find(buildsState)
+      const built = callsIn(file, h.body).filter(buildsState)
+      // A process or table the tests only read is compute-once; rows, files and env outlive the module, so they always count.
+      const c = built.find((b) => !inMemory(b)) ?? (tests.some((t) => callsIn(file, t.body).some(changesMemory)) ? built[0] : undefined)
       if (c) out.push(report(h.node, `\`setup_all\` builds shared state (\`${c.callee}\`) that every test in the module can change.`, "Build each test's data in `setup` with ExMachina `insert`, inside its own sandbox checkout; keep `setup_all` for immutable data."))
     }
     return out
@@ -234,11 +265,19 @@ const sharedSetup = rule(
     {
       code: 'defmodule MyApp.RatesTest do\n  use ExUnit.Case, async: true\n\n  setup_all do\n    %{rates: Rates.table(:standard)}\n  end\n\n  test "looks up a rate", %{rates: rates} do\n    assert Rates.lookup(rates, :uk) == 20\n  end\nend\n',
     },
+    {
+      // A table built once and only read by the tests.
+      code: 'defmodule MyApp.RatesTest do\n  use ExUnit.Case, async: true\n\n  setup_all do\n    table = :ets.new(:rates, [:set, :public, read_concurrency: true])\n    :ets.insert(table, Rates.table(:standard))\n    %{table: table}\n  end\n\n  test "looks up a rate", %{table: table} do\n    assert :ets.lookup(table, :uk) == [uk: 20]\n  end\nend\n',
+    },
   ],
   [
     {
       code: 'defmodule MyApp.OrdersTest do\n  use MyApp.DataCase, async: true\n\n  setup_all do\n    user = insert(:user)\n    %{user: user}\n  end\n\n  test "lists orders", %{user: user} do\n    assert Orders.for_user(user) == []\n  end\nend\n',
       errors: [{ line: 4, message: '`setup_all` builds shared state (`insert`) that every test in the module can change.' }],
+    },
+    {
+      code: 'defmodule MyApp.CounterTest do\n  use ExUnit.Case, async: true\n\n  setup_all do\n    {:ok, pid} = Agent.start_link(fn -> 0 end)\n    %{counter: pid}\n  end\n\n  test "counts up", %{counter: pid} do\n    Agent.update(pid, &(&1 + 1))\n    assert Agent.get(pid, & &1) == 1\n  end\nend\n',
+      errors: [{ line: 4, message: '`setup_all` builds shared state (`Agent.start_link`) that every test in the module can change.' }],
     },
   ],
 )
@@ -380,6 +419,8 @@ const layerImport = rule(
   ],
 )
 
+const SECRET_EX = 'defmodule MyApp.Secret do\n  @masked "{stored}"\n\n  def mask(_value), do: @masked\nend\n'
+
 const CAR_EX = 'defmodule MyApp.Car do\n  @max_speed 240\n\n  defstruct speed: 0\n\n  def top_speed, do: @max_speed\n\n  def accelerate(%__MODULE__{speed: s} = car), do: %{car | speed: min(s + 20, @max_speed)}\nend\n'
 
 const changeDetector = rule(
@@ -389,6 +430,11 @@ const changeDetector = rule(
     {
       code: 'defmodule MyApp.CarTest do\n  use ExUnit.Case, async: true\n\n  alias MyApp.Car\n\n  test "stops accelerating at top speed" do\n    car = Car.accelerate(%Car{speed: Car.top_speed()})\n    assert car.speed == Car.top_speed()\n  end\nend\n',
       files: { 'lib/my_app/car.ex': CAR_EX },
+    },
+    {
+      // The masked value the API returns is a string contract, not tuning.
+      code: 'defmodule MyApp.SecretTest do\n  use ExUnit.Case, async: true\n\n  alias MyApp.Secret\n\n  test "masks a stored secret" do\n    assert Secret.mask("hunter2") == "{stored}"\n  end\nend\n',
+      files: { 'lib/my_app/secret.ex': SECRET_EX },
     },
   ],
   [

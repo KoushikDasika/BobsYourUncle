@@ -71,7 +71,7 @@ describe('scan', () => {
 })
 
 describe('change-detector reaches the code under test by convention', () => {
-  it('follows an Elixir module to lib/ and a GDScript class_name to its script, and compares their constants', async () => {
+  it('follows an Elixir module to lib/ and a GDScript class_name to its script, and compares their numeric constants, not their strings', async () => {
     const root = tempDir()
     write(root, {
       'bbyu.config.yaml': 'suites:\n  core:\n    runner: exunit\n  game:\n    runner: gdunit4\n    cwd: game\n',
@@ -88,7 +88,6 @@ describe('change-detector reaches the code under test by convention', () => {
     expect(diags).toEqual([
       ['game/tests/unit/car_test.gd', 6, '`240` copies `MAX_SPEED` from `game/scripts/car.gd`: tuning that constant breaks this test though nothing is wrong.'],
       ['test/my_app/http_client_test.exs', 7, '`30` copies `@retries` from `lib/my_app/http_client.ex`: tuning that constant breaks this test though nothing is wrong.'],
-      ['test/my_app/http_client_test.exs', 9, '`"ride-bot"` copies `@user_agent` from `lib/my_app/http_client.ex`: tuning that constant breaks this test though nothing is wrong.'],
     ])
   })
 })

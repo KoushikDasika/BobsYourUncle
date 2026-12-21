@@ -1,6 +1,6 @@
 import type { Node } from '../lang/treesitter.js'
-import { asserts, callsIn, copiedConstants, copiedMessage, fileCalls, floatMessage, fractionalFloat, halving, bindablePort, layerViolations, literalCount, localPort, mentions, num, report, strings, taintedNames, tightMessage } from './common.js'
-import { calls, descendants, hooks, stringValue, testCases, type Call } from './syntax.js'
+import { asserts, callsIn, copiedConstants, copiedMessage, countingReadings, fileCalls, floatMessage, fractionalFloat, halving, bindablePort, layerViolations, literalCount, localPort, mentions, num, report, strings, taintedNames, tightMessage } from './common.js'
+import { calls, descendants, functions, hooks, stringValue, testCases, type Call } from './syntax.js'
 import type { Report, RuleContext, RuleImpl } from './types.js'
 
 /** GdUnit4 rules. Files are GDScript test suites (`extends GdUnitTestSuite`) and their helpers. */
@@ -163,8 +163,16 @@ const CLOCK = set(
 
 const wallClock = rule(
   'wall-clock',
-  ({ file }) => has(file, CLOCK).map((c) => report(c.node, `\`${c.callee}\` reads the real clock, so the result depends on when the case runs.`, 'Drive time in fixed steps: pass the delta in, or advance the scene with `simulate_frames`.')),
-  [{ code: 'extends GdUnitTestSuite\n\n\nfunc test_cooldown_expires() -> void:\n\tvar gun = Gun.new()\n\tgun.fire()\n\tgun.tick(0.6)\n\tassert_bool(gun.ready()).is_true()\n' }],
+  ({ file }) => {
+    const found = has(file, CLOCK)
+    const counting = new Set(countingReadings(file, found.map((c) => c.node)))
+    return found.filter((c) => counting.has(c.node)).map((c) => report(c.node, `\`${c.callee}\` reads the real clock, so the result depends on when the case runs.`, 'Drive time in fixed steps: pass the delta in, or advance the scene with `simulate_frames`.'))
+  },
+  [
+    { code: 'extends GdUnitTestSuite\n\n\nfunc test_cooldown_expires() -> void:\n\tvar gun = Gun.new()\n\tgun.fire()\n\tgun.tick(0.6)\n\tassert_bool(gun.ready()).is_true()\n' },
+    // A reading shifted by an offset is a deadline the code compares with its own clock.
+    { code: 'extends GdUnitTestSuite\n\n\nfunc test_old_save_is_stale() -> void:\n\tvar save = SaveGame.new()\n\tsave.written_at = Time.get_unix_time_from_system() - 86400.0\n\tassert_bool(save.is_stale()).is_true()\n' },
+  ],
   [
     {
       code: 'extends GdUnitTestSuite\n\n\nfunc test_cooldown_expires() -> void:\n\tvar gun = Gun.new()\n\tgun.fire_at(Time.get_unix_time_from_system())\n\tassert_bool(gun.ready()).is_false()\n',
@@ -264,21 +272,54 @@ function buildsObjects(c: Call): boolean {
   return (c.name === 'new' && /^[A-Z]/.test(c.receiver)) || ['instantiate', 'add_child'].includes(c.name) || ['auto_free', 'scene_runner'].includes(c.callee) || c.callee === 'FileAccess.open' || ((c.callee === 'load' || c.callee === 'preload') && /\.t?scn"$/.test(c.args[0]?.text ?? ''))
 }
 
+/** Methods that only read a member: calling them leaves what `before()` built as it was. */
+const READS = new Set(['get', 'has', 'has_all', 'keys', 'values', 'size', 'is_empty', 'find', 'rfind', 'count', 'duplicate', 'slice', 'filter', 'map', 'reduce', 'any', 'all', 'front', 'back', 'min', 'max', 'hash', 'begins_with', 'ends_with', 'contains', 'get_class', 'is_class', 'has_method', 'get_node', 'get_children', 'get_child_count', 'is_inside_tree', 'is_queued_for_deletion'])
+
+/** The member a target or receiver starts from: `_ride.partner.speed` and `_table[1]` give `_ride` and `_table`. */
+const baseName = (text: string) => /^[A-Za-z_]\w*/.exec(text)?.[0] ?? ''
+
+/** Member variables a case writes: assigned, indexed or through a method that is not a read. Helpers the case calls in this file count too. */
+function caseWrites(file: RuleContext['file'], body: Node, members: Set<string>, helpers: Map<string, Node>, seen = new Set<string>()): Set<string> {
+  const out = new Set<string>()
+  for (const a of assignments(body)) if (members.has(baseName(a.target))) out.add(baseName(a.target))
+  for (const c of callsIn(file, body)) {
+    if (c.receiver && members.has(baseName(c.receiver)) && !READS.has(c.name)) out.add(baseName(c.receiver))
+    const helper = c.receiver === '' ? helpers.get(c.name) : undefined
+    if (helper && !seen.has(c.name)) for (const m of caseWrites(file, helper, members, helpers, seen.add(c.name))) out.add(m)
+  }
+  return out
+}
+
 const sharedSetup = rule(
   'shared-setup',
   ({ file }) =>
     hooks(file, ['before']).flatMap((h) => {
       const c = callsIn(file, h.body).find(buildsObjects)
-      return c ? [report(h.node, `\`before()\` builds \`${c.callee}()\` once for the whole suite, so each case starts from what the last one left.`, 'Build fresh objects in `before_test()` with a builder function; keep `before()` for read-only arrays and dictionaries.')] : []
+      if (!c) return []
+      // What before() built is shared only if a case changes it; members before_test() resets start fresh anyway.
+      const reset = new Set(hooks(file, ['before_test']).flatMap((b) => assignments(b.body).map((a) => baseName(a.target))))
+      const members = new Set([...memberVars(file.root)].filter((m) => !reset.has(m)))
+      const helpers = new Map(functions(file).filter((f) => !/^(test_|before|after)/.test(f.name)).map((f) => [f.name, f.body]))
+      const written = testCases(file).some((t) => caseWrites(file, t.body, members, helpers).size > 0)
+      return written ? [report(h.node, `\`before()\` builds \`${c.callee}()\` once for the whole suite, so each case starts from what the last one left.`, 'Build fresh objects in `before_test()` with a builder function; keep `before()` for read-only arrays and dictionaries.')] : []
     }),
   [
     {
       code: 'extends GdUnitTestSuite\n\nvar _table: Dictionary\n\n\nfunc before() -> void:\n\t_table = Balance.payout_table(5)\n\n\nfunc test_first_place_pays_most() -> void:\n\tassert_int(_table[1]).is_greater(_table[2])\n',
     },
+    {
+      // Compute once: before() plays one ride and keeps its records; the cases only read them.
+      code: 'extends GdUnitTestSuite\n\nvar records := {}\nvar ending := ""\n\n\nfunc before() -> void:\n\tvar ride = Ride.new()\n\tride.start({}, 42, 0)\n\tfor frame in range(600):\n\t\tride.tick(1.0 / 60.0)\n\t\trecords[frame] = ride.snapshot()\n\tending = ride.state\n\n\nfunc test_the_ride_ends() -> void:\n\tassert_str(ending).is_equal("won")\n\n\nfunc test_every_record_has_health() -> void:\n\tfor frame in records.keys():\n\t\tassert_bool(records[frame].has("health")).is_true()\n',
+    },
   ],
   [
     {
       code: 'extends GdUnitTestSuite\n\nvar _ride\n\n\nfunc before() -> void:\n\t_ride = Ride.new()\n\n\nfunc test_boost_raises_speed() -> void:\n\t_ride.boost()\n\tassert_float(_ride.speed).is_greater(10.0)\n',
+      errors: [{ line: 6, message: '`before()` builds `Ride.new()` once for the whole suite, so each case starts from what the last one left.' }],
+    },
+    {
+      // A helper the case calls changes what before() built.
+      code: 'extends GdUnitTestSuite\n\nvar _ride\n\n\nfunc before() -> void:\n\t_ride = Ride.new()\n\n\nfunc test_crash_ends_the_ride() -> void:\n\tcrash()\n\tassert_str(_ride.state).is_equal("over")\n\n\nfunc crash() -> void:\n\t_ride.health = 0\n',
       errors: [{ line: 6, message: '`before()` builds `Ride.new()` once for the whole suite, so each case starts from what the last one left.' }],
     },
   ],
@@ -324,27 +365,77 @@ const weakAssert = rule(
   [{ code: 'extends GdUnitTestSuite\n\n\nfunc test_ride_has_a_boss() -> void:\n\tassert_that(Ride.new().boss()).is_not_null()\n', errors: [{ line: 4, message: 'Every assertion in `test_ride_has_a_boss` only checks that a value exists (`is_not_null()`), so most wrong answers pass.' }] }],
 )
 
+/** What generated-count needs to read a loop: the file's array constants, and whether a body asserts. */
+interface LoopScope {
+  consts: Map<string, number>
+  asserting: (body: Node) => boolean
+  maxRows: number
+}
+
+/** File-level `const NAME := [...]` arrays, by their element count. */
+function arrayConsts(root: Node): Map<string, number> {
+  const out = new Map<string, number>()
+  for (const n of descendants(root, (x) => x.type === 'const_statement')) {
+    const name = n.childForFieldName('name')?.text
+    const count = literalCount(n.childForFieldName('value'))
+    if (name && count !== null && n.childForFieldName('value')?.type === 'array') out.set(name, count)
+  }
+  return out
+}
+
+/** Iterations of a loop's `in` expression: a literal, a constant array, or `range(CONST.size())`. */
+function iterations(right: Node | null, consts: Map<string, number>): number | null {
+  const n = right?.type === 'integer' ? Number(right.text) : literalCount(right)
+  if (n !== null || !right) return n
+  if (right.type === 'identifier') return consts.get(right.text) ?? null
+  const m = /^range\(\s*([A-Z][A-Z0-9_]*)\.size\(\)\s*\)$/.exec(right.text)
+  return m ? (consts.get(m[1]!) ?? null) : null
+}
+
+/** `[ride, home_ride]`, `[dashboard.menu, main.touch_controls]`: an array of objects, not of values. */
+function objectList(right: Node | null): boolean {
+  const items = right?.type === 'array' ? (right.namedChildren as Node[]).filter((c) => c.type !== 'comment') : []
+  return items.length > 0 && items.every((c) => (c.type === 'identifier' || c.type === 'attribute') && !/(^|\.)[A-Z][A-Z0-9_]*$/.test(c.text))
+}
+
+/** A loop body that is one assertion statement. */
+function oneCheck(body: Node, scope: LoopScope): boolean {
+  const stmts = (body.namedChildren as Node[]).filter((c) => c.type !== 'comment')
+  return stmts.length === 1 && scope.asserting(stmts[0]!)
+}
+
 /**
- * Rows a case checks through literal loops: each loop over a literal array, or
- * a `range()` of at most `maxRows`, is a dimension. Nested dimensions multiply,
- * siblings add. Longer loops are steps (frames, ticks), not rows: they are
- * looked through, not counted. Null when a dimension's bound is not literal.
+ * Rows a case checks through literal loops: each loop over a literal array or
+ * array constant, or a `range()` of at most `maxRows`, is a dimension. Nested
+ * dimensions multiply, siblings add. Three kinds of loop are not dimensions
+ * and are looked through: longer loops (frames, ticks), loops whose body
+ * asserts nothing (they step the game or set up a pair, whatever the bound),
+ * and a list of objects checked by one assertion (one property, many nodes).
+ * Null when a dimension's bound is not literal.
  */
-function loopRows(body: Node, maxRows: number): { count: number; expr: string } | null {
-  const terms: { count: number; expr: string }[] = []
+function loopRows(body: Node, scope: LoopScope): Rows | null {
+  const terms: Rows[] = []
   for (const f of descendants(body, (n) => n.type === 'for_statement').filter((f) => outermost(f, body))) {
     const right = f.childForFieldName('right')
-    const n = right?.type === 'integer' ? Number(right.text) : literalCount(right)
     const inner = f.childForFieldName('body')
-    const sub = inner ? loopRows(inner, maxRows) : { count: 0, expr: '' }
-    if (!sub) return null
-    if (n !== null && n <= maxRows) {
-      const wrapped = sub.expr.includes('+') ? `(${sub.expr})` : sub.expr
-      terms.push(sub.count > 0 ? { count: n * sub.count, expr: `${n} × ${wrapped}` } : { count: n, expr: `${n}` })
-    } else if (n === null && right?.type !== 'identifier' && right?.type !== 'attribute' && right?.type !== 'call') return null
-    else if (sub.count > 0) terms.push(sub)
+    if (!inner || !scope.asserting(inner)) continue
+    const sub = loopRows(inner, scope)
+    const t = sub && loopTerm(objectList(right) && oneCheck(inner, scope) ? Infinity : iterations(right, scope.consts), right, sub, scope.maxRows)
+    if (t === null) return null
+    if (t.count > 0) terms.push(t)
   }
   return { count: terms.reduce((a, t) => a + t.count, 0), expr: terms.map((t) => t.expr).join(' + ') }
+}
+
+type Rows = { count: number; expr: string }
+
+/** One loop's rows: a dimension of `n` times its body's rows, or its body's rows when it is not a dimension; null when its bound is unknowable. */
+function loopTerm(n: number | null, right: Node | null, sub: Rows, maxRows: number): Rows | null {
+  if (n !== null && n > 1 && n <= maxRows) {
+    const wrapped = sub.expr.includes('+') ? `(${sub.expr})` : sub.expr
+    return sub.count > 0 ? { count: n * sub.count, expr: `${n} × ${wrapped}` } : { count: n, expr: `${n}` }
+  }
+  return n === null && right?.type !== 'identifier' && right?.type !== 'attribute' && right?.type !== 'call' ? null : sub
 }
 
 function outermost(f: Node, body: Node): boolean {
@@ -354,11 +445,12 @@ function outermost(f: Node, body: Node): boolean {
 
 const generatedCount = rule(
   'generated-count',
-  ({ file, options }) => {
+  ({ file, index, options }) => {
     const max = num(options, 'max', 10)
-    const maxRows = num(options, 'max_rows', 32)
+    const extra = strings(options, 'assertions')
+    const scope: LoopScope = { consts: arrayConsts(file.root), asserting: (b) => asserts(file, b, index, isAssert, extra), maxRows: num(options, 'max_rows', 32) }
     return testCases(file).flatMap((t) => {
-      const r = loopRows(t.body, maxRows)
+      const r = loopRows(t.body, scope)
       return r && r.count > max ? [report(t.node, `Case \`${t.name}\` checks ${r.count} rows of literal loops (${r.expr}) inside one case.`, 'Split the rows into cases with `test_parameters`, so each one reports, shards and shows in the ledger on its own.', t.name, r.count)] : []
     })
   },
@@ -369,11 +461,21 @@ const generatedCount = rule(
     {
       code: 'extends GdUnitTestSuite\n\n\nfunc test_boss_stays_in_bounds() -> void:\n\tfor stage in range(2):\n\t\tvar ride = Ride.new()\n\t\tfor frame in range(600):\n\t\t\tride.step(1.0 / 60.0)\n\t\t\tassert_float(ride.boss_x).is_between(-6.0, 6.0)\n',
     },
+    {
+      code: 'extends GdUnitTestSuite\n\n\nfunc test_skip_works_only_on_a_replay() -> void:\n\tvar first := Ride.new()\n\tfor frame in range(30):\n\t\tfirst.step(TICK)\n\tassert_bool(first.loss.can_skip()).is_false()\n\tvar replay := Ride.new(true)\n\tfor frame in range(30):\n\t\treplay.step(TICK)\n\tassert_bool(replay.loss.can_skip()).is_true()\n',
+    },
+    {
+      code: 'extends GdUnitTestSuite\n\n\nfunc test_attract_hides_everything_pressable() -> void:\n\tvar hud := Dashboard.new()\n\thud.attract()\n\tfor node in [hud.menu, hud.footer, hud.strip, hud.warning, hud.popup, hud.touch, hud.nav, hud.nav_next, hud.progress, hud.cheats, hud.pause]:\n\t\tassert_bool(node.visible).override_failure_message(node.name).is_false()\n',
+    },
   ],
   [
     {
       code: 'extends GdUnitTestSuite\n\n\nfunc test_gap_is_reachable() -> void:\n\tfor stage in range(3):\n\t\tfor biker in range(5):\n\t\t\tfor pattern in range(4):\n\t\t\t\tassert_bool(Ride.gap_reachable(stage, biker, pattern)).is_true()\n',
       errors: [{ line: 4, message: 'Case `test_gap_is_reachable` checks 60 rows of literal loops (3 × 5 × 4) inside one case.' }],
+    },
+    {
+      code: 'extends GdUnitTestSuite\n\nconst SIZES := [Vector2i(440, 956), Vector2i(375, 667), Vector2i(956, 440)]\n\n\nfunc test_prompt_fits_every_phone() -> void:\n\tfor index in range(SIZES.size()):\n\t\tfor touch in [false, true]:\n\t\t\tfor inset in [false, true]:\n\t\t\t\tvar hud := Dashboard.new(SIZES[index], touch, inset)\n\t\t\t\tfor frame in range(3):\n\t\t\t\t\thud.step(1.0 / 60.0)\n\t\t\t\tassert_bool(hud.prompt_fits()).is_true()\n',
+      errors: [{ line: 6, message: 'Case `test_prompt_fits_every_phone` checks 12 rows of literal loops (3 × 2 × 2) inside one case.' }],
     },
   ],
 )
@@ -426,6 +528,8 @@ const layerImport = rule(
   ],
 )
 
+const GARAGE_GD = 'class_name Garage\nextends Node\n\nconst STATE := "garage"\nconst SAVE_KEY := "hooray-overdrive-run-v1"\nconst LAUNCH_LABEL := "LAUNCH RUN"\n\n\nfunc state() -> String:\n\treturn STATE\n\n\nfunc save_key() -> String:\n\treturn SAVE_KEY\n'
+
 const CAR_GD = 'class_name Car\nextends Node\n\nconst MAX_SPEED := 240\n\nvar speed := 0\n\n\nfunc top_speed() -> int:\n\treturn MAX_SPEED\n\n\nfunc accelerate() -> void:\n\tspeed = mini(speed + 20, MAX_SPEED)\n'
 
 /** How a test names a constant of the script it reached: `Car.MAX_SPEED`, or through `preload` for a script with no `class_name`. */
@@ -438,6 +542,11 @@ const changeDetector = rule(
     {
       code: 'extends GdUnitTestSuite\n\n\nfunc test_stops_at_top_speed() -> void:\n\tvar car: Car = auto_free(Car.new())\n\tfor i in 50:\n\t\tcar.accelerate()\n\tassert_that(car.speed).is_equal(Car.MAX_SPEED)\n',
       files: { 'scripts/car.gd': CAR_GD },
+    },
+    {
+      // A state name, a storage key and displayed copy are the behaviour under test, not tuning.
+      code: 'extends GdUnitTestSuite\n\n\nfunc test_starts_in_the_garage() -> void:\n\tvar garage: Garage = auto_free(Garage.new())\n\tassert_str(garage.state()).is_equal("garage")\n\tassert_str(garage.save_key()).is_equal("hooray-overdrive-run-v1")\n\tassert_str(garage.launch_label).is_equal("LAUNCH RUN")\n',
+      files: { 'scripts/garage.gd': GARAGE_GD },
     },
   ],
   [

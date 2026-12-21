@@ -1,5 +1,5 @@
 import type { Node } from '../lang/treesitter.js'
-import { asserts, callsIn, copiedConstants, copiedMessage, expandNames, fileCalls, floatMessage, fractionalFloat, halving, bindablePort, layerViolations, literalCount, localPort, mentions, num, report, resolveSpecifier, strings, taintedNames, tightMessage } from './common.js'
+import { asserts, callsIn, copiedConstants, copiedMessage, countingReadings, expandNames, fileCalls, floatMessage, fractionalFloat, halving, bindablePort, layerViolations, literalCount, localPort, mentions, num, report, resolveSpecifier, strings, taintedNames, tightMessage } from './common.js'
 import { quarantineReports } from './quarantine.js'
 import { calls, comments, descendants, hooks, imports, stringValue, testCases, type Call } from './syntax.js'
 import type { ParsedFile, Report, RuleContext, RuleImpl } from './types.js'
@@ -131,19 +131,29 @@ const wallClock = rule(
   'wall-clock',
   ({ file }) => {
     if (fileCalls(file).some((c) => /(^|\.)clock$/.test(c.receiver))) return []
-    return fileCalls(file)
-      .filter((c) => (c.callee === 'Date.now' || (c.isNew && c.callee === 'Date' && c.args.length === 0)) && !inTemplate(c.node))
+    const found = fileCalls(file).filter((c) => (c.callee === 'Date.now' || (c.isNew && c.callee === 'Date' && c.args.length === 0)) && !inTemplate(c.node))
+    const counting = new Set(countingReadings(file, found.map((c) => c.node)))
+    return found
+      .filter((c) => counting.has(c.node))
       .map((c) => report(c.node, `\`${c.isNew ? 'new Date()' : `${c.callee}()`}\` reads the real clock, so the test depends on when it runs.`, 'Fix the time with `page.clock`, for example `await page.clock.setFixedTime(new Date(\'2026-01-01\'))` before the page loads.'))
   },
   [
     {
       code: "const { test, expect } = require('@playwright/test');\n\ntest('shows the due date', async ({ page }) => {\n  await page.clock.setFixedTime(new Date('2026-01-01T10:00:00'));\n  await page.goto('/bills');\n  await expect(page.getByText('Due tomorrow')).toBeVisible();\n});\n",
     },
+    {
+      // An offset from now builds an expired entry; the app compares it with its own clock.
+      code: "const { test, expect } = require('@playwright/test');\n\ntest('drops an expired cache entry', async ({ page }) => {\n  const expired = JSON.stringify({ at: Date.now() - 2 * 60 * 60 * 1000 });\n  await page.addInitScript((v) => localStorage.setItem('cache', v), expired);\n  await page.goto('/');\n  await expect(page.getByTestId('cache-state')).toHaveText('empty');\n});\n",
+    },
+    {
+      // A watchdog measures an elapsed time: only the difference of two readings counts.
+      code: "const { test, expect } = require('@playwright/test');\n\ntest('the ride ends', async ({ page }) => {\n  await page.goto('/ride');\n  let lastChange = Date.now();\n  let last = '';\n  for (;;) {\n    const now = await page.getByTestId('distance').textContent();\n    if (now === 'END') break;\n    if (now !== last) {\n      last = now;\n      lastChange = Date.now();\n    } else if (Date.now() - lastChange > 60_000) {\n      throw new Error('the ride stalled');\n    }\n  }\n  await expect(page.getByTestId('distance')).toHaveText('END');\n});\n",
+    },
   ],
   [
     {
-      code: "const { test, expect } = require('@playwright/test');\n\ntest('shows the due date', async ({ page }) => {\n  const due = Date.now() + 86400000;\n  await page.goto(`/bills?due=${due}`);\n  await expect(page.getByText('Due tomorrow')).toBeVisible();\n});\n",
-      errors: [{ line: 4, message: '`Date.now()` reads the real clock, so the test depends on when it runs.' }],
+      code: "const { test, expect } = require('@playwright/test');\n\ntest('shows today', async ({ page }) => {\n  await page.goto('/bills');\n  await expect(page.getByTestId('today')).toHaveText(new Date().toLocaleDateString('en-US'));\n});\n",
+      errors: [{ line: 5, message: '`new Date()` reads the real clock, so the test depends on when it runs.' }],
     },
   ],
 )
@@ -302,21 +312,52 @@ const subprocess = rule(
 
 const BUILDS = (c: Call) => ['newPage', 'newContext'].includes(c.name) || c.name === 'goto' || (/(^|\.)request$/.test(c.receiver) && ['post', 'put', 'patch', 'delete'].includes(c.name)) || FS_WRITES.has(c.name)
 
+/** Calls that change a page, a context, a request context or a collection. */
+const PW_WRITES = new Set(['goto', 'click', 'dblclick', 'fill', 'press', 'pressSequentially', 'type', 'check', 'uncheck', 'setChecked', 'selectOption', 'setInputFiles', 'tap', 'dragTo', 'hover', 'reload', 'goBack', 'goForward', 'setContent', 'evaluate', 'close', 'post', 'put', 'patch', 'delete', 'addCookies', 'clearCookies', 'route', 'push', 'pop', 'shift', 'unshift', 'splice', 'sort', 'reverse', 'set', 'add', 'clear'])
+
+/** Module-level `let` and `var` names: the only place a `beforeAll` can leave state for the tests. */
+function moduleVars(root: Node): Set<string> {
+  const out = new Set<string>()
+  for (const n of root.namedChildren) {
+    if (n?.type !== 'lexical_declaration' && n?.type !== 'variable_declaration') continue
+    if (n.type === 'lexical_declaration' && !n.text.startsWith('let')) continue
+    for (const d of n.namedChildren) if (d?.type === 'variable_declarator') out.add(d.childForFieldName('name')?.text ?? '')
+  }
+  out.delete('')
+  return out
+}
+
+const rootName = (text: string) => /^[A-Za-z_$][\w$]*/.exec(text)?.[0] ?? ''
+
+/** True when some test changes a module variable: assigns it or a property of it, or calls a changing method through it. */
+function testsWrite(file: RuleContext['file'], vars: Set<string>): boolean {
+  return testCases(file).some(
+    (t) =>
+      descendants(t.body, (n) => n.type === 'assignment_expression' || n.type === 'augmented_assignment_expression').some((n) => vars.has(rootName(n.childForFieldName('left')?.text ?? ''))) ||
+      callsIn(file, t.body).some((c) => vars.has(rootName(c.receiver)) && PW_WRITES.has(c.name)),
+  )
+}
+
 const sharedSetup = rule(
   'shared-setup',
   ({ file }) =>
     hooks(file, ['test.beforeAll']).flatMap((h) => {
       const c = callsIn(file, h.body).find(BUILDS)
-      return c ? [report(h.node, `\`beforeAll\` builds shared state (\`${c.callee}\`) that every test in the file then changes.`, 'Give each test its own state with a test-scoped fixture from `test.extend`; keep `beforeAll` for read-only data.')] : []
+      // What beforeAll built is shared only if a test then changes it.
+      return c && testsWrite(file, moduleVars(file.root)) ? [report(h.node, `\`beforeAll\` builds shared state (\`${c.callee}\`) that every test in the file then changes.`, 'Give each test its own state with a test-scoped fixture from `test.extend`; keep `beforeAll` for read-only data.')] : []
     }),
   [
     {
       code: "const { test, expect } = require('@playwright/test');\n\nlet prices;\n\ntest.beforeAll(() => {\n  prices = Object.freeze({ tea: 3, cake: 4 });\n});\n\ntest('shows the menu', async ({ page }) => {\n  await page.goto('/menu');\n  await expect(page.getByText(`tea ${prices.tea}`)).toBeVisible();\n});\n",
     },
+    {
+      // Seeded once and only read: each test uses its own page.
+      code: "const { test, expect } = require('@playwright/test');\n\nlet report;\n\ntest.beforeAll(async ({ request }) => {\n  await request.post('/api/seed');\n  report = await (await request.get('/api/report')).json();\n});\n\ntest('lists every build', async ({ page }) => {\n  await page.goto('/builds');\n  await expect(page.getByRole('row')).toHaveCount(report.builds.length);\n});\n",
+    },
   ],
   [
     {
-      code: "const { test, expect } = require('@playwright/test');\n\nlet page;\n\ntest.beforeAll(async ({ browser }) => {\n  page = await browser.newPage();\n  await page.goto('/menu');\n});\n\ntest('shows the menu', async () => {\n  await expect(page.getByText('tea')).toBeVisible();\n});\n",
+      code: "const { test, expect } = require('@playwright/test');\n\nlet page;\n\ntest.beforeAll(async ({ browser }) => {\n  page = await browser.newPage();\n  await page.goto('/menu');\n});\n\ntest('orders tea', async () => {\n  await page.getByRole('button', { name: 'Tea' }).click();\n  await expect(page.getByText('1 item')).toBeVisible();\n});\n",
       errors: [{ line: 5, message: '`beforeAll` builds shared state (`browser.newPage`) that every test in the file then changes.' }],
     },
   ],
@@ -509,6 +550,8 @@ const layerImport = rule(
   ],
 )
 
+const LAUNCH_JS = "export const LAUNCH_LABEL = 'LAUNCH RUN';\n\nexport async function openGarage(page) {\n  await page.goto('/garage');\n}\n"
+
 const CART_JS = "export const MAX_ITEMS = 50;\n\nexport async function fillCart(page) {\n  for (let i = 0; i < MAX_ITEMS + 1; i++) await page.getByRole('button', { name: 'Add' }).click();\n}\n"
 
 const changeDetector = rule(
@@ -518,6 +561,11 @@ const changeDetector = rule(
     {
       code: "const { test, expect } = require('@playwright/test');\nconst { fillCart, MAX_ITEMS } = require('../src/cart');\n\ntest('caps the cart', async ({ page }) => {\n  await page.goto('/shop');\n  await fillCart(page);\n  await expect(page.getByTestId('cart-items')).toHaveText(String(MAX_ITEMS));\n});\n",
       files: { 'src/cart.js': CART_JS },
+    },
+    {
+      // Displayed copy is what the user sees: the behaviour under test, not tuning.
+      code: "const { test, expect } = require('@playwright/test');\nconst { openGarage } = require('../src/launch');\n\ntest('offers the launch button', async ({ page }) => {\n  await openGarage(page);\n  await expect(page.getByTestId('launch-label')).toHaveText('LAUNCH RUN');\n});\n",
+      files: { 'src/launch.js': LAUNCH_JS },
     },
   ],
   [

@@ -237,7 +237,8 @@ export interface CopiedConstant {
  * file the test imports directly. Bounds and ranges are not copies; test files
  * and helpers are not code under test; small numbers and short strings match
  * too often by chance to count; and a number counts only when the value under
- * test shares a name word with the constant.
+ * test shares a name word with the constant. Strings never count: a state
+ * name, a storage key or displayed copy is the behaviour under test.
  */
 export function copiedConstants(ctx: RuleContext): CopiedConstant[] {
   const reached = reachedCode(ctx)
@@ -245,8 +246,9 @@ export function copiedConstants(ctx: RuleContext): CopiedConstant[] {
   const out: CopiedConstant[] = []
   for (const a of fileView(ctx.file).cases.flatMap((c) => c.asserts)) {
     const key = a.expected === null || a.strength !== 3 ? null : literalKey(a.expected)
-    const hit = key && distinctive(key) ? constantWithKey(ctx.index, reached, key) : null
-    if (hit && (key!.startsWith('s:') || sharesName(a.subject, hit.constant.name))) out.push({ assertion: a, ...hit })
+    // Numbers only: a string constant is a name, a key or copy, and is the behaviour under test.
+    const hit = key?.startsWith('n:') && distinctive(key) ? constantWithKey(ctx.index, reached, key) : null
+    if (hit && sharesName(a.subject, hit.constant.name)) out.push({ assertion: a, ...hit })
   }
   return out
 }
@@ -360,3 +362,126 @@ export const tightMessage = (what: string, ms: number): string => `\`${what}\` a
 
 /** The message every stack's `float-equality` uses. */
 export const floatMessage = (source: string): string => `\`${source}\` compares the result of float arithmetic exactly: computing it in another order changes the last bit and fails the test.`
+
+// ---------------------------------------------------------------- clock readings
+
+const ARITH = new Set(['binary_operator', 'binary_expression'])
+const sameNode = (a: Node | null | undefined, b: Node | null | undefined) => !!a && !!b && a.startIndex === b.startIndex && a.endIndex === b.endIndex && a.type === b.type
+
+/** A binary node's operator and operands, in any of the three grammars. */
+function binary(n: Node): { op: string; left: Node | null; right: Node | null } {
+  const op = n.childForFieldName('operator')?.text ?? n.children.find((c) => c && !c.isNamed)?.text ?? ''
+  return { op, left: n.childForFieldName('left') ?? n.namedChildren[0] ?? null, right: n.childForFieldName('right') ?? n.namedChildren[1] ?? null }
+}
+
+/** The whole expression a call node is the end of: `Time.get_unix_time_from_system()`, `(Date.now())`. */
+function outer(n: Node): Node {
+  let e = n
+  while (e.parent && (e.parent.type === 'attribute' || e.parent.type === 'parenthesized_expression') && e.parent.endIndex >= e.endIndex) e = e.parent
+  return e
+}
+
+/** Elixir date arithmetic that takes a reading as its first argument or pipe input. */
+const DATE_SHIFT = /^(DateTime|NaiveDateTime|Date|Time)\.(add|shift|diff)$|^Timex\.(shift|diff)$/
+
+function callTarget(call: Node): string {
+  return (call.childForFieldName('target')?.text ?? '').replace(/\s+/g, '')
+}
+
+/** The expression that shifts the reading `e`: `e - 60`, `DateTime.add(e, -60)`, `e |> DateTime.add(60)`. Null when it is used bare. */
+function shiftOf(e: Node): Node | null {
+  const p = e.parent
+  if (!p) return null
+  if (ARITH.has(p.type)) {
+    const b = binary(p)
+    if (b.op === '+' || b.op === '-') return p
+    if (b.op === '|>' && sameNode(b.left, e) && b.right?.type === 'call' && DATE_SHIFT.test(callTarget(b.right))) return p
+  }
+  if (p.type === 'arguments' && p.parent?.type === 'call' && DATE_SHIFT.test(callTarget(p.parent)) && sameNode(p.namedChildren[0], e)) return p.parent
+  return null
+}
+
+/** The end of a pipe chain that carries a value on: `e |> DateTime.truncate(:second)`. */
+function pipeEnd(e: Node): Node {
+  let x = e
+  while (x.parent && ARITH.has(x.parent.type) && binary(x.parent).op === '|>' && sameNode(binary(x.parent).left, x)) x = x.parent
+  return x
+}
+
+/** How each kind of parent binds its value `x` to a name. */
+const BINDERS: Record<string, (p: Node, x: Node) => string | null> = {
+  variable_declarator: (p) => p.childForFieldName('name')?.text ?? null,
+  variable_statement: (p) => p.childForFieldName('name')?.text ?? null,
+  assignment: (p, x) => (sameNode(p.childForFieldName('right'), x) ? (p.childForFieldName('left')?.text ?? null) : null),
+  assignment_expression: (p, x) => (sameNode(p.childForFieldName('right'), x) ? (p.childForFieldName('left')?.text ?? null) : null),
+  pair: (p) => p.childForFieldName('key')?.text ?? null,
+}
+
+/** The name an expression is bound to: `x = e`, `const x = e`, `{ x: e }`, `x: e`, `"x" => e`. */
+function bindingName(e: Node): string | null {
+  const x = pipeEnd(e)
+  const p = x.parent
+  if (!p) return null
+  if (ARITH.has(p.type)) {
+    const b = binary(p)
+    return (b.op === '=' || b.op === '=>') && sameNode(b.right, x) ? (b.left?.text ?? null) : null
+  }
+  return BINDERS[p.type]?.(p, x) ?? null
+}
+
+/** Names of the moment an elapsed time is measured from. */
+const START_WORDS = new Set(['start', 'started', 'starts', 'since', 'begin', 'began', 'begun'])
+
+function isStartName(name: string | null): boolean {
+  if (!name) return false
+  return name
+    .replace(/([a-z\d])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .some((w) => START_WORDS.has(w))
+}
+
+/** True when the identifier is the target of a binding rather than a use. */
+function isBindingTarget(id: Node): boolean {
+  const p = id.parent
+  if (!p) return false
+  if (p.type === 'variable_declarator' || p.type === 'variable_statement') return sameNode(p.childForFieldName('name'), id)
+  if (p.type === 'assignment' || p.type === 'assignment_expression') return sameNode(p.childForFieldName('left'), id)
+  return ARITH.has(p.type) && binary(p).op === '=' && sameNode(binary(p).left, id)
+}
+
+/** True when `name` is used only to measure an elapsed time: `reading - name`, or `DateTime.diff(reading, name)`. */
+function onlyElapsed(file: ParsedFile, name: string, isReading: (n: Node) => boolean): boolean {
+  const uses = descendants(file.root, (n) => n.type === 'identifier' && n.text === name).filter((n) => !isBindingTarget(n))
+  return (
+    uses.length > 0 &&
+    uses.every((u) => {
+      const p = outer(u).parent
+      if (p && ARITH.has(p.type)) {
+        const b = binary(p)
+        return b.op === '-' && !!b.left && isReading(b.left)
+      }
+      return !!p && p.type === 'arguments' && p.parent?.type === 'call' && /\.diff$/.test(callTarget(p.parent)) && !!p.namedChildren[0] && isReading(p.namedChildren[0])
+    })
+  )
+}
+
+/**
+ * The clock readings that make a test depend on when it runs. Left out: a
+ * reading shifted by an offset or by date arithmetic (an expired token, a
+ * lease, a reset date fed to code that reads the clock itself), unless it is
+ * bound to the start of an elapsed time the code under test measures and
+ * renders (`started`, `since`); and a reading only subtracted from another
+ * (an elapsed time the test measures itself, such as a watchdog).
+ */
+export function countingReadings(file: ParsedFile, readings: readonly Node[]): Node[] {
+  const spans = new Set(readings.map((r) => `${outer(r).startIndex}:${outer(r).endIndex}`))
+  const isReading = (n: Node) => spans.has(`${n.startIndex}:${n.endIndex}`)
+  return readings.filter((r) => {
+    const e = outer(r)
+    const shifted = shiftOf(e)
+    if (shifted) return isStartName(bindingName(shifted))
+    const name = bindingName(e)
+    return !(name && /^[A-Za-z_$][\w$]*$/.test(name) && onlyElapsed(file, name, isReading))
+  })
+}

@@ -385,15 +385,14 @@ func test_cooldown_expires() -> void:
 
 Idiom: `page.clock`. [Docs](https://playwright.dev/docs/clock)
 
-Reported: line 4, "`Date.now()` reads the real clock, so the test depends on when it runs."
+Reported: line 5, "`new Date()` reads the real clock, so the test depends on when it runs."
 
 ```js
 const { test, expect } = require('@playwright/test');
 
-test('shows the due date', async ({ page }) => {
-  const due = Date.now() + 86400000;
-  await page.goto(`/bills?due=${due}`);
-  await expect(page.getByText('Due tomorrow')).toBeVisible();
+test('shows today', async ({ page }) => {
+  await page.goto('/bills');
+  await expect(page.getByTestId('today')).toHaveText(new Date().toLocaleDateString('en-US'));
 });
 ```
 
@@ -885,8 +884,9 @@ test.beforeAll(async ({ browser }) => {
   await page.goto('/menu');
 });
 
-test('shows the menu', async () => {
-  await expect(page.getByText('tea')).toBeVisible();
+test('orders tea', async () => {
+  await page.getByRole('button', { name: 'Tea' }).click();
+  await expect(page.getByText('1 item')).toBeVisible();
 });
 ```
 
