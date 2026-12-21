@@ -9,9 +9,15 @@
   "id": "byu-2ef.21",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Landed a31fb25. Decisions (alternatives in brackets):\n1. float-equality reports float arithmetic compared exactly (/, or an operand with a fraction that is not a power of two), not a bare fractional literal [ticket: any non-integer literal]. Literal form: 82 Overdrive + 8 harness hits, nearly all stored/constant values read back, which equal their literal exactly. Arithmetic form: 10 + 5. Float.round sides exempt.\n2. GDScript unordered-assert reads names collected in a get_next() loop. The ticket's get_files()/get_directories() are documented by Godot as sorted alphabetically (class_diraccess); get_next() is the documented unordered one. Elixir adds File.ls (docs: not sorted). Repo.all only when the query is shown in full (schema, from, pipeline) [any Repo.all: a query built elsewhere may be ordered]. Single-element lists skipped.\n3. fixed-port: bound ports (port: n in a call/child spec, gen_tcp.listen, listen, create_server, connect_to_host) and localhost URLs only when handed to an HTTP/socket client or navigation; ports \u003c 1024 and 0 skipped [ticket: any localhost:\u003cport\u003e URL in a test file]. First cut: 84 harness hits, all URLs in data, 22 were 127.0.0.1:1.\n4. ExUnit racy-assert: assert_received / Process.alive? only in the statement right after the hand-off (past other mailbox checks); sends to self() or a name bound to self() are not hand-offs [any earlier hand-off in the case: 47 harness hits, every one read was synchronous].\n5. tight-timeout: assert_receive only (not refute_receive: a short refute is cheap, not flaky); GdUnit await_signal_on/await_signal_idle_frames/runner.await_signal/wait_until (signatures from the addon source); Playwright timeout: pairs and setTimeout/setDefaultTimeout, 0 exempt (turns it off).\n6. GdUnit racy-assert includes set_deferred alongside call_deferred/queue_free; is_queued_for_deletion checks exempt.\n7. Pilot result with final rules: harness 14 (8 unordered Map.keys/MapSet.to_list, 5 float formulas, 1 one-shot count()), Overdrive 10 float formulas, no fixed-port or tight-timeout. Recorded in PLAN 6.1.",
+      "timestamp": "2026-12-21T03:02:14Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "Static rules for flake-prone test code: float-equality, unordered-assert, fixed-port, tight-timeout, racy-assert",
   "type": "feature",
-  "updated_at": "2026-12-21T02:32:54Z"
+  "updated_at": "2026-12-21T03:02:14Z"
 }
