@@ -255,6 +255,13 @@ Resource limits and containers (for `docs/FLAKINESS.md` 14):
 - Codex hooks. https://developers.openai.com/codex/hooks
 - Chroma JS client (needs a running server). https://www.npmjs.com/package/chromadb
 
+## Bug reports from a CLI
+
+- GitHub, creating an issue from a URL query (`title`, `labels`, `template`). https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/creating-an-issue
+- Starship, `bug_report.rs`: builds the report, asks, then opens a pre-filled issue link. https://docs.rs/crate/starship/1.25.1/source/src/bug_report.rs
+- BlueBuild, `bug_report.rs`: the same pattern, and prints the link when no browser opens. https://docs.rs/crate/blue-build/0.8.6/source/src/commands/bug_report.rs
+- Qwen Code, `/bug`: system information pre-filled, link printed as a fallback. https://www.mintlify.com/QwenLM/qwen-code/cli/bug
+
 ## Gaps the search found
 
 - No paper or tool scores a suite on regression catching per CI second.

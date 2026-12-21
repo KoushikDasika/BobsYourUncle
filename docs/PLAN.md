@@ -804,6 +804,9 @@ Epic `byu-2ef`. `bw show byu-2ef` lists the children and what blocks what.
 | Load tracking and correlation with flakes (`docs/FLAKINESS.md` 14) | `byu-2ef.31` |
 | Reduced-hardware profiles and the sweep | `byu-2ef.32` |
 | Container backend for hardware profiles (`docs/FLAKINESS.md` 14.5) | `byu-2ef.33` |
+| Gap record: what bbyu could not handle (section 14) | `byu-2ef.34` |
+| `bbyu triage`: first contact with a new repository | `byu-2ef.35` |
+| `bbyu report`: standard issue and issue forms | `byu-2ef.36` |
 
 Two tracks can run side by side after `.1`: the experiment track
 (`.2` → `.3` → `.4` → `.5`) and the guard track (`.8` → `.9`, `.10`).
@@ -932,3 +935,65 @@ every `fix` sentence draw from this table (`src/rules/idioms.ts`).
 | Undo a global change | Mox in private mode; `on_exit` restoring env | Restore in `after_test()` | A fixture (`test.extend`) that sets up and tears down |
 | Avoid an OS process | Mox behind a behaviour for the command | `mock()` the class that shells out | `webServer` in the config starts the app once |
 | Say why a layer is costly | Integration tests under their own tag and directory | Scene tests under `tests/integration` | A `// Browser: <reason>` line near the top of the spec |
+
+## 14. Triage and feedback
+
+Tickets `byu-2ef.34` (gap record), `byu-2ef.35` (`bbyu triage`) and
+`byu-2ef.36` (`bbyu report` and the issue forms).
+
+### 14.1 First contact: `bbyu triage`
+
+One command for a repository bbyu has never seen. It needs no config, starts
+no test unless asked, and changes nothing outside `.bbyu/`. Its report has
+five parts:
+
+1. What it found: stacks, test frameworks, suites, how tests are started,
+   reports already on disk.
+2. What bbyu can do here: a row for each suite across run, ingest, static
+   rules, native lint ingest, mutation, flake hunt and A/B.
+3. Where the time and the risk probably are.
+4. What to run next, as a ladder: `init`, `run`, `ledger`, `flakes`,
+   `mutate`, `ab`.
+5. What bbyu could not do here.
+
+Every factual line is marked `static`, `measured` or `not measured`. `--run`
+runs each suite once. `--selftest` plants smells and reports precision and
+recall per rule on this repository.
+
+### 14.2 The gap record
+
+bbyu notes its own shortcomings where they happen, in the local store. The
+kinds are a closed list: `unsupported-runner`, `unsupported-language`,
+`parse-error`, `ingest-loss`, `axis-not-measured`, `rule-false-positive`,
+`rule-miss`, `fix-not-idiomatic`, `crash`, `slow`, `other`.
+
+- A gap's fingerprint is `<kind>:<key>` and holds nothing from the project,
+  so the same shortcoming in two repositories is one fingerprint.
+- False positives come from the field: `bbyu ack <id> --false-positive`, or a
+  suppression whose reason starts with `fp:`. A plain acknowledgement is not
+  a gap.
+- Agents are the main users, so they get an MCP tool and two lines in the
+  installed instructions for recording a gap.
+
+### 14.3 The standard issue
+
+`bbyu report` turns a gap into an issue with fixed sections, a title that
+starts with the fingerprint, and labels for kind and stack. The issue forms
+in the repository have the same sections, so an issue written by hand looks
+the same.
+
+- **Safe by default.** No source, paths, test names, repository or branch
+  names, user or host names, or environment values. A code snippet is added
+  only for a finding the reporter names.
+- **A person sends it.** The default prints the body and a pre-filled
+  new-issue link. `--open` opens the link. `--send` uses `gh` after showing
+  the body. No hook, gate or MCP tool can send, and there is no telemetry.
+- **One issue for each fingerprint.** An existing issue gets a comment with
+  the new environment and counts, so the count of comments ranks what to fix.
+- **Every issue ends as a test.** A false positive with a snippet becomes a
+  valid snippet in the rule's test, a miss becomes an invalid one, a crash
+  gets a regression test.
+
+Alternatives not taken: automatic telemetry (private code, no consent); a
+hosted collector (a service to run); free-form issues only (not countable,
+no fingerprint to de-duplicate on).
