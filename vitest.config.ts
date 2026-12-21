@@ -5,6 +5,7 @@ export default defineConfig({
     include: ['test/**/*.test.ts'],
     // test/elixir needs Elixir; it runs under `pnpm test:elixir`.
     exclude: ['test/fixtures/**', 'test/elixir/**', 'node_modules/**'],
+    setupFiles: ['test/setup-env.ts'],
     testTimeout: 60_000,
   },
 })

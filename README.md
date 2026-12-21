@@ -31,10 +31,11 @@ State lives in `.bbyu/` (git-ignored; `bbyu init` adds it to `.git/info/exclude`
 | `bbyu init [--local] [--force]` | Write `bbyu.config.yaml` (or `.bbyu/config.yaml` with `--local`) with detected ExUnit, GdUnit4 and Playwright suites |
 | `bbyu doctor` | Check Node, config, store and each suite's `cwd` |
 | `bbyu status` | One line: suites, tests, runs, open findings |
-| `bbyu ingest <report>... --suite S --format F [--commit SHA]` | Store one run from a report, or from several (one per shard: results concatenated, a test in two reports kept as two attempts); `--commit` joins a CI report to the history of that commit's tree (see [`bbyu flakes`](#bbyu-flakes)). Formats: `junit`, `playwright-json` (files resolved against the report's `rootDir`, relative to the suite's `cwd`), `playwright-list` (each failure block's error kept), `shard-times`; `stryker` and `muex` store a mutant set with its kills |
+| `bbyu ingest <report>... --suite S --format F [--commit SHA] [--samples FILE]` | Store one run from a report, or from several (one per shard: results concatenated, a test in two reports kept as two attempts); `--commit` joins a CI report to the history of that commit's tree (see [`bbyu flakes`](#bbyu-flakes)); `--samples` attaches the load `bbyu sample` recorded around it. Formats: `junit`, `playwright-json` (files resolved against the report's `rootDir`, relative to the suite's `cwd`), `playwright-list` (each failure block's error kept), `shard-times`; `stryker` and `muex` store a mutant set with its kills |
 | `bbyu ledger [--suite S] [--top N] [--last N] [--value] [--json]` | Measured cost per suite; `--value` adds what each test is worth from the last kill matrix |
-| `bbyu run <suite> [--variant V] [--reps N] [--timeout S]` | Run a suite, record wall and CPU time, load, cores, commit and code tree, ingest its report |
-| `bbyu flakes [--suite S] [--json]` | The flake record from stored runs: flip rates with 95% intervals, seconds lost, co-failure clusters, conditions, and the detection floor. See [`bbyu flakes`](#bbyu-flakes) |
+| `bbyu run <suite> [--variant V] [--reps N] [--timeout S]` | Run a suite, record wall and CPU time, load, cores, commit and code tree, ingest its report. Samples the host's load while it runs and prints one load line (see [Load](#load)) |
+| `bbyu sample --out FILE [--every MS] -- <command>` | Run any command and sample the host's load around it, for CI runs bbyu does not start; exits with the command's code |
+| `bbyu flakes [--suite S] [--load] [--json]` | The flake record from stored runs: flip rates with 95% intervals, seconds lost, co-failure clusters, conditions, and the detection floor. `--load` adds each flaky test's association with the load sampled during its runs. See [`bbyu flakes`](#bbyu-flakes) |
 | `bbyu flake hunt [--suite S] [--tests <file[:name]>...] [--changed] [--budget S] [--reps N] [--json]` · `flake repro <id>` · `flake verify <id>` · `flake nominate <id> --class C --model M` | Run flaky tests under the conditions that provoke each cause class (twice in one process, order, one core, CPU quota, stress, parallel copies, zone, clock, seed, sandbox), name the class, and keep a command that reproduces the failure; `verify` reruns it until the recorded fail rate is ruled out, and refuses a change that only hides the flake; `nominate` (with `inference: on`) takes an agent's class for a flake no hunt classed and shows it only when that class's perturbations reproduce the failure. See [docs/PROBES.md](docs/PROBES.md#flake-hunt-name-the-cause-keep-a-repro) |
 | `bbyu mutate [--suite S] [--since ref] [--cap N] [--json]` | Freeze a mutant set for the code tree and run it: killed, timed out, survived, invalid |
 | `bbyu mutate --matrix [--suite S] [--sample N] [--cap N] [--json]` | Kill matrix: every mapped test on each sampled mutant, no early stop; unique kills per second, greedy order, budget curve, dead weight |
@@ -616,9 +617,11 @@ sections 3, 5 and 9). Nothing is run.
 - **Clusters.** Tests whose sets of failing runs are within a Jaccard distance
   of `flake.cluster_distance` (single linkage) form a cluster; the rest are
   grouped by fingerprint.
-- **Conditions.** Load average, cores, variant, and cold or warm start, reported
-  only when they separate a test's failing runs from its passing ones without
-  overlap, over at least two of each, and worded as an association.
+- **Conditions.** Cores, variant, and cold or warm start, reported only when
+  they separate a test's failing runs from its passing ones without overlap,
+  over at least two of each, and worded as an association. Load is tested
+  with an AUC instead (see [Load](#load)); an association found there is
+  listed with the conditions.
 - **Detection floor.** Every report says how strong a clean result is: over `n`
   runs on trees run more than once, a flip rate above `1 − 0.05^(1/n)` would
   have shown with 95% probability.
@@ -629,4 +632,32 @@ longer shows them. `bbyu ledger` prints the record in one line.
 
 ```yaml
 flake: { cluster_distance: 0.5 }   # the default
+```
+
+#### Load
+
+docs/FLAKINESS.md section 14. While a suite runs (`bbyu run`, each A/B
+repetition, each hunt run), bbyu samples the host every `load.sample_ms`: CPU
+busy, CPU, memory and IO pressure, the run queue, available memory, and GPU
+utilisation, memory and temperature from `nvidia-smi`. The run's own process
+tree is measured apart; foreign load is the total minus it. A metric the host
+cannot give is `not measured`, never zero; `bbyu doctor` lists which it can.
+
+Each test's load is the mean of the samples in its own window, from the start
+times in its report (Playwright's `startTime`, the ExUnit shim, a JUnit
+`timestamp` plus the case times before). `bbyu flakes --load` then gives, per
+flaky test and per cluster: the AUC of failing against passing observations
+with a bootstrap interval, a Holm correction over the metrics, the fail rate
+by load tercile, and a verdict: `cpu-associated`, `gpu-associated`,
+`memory-associated`, `not associated` or `not measured`. A verdict rests on
+foreign load only, and every one is an association that prints the command
+that would confirm it. It records the measured finding `load-sensitive`.
+
+`bbyu ab` skips a repetition that starts above `ab.max_gpu_util` (off by
+default), records each repetition's foreign load, and calls the speed result
+noisy when the arms' foreign load differs by more than `load.arm_gap`.
+
+```yaml
+load: { sample_ms: 1000, keep_runs: 200, min_effect: 0.15, min_obs: 3, arm_gap: 0.2 }   # the defaults
+ab: { max_gpu_util: 80 }   # percent; off when left out
 ```

@@ -24,6 +24,8 @@ export interface TestResult {
   message?: string
   /** The failure's full text (stack, report body); only its fingerprint is stored. */
   detail?: string
+  /** When the test started (epoch ms), where the report says: its load window. */
+  startMs?: number
 }
 
 /** A test's identity is suite, file, case and project. */

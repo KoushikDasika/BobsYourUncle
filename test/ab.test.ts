@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { bbyu } from './helpers/cli.js'
 import { toyProject } from './helpers/toy.js'
 import { Store } from '../src/store/db.js'
-import { interleave, parseArm, runExperiment, type ExperimentRecord, type RepRunner } from '../src/engine/ab.js'
+import { formatExperiment, interleave, parseArm, runExperiment, type ExperimentRecord, type RepRunner } from '../src/engine/ab.js'
 import { prng } from '../src/core/stats.js'
 import { flakesAxis, outcomesAxis, type Axis, type Outcomes } from '../src/engine/axes.js'
 
@@ -282,6 +282,40 @@ describe('runExperiment with an injected runner', () => {
     s.close()
     expect(always.verdict).toBe('inconclusive')
     expect(always.reason).toContain('gave up after ab.max_retries 3')
+  })
+
+  it('skips repetitions that start above ab.max_gpu_util, and reads no GPU when it is off', async () => {
+    const root = toyProject()
+    writeFileSync(path.join(root, 'bbyu.config.yaml'), readFileSync(path.join(root, 'bbyu.config.yaml'), 'utf8').replace('max_load: 1000', 'max_load: 1000, max_gpu_util: 50'))
+    const gpus = [95, 20]
+    const s = new Store(root)
+    const r = await runExperiment(root, s, { suite: 'toy', a: parseArm('A', 'HEAD'), b: parseArm('B', 'HEAD'), reps: 1, runRep: fakeRunner(1, 1, 1), kills: false, gpu: () => gpus.shift() ?? 10, sleep: async () => {} })
+    expect(r.reps.filter((x) => x.skipped).map((x) => x.reason)).toEqual(['GPU 95% above ab.max_gpu_util 50%'])
+    expect(r.reps.filter((x) => !x.skipped).map((x) => x.gpu)).toEqual([20, 10, 10, 10])
+    expect(formatExperiment(r)).toContain('1 repetition(s) skipped above ab.max_load 1000 or ab.max_gpu_util 50%')
+    writeFileSync(path.join(root, 'bbyu.config.yaml'), readFileSync(path.join(root, 'bbyu.config.yaml'), 'utf8').replace(', max_gpu_util: 50', ''))
+    let read = 0
+    const off = await runExperiment(root, s, { suite: 'toy', a: parseArm('A', 'HEAD'), b: parseArm('B', 'HEAD'), reps: 1, runRep: fakeRunner(1, 1, 1), kills: false, gpu: () => (read++, 99) })
+    s.close()
+    expect(read).toBe(0)
+    expect(off.reps.every((x) => !x.skipped && x.gpu === undefined)).toBe(true)
+  })
+
+  it('records each repetition\'s foreign load and marks a speed result noisy when the arms differ by more than load.arm_gap', async () => {
+    const root = toyProject()
+    const s = new Store(root)
+    const base = fakeRunner(2, 1, 1)
+    const withForeign = (a: number, b: number): RepRunner => async (arm, info) => ({ ...(await base(arm, info)), foreign: { cpu: arm.spec.label === 'A' ? a : b, gpu: null } })
+    const noisy = await runExperiment(root, s, { suite: 'toy', a: parseArm('A', 'HEAD'), b: parseArm('B', 'HEAD'), reps: 5, runRep: withForeign(0.6, 0.1), axes: [passingK] })
+    expect(noisy.speed.foreign).toEqual({ A: { cpu: 0.6, gpu: null }, B: { cpu: 0.1, gpu: null } })
+    expect(noisy.speed.noisy).toBe('the arms ran under different foreign CPU load (A 60%, B 10%; more than load.arm_gap 20% apart), so the speed result is noisy')
+    expect(noisy.verdict).toBe('inconclusive')
+    expect(noisy.reps.find((x) => !x.skipped)!.foreign).toEqual({ cpu: 0.6, gpu: null })
+    expect(formatExperiment(noisy)).toContain('  foreign load (mean over warm reps): CPU A 60% · B 10%; GPU A not measured · B not measured: NOISY')
+    const close = await runExperiment(root, s, { suite: 'toy', a: parseArm('A', 'HEAD'), b: parseArm('B', 'HEAD'), reps: 5, runRep: withForeign(0.3, 0.2), axes: [passingK] })
+    s.close()
+    expect(close.speed.noisy).toBeUndefined()
+    expect(close.verdict).toBe('same-quality-faster')
   })
 
   it('is inconclusive when a repetition produced no usable report', async () => {

@@ -114,7 +114,7 @@ describe('bbyu mcp', () => {
       ['explain', 'sleep'],
       ['ack', 'bbyu-12345', 'on purpose'],
       ['ledger', '--suite', 'unit', '--top', '3'],
-      ['flakes', '--suite', 'unit'],
+      ['flakes', '--load', '--suite', 'unit'],
       ['flake', 'hunt', '--suite', 'unit', '--tests', 'test/a_test.exs', 'test/b_test.exs:test works', '--budget', '60'],
       ['flake', 'hunt', '--changed'],
       ['flake', 'repro', 'bbyu-12345', '--reps', '4'],

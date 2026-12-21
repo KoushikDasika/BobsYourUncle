@@ -49,6 +49,12 @@ export class Args {
     return this.rest.splice(i, 1)[0]
   }
 
+  /** Remove and return everything after `--`, verbatim (a command line to run); empty when there is no `--`. */
+  afterDashes(): string[] {
+    const i = this.rest.indexOf('--')
+    return i < 0 ? [] : this.rest.splice(i).slice(1)
+  }
+
   /** All remaining positionals; fails on any unknown option left over. */
   positionals(): string[] {
     this.done(true)

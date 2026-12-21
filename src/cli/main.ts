@@ -12,6 +12,8 @@ import { readFileSync as readText } from 'node:fs'
 import { REPORT_FORMATS, type ReportFormat } from '../core/model.js'
 import { parseReports, ParseError } from '../ingest/index.js'
 import { runSuite, RunError } from '../runners/run.js'
+import { checkStarts, loadLine } from '../runners/sampler.js'
+import { readSamples, sampleCli, SAMPLE_USAGE, SamplesError } from './sample.js'
 import { AbError, defaultBaseRef, formatExperiment, lastExperiment, runExperiment } from '../engine/ab.js'
 import { parseAbArgs } from './abargs.js'
 import { adviseCommand, ADVISE_USAGE } from './advise.js'
@@ -21,6 +23,7 @@ import { formatMutate, mutateSuite } from '../mutate/report.js'
 import { MutateError } from '../mutate/generate.js'
 import { buildLedger, formatLedger, loadLedgerTests, runParallel } from '../engine/ledger.js'
 import { analyzeFlakes, flakeSummary, formatFlakes, recordFlakes } from '../engine/flakes.js'
+import { formatLoad } from '../engine/loadstats.js'
 import { formatMatrix, formatValue } from '../engine/matrix.js'
 import { latestMatrix, matrixSuite } from '../mutate/matrix.js'
 import { LINT_COMMANDS, LINT_USAGE } from './lint.js'
@@ -50,7 +53,8 @@ Usage: bbyu <command> [options]
   doctor                     check Node, config, store and each suite's cwd
   status                     one-line summary
   ingest <report>... --suite S --format junit|playwright-json|playwright-list|shard-times [--variant V] [--commit SHA]
-                             store one run and its results; several reports (one per shard) make one run
+         [--samples FILE]    store one run and its results; several reports (one per shard) make one run;
+                             --samples attaches the load \`bbyu sample\` recorded around it
   ingest <report> --suite S --format stryker|muex
                              import a mutation report: mutants, outcomes and killing tests
   run <suite> [--variant V] [--reps N] [--timeout S]
@@ -70,10 +74,12 @@ Usage: bbyu <command> [options]
   ledger [--suite S] [--top N] [--last N] [--value] [--json]
                              measured cost: concentration, slowest, layers, sizes, generated groups;
                              --value adds what each test is worth from the last kill matrix
-  flakes [--suite S] [--json]
+  flakes [--suite S] [--load] [--json]
                              flake record from stored runs: tests that passed and failed on the same
                              code tree (or on a retry), flip rates with 95% intervals, seconds lost,
-                             co-failure clusters, conditions, and the detection floor
+                             co-failure clusters, conditions, and the detection floor; --load adds
+                             each flaky test's and cluster's association with the load sampled
+                             during its runs (AUC, terciles, verdict) and the suite's rate by load
 ${ADVISE_USAGE}  diff [ref] [--json]        verdict on a change against ref (default: the merge base): seconds added,
                              new findings, weakened tests, and what new tests kill
   prime [--files a b ...]    start-of-task brief: suite cost, budgets, rules, top findings,
@@ -86,7 +92,7 @@ ${ADVISE_USAGE}  diff [ref] [--json]        verdict on a change against ref (def
   uninstall <harness>        take out what install wrote
   mcp                        MCP server over stdio (bbyu_prime, bbyu_status, bbyu_findings, bbyu_explain,
                              bbyu_ack, bbyu_ledger, bbyu_flakes, bbyu_diff, bbyu_ab_last, bbyu_advise)
-${REPLAY_USAGE}${CLAIMS_USAGE}${PROBE_USAGE}${FLAKE_USAGE}${LINT_USAGE}${SELFTEST_USAGE}  help, --help               this text
+${SAMPLE_USAGE}${REPLAY_USAGE}${CLAIMS_USAGE}${PROBE_USAGE}${FLAKE_USAGE}${LINT_USAGE}${SELFTEST_USAGE}  help, --help               this text
   version, --version         print the version
 
 Global options: --root <dir>
@@ -117,11 +123,13 @@ function version(): string {
 }
 
 const COMMANDS: Record<string, Command> = {
+  sample: ({ args, root, io }) => sampleCli(args, root, io),
   ingest({ args, root, io }) {
     const suite = args.opt('--suite')
     const format = args.opt('--format')
     const variant = args.opt('--variant')
     const commit = args.opt('--commit')
+    const samplesFile = args.opt('--samples')
     const reports = args.positionals()
     if (!reports.length) throw new UsageError('ingest needs a report file')
     if (commit !== undefined && !/^[0-9a-f]{7,64}$/i.test(commit)) throw new UsageError('--commit takes a commit id (hex)')
@@ -151,24 +159,30 @@ const COMMANDS: Record<string, Command> = {
       reports,
       path.resolve(root, config.suites[suite]?.cwd ?? '.'),
     )
+    const sampled = samplesFile ? readSamples(path.resolve(root, samplesFile)) : null
     const store = new Store(root)
     try {
       const now = Date.now()
+      const checked = sampled ? checkStarts(results, sampled.started_at, sampled.finished_at) : { results, dropped: 0 }
       const id = store.recordRun(
         {
           suite,
           variant: variant ?? null,
-          startedAt: now,
-          finishedAt: now,
+          startedAt: sampled?.started_at ?? now,
+          finishedAt: sampled?.finished_at ?? now,
           status: 'ingested',
           source: files.map((f) => path.relative(root, f)).join(' '),
           format: format as ReportFormat,
           ...(commit ? { commit, treeHash: commitTreeHash(root, commit) } : {}),
         },
-        results,
+        checked.results,
       )
       const from = files.length > 1 ? ` from ${files.length} reports` : ''
       line(io, `run #${id}: ${results.length} results${from} into suite ${suite} (${store.countTests(suite)} tests known)`)
+      if (sampled) {
+        line(io, `  ${loadLine(store.recordSamples(id, sampled.sample_ms, sampled.samples, config.load.keep_runs))}`)
+        if (checked.dropped) line(io, `  ${checked.dropped} test start time(s) fall outside the sampled window (another clock or time zone): tests use the run's load`)
+      }
     } finally {
       store.close()
     }
@@ -191,6 +205,7 @@ const COMMANDS: Record<string, Command> = {
         const r = await runSuite(root, config, suite, store, { variant, timeoutSeconds })
         const cpu = r.cpuSeconds === null ? '' : `, cpu ${r.cpuSeconds.toFixed(1)} s`
         line(io, `run #${r.runId} ${suite}${variant ? `@${variant}` : ''} rep ${i}/${reps}: ${r.status}, ${r.results} results, ${r.wallSeconds.toFixed(2)} s wall${cpu}, load ${r.loadBefore.toFixed(2)}`)
+        if (r.load) line(io, `  ${loadLine(r.load)}`)
         if (r.reportError) line(io, `  report: ${r.reportError} (output in ${path.relative(root, r.reportDir)}/output.log)`)
         if (r.status !== 'passed') worst = 1
       }
@@ -365,16 +380,17 @@ const COMMANDS: Record<string, Command> = {
   flakes({ args, root, io }) {
     const only = args.opt('--suite')
     const json = args.flag('--json')
+    const withLoad = args.flag('--load')
     args.done()
     const { config } = loadConfig(root)
     const store = new Store(root)
     try {
       const suites = only ? [only] : [...new Set(store.runs().map((r) => r.suite))].sort()
       if (!suites.length) throw new UsageError('no runs yet; use bbyu ingest or bbyu run first')
-      const reports = suites.map((suite) => analyzeFlakes(store, suite, { clusterDistance: config.flake.cluster_distance }))
+      const reports = suites.map((suite) => analyzeFlakes(store, suite, { clusterDistance: config.flake.cluster_distance, load: config.load }))
       for (const r of reports) recordFlakes(store, r)
-      if (json) io.out(JSON.stringify(only ? reports[0] : reports, null, 2) + '\n')
-      else io.out(reports.map(formatFlakes).join('\n'))
+      if (json) io.out(JSON.stringify((only ? reports[0] : reports), (k, v) => (k === 'load' && !withLoad ? undefined : v), 2) + '\n')
+      else io.out(reports.map((r) => formatFlakes(r) + (withLoad && r.load ? '\n' + formatLoad(r.load) : '')).join('\n'))
     } finally {
       store.close()
     }
@@ -430,7 +446,7 @@ async function readStdin(): Promise<string> {
 }
 
 /** Errors that are the user's to fix: reported in one line with exit 1. */
-const REPORTED = [ParseError, RunError, AbError, WorktreeError, MutateError, LintError, LintSourceError, FindingError, DiffError, ProbeError, ReplayError, ClaimsError, SelftestError]
+const REPORTED = [ParseError, RunError, AbError, WorktreeError, MutateError, LintError, LintSourceError, FindingError, DiffError, ProbeError, ReplayError, ClaimsError, SelftestError, SamplesError]
 
 /** Run the CLI. Returns the exit code; never calls process.exit. */
 export async function main(argv: readonly string[], opts: { cwd?: string; io?: Io; stdin?: () => Promise<string>; streams?: Ctx['streams'] } = {}): Promise<number> {

@@ -31,6 +31,7 @@ export const PROBE_RULES: readonly ProbeRule[] = [
   { id: 'polluter', category: 'isolation', severity: 'medium', need: 'restore', rationale: 'State a test leaves behind changes what the tests after it see.' },
   { id: 'flaky', category: 'determinism', severity: 'medium', rationale: 'A test that both passed and failed on the same code is a bug with a missing reproduction: it costs reruns and teaches people to ignore red.' },
   { id: 'flaky-cluster', category: 'determinism', severity: 'medium', rationale: 'Flaky tests that fail in the same runs or with the same failure usually share one cause; fix the cause once, not each test.' },
+  { id: 'load-sensitive', category: 'determinism', severity: 'low', rationale: 'A flaky test that fails mostly when other work loads the host is an association, not a proven cause: provoke it under load to name the cause before changing the test.' },
 ]
 export const PROBE_META = new Map(PROBE_RULES.map((r) => [r.id, r]))
 

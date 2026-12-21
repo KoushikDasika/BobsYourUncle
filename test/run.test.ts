@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { bbyu } from './helpers/cli.js'
+import { tempDir } from './helpers/tmp.js'
 import { toyProject } from './helpers/toy.js'
 import { Store } from '../src/store/db.js'
-import { EXUNIT_SHIM, resolveCommand, runSuite } from '../src/runners/run.js'
+import { EXUNIT_SHIM, execCommand, resolveCommand, runSuite } from '../src/runners/run.js'
 import { loadConfig, parseConfig } from '../src/core/config.js'
 
 function runs(root: string) {
@@ -167,5 +168,29 @@ suites:
 
   it('substitutes {report_dir} and applies variants', () => {
     expect(resolveCommand('gd', cfg.suites.gd, 'headless', '/r')).toEqual({ command: 'tests/run.sh --headless -r /r', report: '/r/results.xml', format: 'junit', env: {} })
+  })
+})
+
+describe('execCommand', () => {
+  it('hands the spawned process group leader to onSpawn, for the load sampler to attach to', async () => {
+    const dir = tempDir()
+    let pid = 0
+    const r = await execCommand('echo $$ > leader', { cwd: dir, env: {}, timeoutSeconds: 10, logFile: path.join(dir, 'out.log'), onSpawn: (p) => (pid = p) })
+    expect(r.exitCode).toBe(0)
+    expect(pid).toBeGreaterThan(0)
+    // The shell is the child itself, or /usr/bin/time's child, inside the group onSpawn named.
+    expect(Number(readFileSync(path.join(dir, 'leader'), 'utf8'))).toBeGreaterThanOrEqual(pid)
+  })
+
+  it('samples a run with fixture readers and stores the samples and the summary', async () => {
+    const root = toyProject()
+    const { config } = loadConfig(root)
+    const store = new Store(root)
+    const proc = { read: (rel: string) => (rel === 'pressure/cpu' ? 'some avg10=40.00 avg60=1 avg300=1 total=1' : null), pids: () => [] }
+    const r = await runSuite(root, { ...config, load: { ...config.load, sample_ms: 100 } }, 'toy', store, { sampling: { proc, gpu: null } })
+    expect(r.load?.metrics.psi_cpu).toMatchObject({ mean: 0.4, max: 0.4 })
+    expect(store.samples(r.runId).length).toBe(r.load!.samples)
+    expect(store.samples(r.runId).every((s) => s.psi_cpu === 0.4 && s.gpu_util === null)).toBe(true)
+    store.close()
   })
 })

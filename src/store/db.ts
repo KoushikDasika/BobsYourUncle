@@ -3,11 +3,15 @@ import { fingerprint } from '../core/fingerprint.js'
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import type { RunInfo, RunPurpose, TestKey, TestResult, TestStatus } from '../core/model.js'
+import { METRICS, summarize, type LoadSummary, type Sample } from '../runners/sampler.js'
 
 /**
  * Migrations, oldest first. The schema version is `PRAGMA user_version`, which
  * equals the number of migrations applied. Append; never edit a shipped one.
  */
+/** The metric columns of `run_samples`, in the order the sampler gives them. Fixed: a shipped migration names them. */
+const SAMPLE_COLUMNS = METRICS
+
 export const MIGRATIONS: readonly string[] = [
   // 1: the ledger
   `
@@ -245,6 +249,18 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE results ADD COLUMN fingerprint TEXT;
   CREATE INDEX runs_tree ON runs (suite, tree_hash);
   `,
+  // 8: host load sampled during a run, its summary, and when each test started (docs/FLAKINESS.md 14)
+  `
+  CREATE TABLE run_samples (
+    run_id INTEGER NOT NULL REFERENCES runs (id) ON DELETE CASCADE,
+    offset_ms INTEGER NOT NULL,
+    ${SAMPLE_COLUMNS.map((c) => `${c} REAL`).join(',\n    ')},
+    PRIMARY KEY (run_id, offset_ms)
+  );
+  ALTER TABLE runs ADD COLUMN sample_ms INTEGER;
+  ALTER TABLE runs ADD COLUMN load_summary TEXT;
+  ALTER TABLE results ADD COLUMN start_ms INTEGER;
+  `,
 ]
 
 export const SCHEMA_VERSION = MIGRATIONS.length
@@ -270,6 +286,7 @@ export const TABLES = [
   'probes',
   'nominations',
   'convictions',
+  'run_samples',
   'meta',
 ] as const
 
@@ -323,6 +340,8 @@ export interface RunRow {
   experiment_id: number | null
   purpose: string
   tree_hash: string | null
+  sample_ms: number | null
+  load_summary: string | null
 }
 
 export interface ResultRow {
@@ -333,6 +352,7 @@ export interface ResultRow {
   seconds: number
   message: string | null
   fingerprint: string | null
+  start_ms: number | null
 }
 
 /** The SQLite store at `<root>/.bbyu/bbyu.db`. */
@@ -442,17 +462,43 @@ export class Store {
 
   /** Store a run's results; tests are upserted. Returns the number of result rows written. */
   insertResults(runId: number, results: TestResult[]): number {
-    const st = this.db.prepare('INSERT OR REPLACE INTO results(run_id,test_id,attempt,status,seconds,message,fingerprint) VALUES(?,?,?,?,?,?,?)')
+    const st = this.db.prepare('INSERT OR REPLACE INTO results(run_id,test_id,attempt,status,seconds,message,fingerprint,start_ms) VALUES(?,?,?,?,?,?,?,?)')
     let n = 0
     this.tx(() => {
       for (const t of results) {
         const id = this.upsertTest({ suite: t.suite, file: t.file, case: t.case, project: t.project ?? '' })
         const failed = t.status === 'failed' || t.status === 'error'
-        st.run(runId, id, t.attempt, t.status, t.seconds, t.message ?? null, failed ? fingerprint(t.message, t.detail) : null)
+        st.run(runId, id, t.attempt, t.status, t.seconds, t.message ?? null, failed ? fingerprint(t.message, t.detail) : null, t.startMs ?? null)
         n += 1
       }
     })
     return n
+  }
+
+  /**
+   * Keep a run's load samples and their summary. Samples of runs older than
+   * the suite's latest `keepRuns` sampled runs are dropped; summaries stay.
+   */
+  recordSamples(runId: number, sampleMs: number, samples: readonly Sample[], keepRuns: number): LoadSummary {
+    const summary = summarize(samples, sampleMs)
+    const cols = ['run_id', 'offset_ms', ...SAMPLE_COLUMNS]
+    const st = this.db.prepare(`INSERT OR REPLACE INTO run_samples(${cols.join(',')}) VALUES(${cols.map(() => '?').join(',')})`)
+    this.tx(() => {
+      for (const s of samples) st.run(runId, Math.round(s.offset_ms), ...SAMPLE_COLUMNS.map((c) => s[c]))
+      this.db.prepare('UPDATE runs SET sample_ms=?, load_summary=? WHERE id=?').run(sampleMs, JSON.stringify(summary), runId)
+      const suite = (this.db.prepare('SELECT suite FROM runs WHERE id=?').get(runId) as { suite: string }).suite
+      this.db
+        .prepare(
+          `DELETE FROM run_samples WHERE run_id IN (SELECT id FROM runs WHERE suite=? AND sample_ms IS NOT NULL AND id NOT IN (SELECT id FROM runs WHERE suite=? AND sample_ms IS NOT NULL ORDER BY id DESC LIMIT ?))`,
+        )
+        .run(suite, suite, keepRuns)
+    })
+    return summary
+  }
+
+  /** A run's samples, oldest first. */
+  samples(runId: number): Sample[] {
+    return (this.db.prepare(`SELECT offset_ms, ${SAMPLE_COLUMNS.join(', ')} FROM run_samples WHERE run_id=? ORDER BY offset_ms`).all(runId) as unknown as Sample[]).map((r) => ({ ...r, offset_ms: Number(r.offset_ms) }))
   }
 
   /** Record a whole run with its results in one go. */

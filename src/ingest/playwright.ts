@@ -24,6 +24,8 @@ function mapStatus(s: string): TestStatus {
 interface PwResult {
   status?: string
   duration?: number
+  /** ISO time the attempt started. */
+  startTime?: string
   retry?: number
   error?: { message?: string; stack?: string }
 }
@@ -90,9 +92,15 @@ function specResults(spec: PwSpec, suite: string, file: string, name: string): T
         attempt: (r.retry ?? 0) + 1,
         ...(msg ? { message: msg } : {}),
         ...(detail ? { detail } : {}),
+        ...(startMs(r.startTime) ?? {}),
       }
     }),
   )
+}
+
+function startMs(at: string | undefined): { startMs: number } | null {
+  const t = at ? Date.parse(at) : NaN
+  return Number.isFinite(t) ? { startMs: t } : null
 }
 
 // eslint-disable-next-line no-control-regex

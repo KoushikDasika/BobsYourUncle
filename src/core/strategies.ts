@@ -139,7 +139,7 @@ export const STRATEGIES: Strategy[] = [
     class: 1,
     title: "Fix a flake's cause, then verify",
     need: null,
-    answers: ['flaky', 'flaky-cluster'],
+    answers: ['flaky', 'flaky-cluster', 'load-sensitive'],
     instruction: () =>
       "Read the class and the kept failing and passing logs, run the repro until it fails, fix the cause in the stack's idiom, then run the verify command. A retry, a longer timeout, a sleep, a skip, a looser assertion or a serial setting hides the flake and does not count.",
   },

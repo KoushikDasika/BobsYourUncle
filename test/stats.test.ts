@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bootstrapRatioOfMedians, detectionFloor, median, prng, quantile, runsToConfirm, wilson } from '../src/core/stats.js'
+import { auc, bootstrapRatioOfMedians, detectionFloor, holm, median, normalUpper, prng, quantile, runsToConfirm, wilson } from '../src/core/stats.js'
 
 describe('median and quantile', () => {
   it('handles odd, even and empty input', () => {
@@ -74,5 +74,38 @@ describe('flake statistics (docs/FLAKINESS.md 3)', () => {
     expect(runsToConfirm(0.01)).toBe(299)
     expect(runsToConfirm(1)).toBe(1)
     expect(runsToConfirm(0)).toBe(Infinity)
+  })
+})
+
+describe('auc', () => {
+  it('is 1 for fully separated groups, 0.5 for identical ones, and matches a hand count on a mixed one', () => {
+    expect(auc([5, 6, 7], [1, 2, 3], { seed: 1 }).auc).toBe(1)
+    expect(auc([1, 2, 3], [5, 6, 7], { seed: 1 }).auc).toBe(0)
+    expect(auc([2, 2, 2], [2, 2, 2], { seed: 1 }).auc).toBe(0.5)
+    expect(auc([1, 2, 3, 4], [1, 2, 3, 4], { seed: 1 }).auc).toBe(0.5)
+    // Fail [3, 5, 7] against pass [2, 4, 5, 6]: 3 beats 1, 5 beats 2 and ties 1, 7 beats 4: (1 + 2.5 + 4) / 12.
+    expect(auc([3, 5, 7], [2, 4, 5, 6], { seed: 1 }).auc).toBeCloseTo(7.5 / 12, 12)
+  })
+
+  it('gives the same bootstrap interval for one seed, an interval around the estimate, and a small p only for separation', () => {
+    const f = [0.3, 0.5, 0.55, 0.7, 0.9]
+    const p = [0.1, 0.2, 0.35, 0.4, 0.5, 0.6]
+    const x = auc(f, p, { seed: 7 })
+    expect(auc(f, p, { seed: 7 })).toEqual(x)
+    expect(auc(f, p, { seed: 8 }).low).not.toBe(x.low)
+    expect(x.low).toBeLessThanOrEqual(x.auc)
+    expect(x.high).toBeGreaterThanOrEqual(x.auc)
+    expect(auc([8, 9, 10, 11], [1, 2, 3, 4, 5, 6], { seed: 1 }).p).toBeCloseTo(0.0071, 3)
+    expect(auc([1, 2, 3], [1, 2, 3], { seed: 1 }).p).toBeGreaterThan(0.5)
+    expect(() => auc([], [1], { seed: 1 })).toThrow()
+  })
+
+  it('has a normal tail and a Holm step-down that match tables', () => {
+    expect(normalUpper(1.959963984540054)).toBeCloseTo(0.025, 6)
+    expect(normalUpper(0)).toBeCloseTo(0.5, 6)
+    expect(normalUpper(-1)).toBeCloseTo(0.841345, 5)
+    // Sorted 0.01, 0.02, 0.04 with m = 3: 0.03, max(0.03, 0.04), max(0.04, 0.04).
+    expect(holm([0.04, 0.01, 0.02])).toEqual([0.04, 0.03, 0.04])
+    expect(holm([0.5, 0.9])).toEqual([1, 1])
   })
 })

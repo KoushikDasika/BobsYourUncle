@@ -7,7 +7,10 @@
 #       --formatter Bbyu.Formatter --formatter ExUnit.CLIFormatter
 #
 # One <testsuite> per test module, one <testcase> per test, with the test's
-# file (relative to the project), name, status and time in seconds.
+# file (relative to the project), name, status and time in seconds, and
+# `bbyu-start-ms`: when it started, in epoch milliseconds (its load window,
+# docs/FLAKINESS.md 14). Events arrive by cast, a little late; when a
+# test_started event is missing the start is its finish less its time.
 #
 # With BBYU_POLLUTION_OUT set (`bbyu probe pollution`), it also snapshots VM
 # state after each test (Bbyu.Pollution) and writes one JSON line per resource
@@ -19,14 +22,21 @@ defmodule Bbyu.Formatter do
   @impl true
   def init(_opts) do
     out = System.get_env("BBYU_JUNIT_OUT") || Path.join(System.tmp_dir!(), "bbyu-exunit.xml")
-    {:ok, %{out: out, cwd: File.cwd!(), tests: [], pollution: Bbyu.Pollution.init(System.get_env("BBYU_POLLUTION_OUT"))}}
+    {:ok, %{out: out, cwd: File.cwd!(), tests: [], starts: %{}, pollution: Bbyu.Pollution.init(System.get_env("BBYU_POLLUTION_OUT"))}}
   end
 
 
   @impl true
+  def handle_cast({:test_started, %ExUnit.Test{} = test}, state) do
+    {:noreply, %{state | starts: Map.put(state.starts, {test.module, test.name}, System.os_time(:millisecond))}}
+  end
+
   def handle_cast({:test_finished, %ExUnit.Test{} = test}, state) do
     pollution = Bbyu.Pollution.test_finished(state.pollution, test, file_of(test, state.cwd))
-    {:noreply, %{state | tests: [test | state.tests], pollution: pollution}}
+    {started, starts} = Map.pop(state.starts, {test.module, test.name})
+    start = started || System.os_time(:millisecond) - div(test.time, 1000)
+    test = %{test | tags: Map.put(test.tags, :bbyu_start_ms, start)}
+    {:noreply, %{state | tests: [test | state.tests], starts: starts, pollution: pollution}}
   end
 
   def handle_cast({:suite_finished, _times}, state) do
@@ -73,7 +83,7 @@ defmodule Bbyu.Formatter do
   defp testcase(test, cwd) do
     open =
       ~s(    <testcase name="#{esc(to_string(test.name))}" classname="#{esc(inspect(test.module))}" ) <>
-        ~s(file="#{esc(file_of(test, cwd))}" time="#{seconds(test.time)}")
+        ~s(file="#{esc(file_of(test, cwd))}" time="#{seconds(test.time)}" bbyu-start-ms="#{test.tags[:bbyu_start_ms]}")
 
     case test.state do
       nil ->

@@ -8,6 +8,8 @@ import { detectionFloor, wilson } from '../core/stats.js'
 import { createHash } from 'node:crypto'
 import type { Store } from '../store/db.js'
 import { label, recordMeasured, type MeasuredFinding } from '../probes/common.js'
+import type { LoadConfig } from '../core/config.js'
+import { analyzeLoad, associationText, LOAD_METRICS, type LoadReport, type LoadSubject } from './loadstats.js'
 
 /**
  * Runs that ran the code as it is. Mutant, probe and replay runs change the code
@@ -20,10 +22,12 @@ export const FLAKE_PURPOSES = ['suite', 'experiment', 'baseline', 'hunt'] as con
 export interface FlakeOptions {
   /** Single-linkage threshold on Jaccard distance between tests' failing runs. */
   clusterDistance: number
+  /** Test each flaky test and cluster against the load sampled during its runs (docs/FLAKINESS.md 14.2). */
+  load?: LoadConfig
 }
 
 export interface Condition {
-  /** load_before, cores, variant or start. */
+  /** A load metric (cpu_foreign, gpu_util_foreign, ...), cores, variant or start. */
   name: string
   /** One sentence, worded as an association. */
   text: string
@@ -49,6 +53,9 @@ export interface FlakyTest {
   lastFlip: number
   /** Seconds of its failed attempts and passing retries. */
   secondsLost: number
+  /** The runs whose first attempt flipped, and those whose first attempt passed, on its flaky trees. */
+  failRuns: number[]
+  passRuns: number[]
 }
 
 export interface FlakeGroup {
@@ -83,6 +90,8 @@ export interface FlakeReport {
   floor: number
   flaky: FlakyTest[]
   groups: FlakeGroup[]
+  /** Load against flakes, when asked for (FlakeOptions.load). */
+  load?: LoadReport
 }
 
 interface RunRec {
@@ -190,7 +199,7 @@ function facts(key: string, file: string, byRun: Map<number, Attempt[]>, runs: M
   if (!flipRuns.size) return null
   const fingerprints = [...fps].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([f]) => f)
   return {
-    test: { test: key, file, flips: flipRuns.size, observations, rate: flipRuns.size / observations, interval: wilson(flipRuns.size, observations), retryPasses, fingerprints, message, conditions: [], lastFlip: Math.max(...[...flipRuns].map((id) => runs.get(id)!.startedAt)), secondsLost: round3([...lost.values()].reduce((a, b) => a + b, 0)) },
+    test: { test: key, file, flips: flipRuns.size, observations, rate: flipRuns.size / observations, interval: wilson(flipRuns.size, observations), retryPasses, fingerprints, message, conditions: [], lastFlip: Math.max(...[...flipRuns].map((id) => runs.get(id)!.startedAt)), secondsLost: round3([...lost.values()].reduce((a, b) => a + b, 0)), failRuns: [...flipRuns], passRuns: [...passRuns] },
     flipRuns,
     passRuns,
     lost,
@@ -202,12 +211,14 @@ const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2))
 
 /**
  * Conditions that separate a test's failing runs from its passing ones without
- * overlap. Needs two of each; anything less is a coincidence waiting to happen.
+ * overlap: cores, variant, cold start. Needs two of each; anything less is a
+ * coincidence waiting to happen. Load is not here: `loadConditions` tests it
+ * with an AUC and a Holm correction (docs/FLAKINESS.md 14.2).
  */
 export function conditions(fail: RunRec[], pass: RunRec[]): Condition[] {
   if (fail.length < 2 || pass.length < 2) return []
   const out: Condition[] = []
-  const numeric = (name: 'load_before' | 'cores', get: (r: RunRec) => number | null, what: string) => {
+  const numeric = (name: 'cores', get: (r: RunRec) => number | null, what: string) => {
     const f = fail.map(get)
     const p = pass.map(get)
     if (f.some((x) => x === null) || p.some((x) => x === null)) return
@@ -216,7 +227,6 @@ export function conditions(fail: RunRec[], pass: RunRec[]): Condition[] {
     if (Math.min(...fv) > Math.max(...pv)) out.push({ name, text: `failed only with ${what} ≥ ${fmt(Math.min(...fv))}; passed with ${what} ≤ ${fmt(Math.max(...pv))}` })
     else if (Math.max(...fv) < Math.min(...pv)) out.push({ name, text: `failed only with ${what} ≤ ${fmt(Math.max(...fv))}; passed with ${what} ≥ ${fmt(Math.min(...pv))}` })
   }
-  numeric('load_before', (r) => r.load, 'load average')
   numeric('cores', (r) => r.cores, 'cores')
   const categorical = (name: 'variant' | 'start', get: (r: RunRec) => string, text: (v: string) => string) => {
     const f = new Set(fail.map(get))
@@ -322,6 +332,7 @@ export function analyzeFlakes(store: Store, suite: string, opts: FlakeOptions): 
   const flipsIn = new Map<number, Set<string>>()
   for (const f of all) for (const id of f.flipRuns) flipsIn.set(id, (flipsIn.get(id) ?? new Set()).add(f.test.test))
   const groups = buildGroups(all, opts.clusterDistance, (members) => groupLoss(members, attempts, runs))
+  const load = withLoad(store, suite, all, groups, runList, opts.load)
 
   const repeatRuns = runList.filter((r) => r.tree !== null && perGroup.get(groupOf(r))! > 1).length
   return {
@@ -337,7 +348,43 @@ export function analyzeFlakes(store: Store, suite: string, opts: FlakeOptions): 
     floor: detectionFloor(repeatRuns),
     flaky: all.map((f) => f.test),
     groups,
+    ...(load ? { load } : {}),
   }
+}
+
+/** The load statistics, when asked for; each test's associations join its conditions. */
+function withLoad(store: Store, suite: string, all: TestFacts[], groups: FlakeGroup[], runList: RunRec[], cfg: LoadConfig | undefined): LoadReport | undefined {
+  if (!cfg) return undefined
+  const load = analyzeLoad(store, suite, loadSubjects(all, groups), runList.map((r) => r.id), cfg, new Map(all.map((f) => [f.test.test, f.test.file])))
+  for (const f of all) f.test.conditions.unshift(...loadConditions(load, f.test.test))
+  return load
+}
+
+/** Every flaky test, and every co-failure cluster as a whole: a cluster fails in a run when any member flipped, passes when a member passed and none flipped. */
+function loadSubjects(all: TestFacts[], groups: FlakeGroup[]): LoadSubject[] {
+  const byTest = new Map(all.map((f) => [f.test.test, f]))
+  const clusters = groups
+    .filter((g) => g.kind === 'cluster')
+    .map((g) => {
+      const members = g.tests.map((t) => byTest.get(t.test)!)
+      const fail = new Set(members.flatMap((m) => [...m.flipRuns]))
+      const pass = new Set(members.flatMap((m) => [...m.passRuns]).filter((id) => !fail.has(id)))
+      return { key: g.key, kind: 'cluster' as const, tests: g.tests.map((t) => t.test), failRuns: [...fail].sort((a, b) => a - b), passRuns: [...pass].sort((a, b) => a - b) }
+    })
+  return [...all.map((f) => ({ key: f.test.test, kind: 'test' as const, tests: [f.test.test], failRuns: f.test.failRuns, passRuns: f.test.passRuns })), ...clusters]
+}
+
+/** A test's load associations as conditions, in the words of `bbyu flakes --load`. */
+function loadConditions(load: LoadReport, test: string): Condition[] {
+  const s = load.subjects.find((x) => x.kind === 'test' && x.subject === test)
+  if (!s?.verdict || s.verdict === 'not associated' || s.verdict === 'not measured') return []
+  const units = new Map(LOAD_METRICS.map((m) => [m.key, m.unit]))
+  return s.metrics
+    .filter((m) => m.associated && (m.scope === 'foreign' || m.kind === 'memory'))
+    .map((m) => ({
+      name: m.metric,
+      text: `${s.verdict}: ${associationText(m, (x) => (units.get(m.metric) === 'pct' ? `${Math.round(x * 100)}%` : units.get(m.metric) === 'mb' ? `${Math.round(x)} MB` : String(Math.round(x * 100) / 100)))}; confirm: ${s.confirm}`,
+    }))
 }
 
 /**
@@ -481,5 +528,26 @@ export function recordFlakes(store: Store, r: FlakeReport): number {
         fix: `${fix}; fix the shared cause once`,
       })),
   ]
-  return recordMeasured(store, r.suite, ['flaky', 'flaky-cluster'], found).length
+  const n = recordMeasured(store, r.suite, ['flaky', 'flaky-cluster'], found).length
+  return r.load ? n + recordLoad(store, r) : n
+}
+
+/** Measured finding `load-sensitive` per test or cluster with a load association; the metric and its AUC are the value. */
+function recordLoad(store: Store, r: FlakeReport): number {
+  const files = new Map(r.flaky.map((t) => [t.test, t.file]))
+  const clusters = new Map(r.groups.filter((g) => g.kind === 'cluster').map((g) => [g.key, g]))
+  const found: MeasuredFinding[] = r
+    .load!.subjects.filter((s) => s.metric !== null)
+    .map((s) => {
+      const m = s.metrics.find((x) => x.metric === s.metric)!
+      return {
+        rule: 'load-sensitive',
+        subject: s.subject,
+        file: files.get(s.subject) ?? clusters.get(s.subject)?.tests[0]?.file ?? '',
+        value: m.auc!,
+        message: `${s.verdict} (${m.label}, AUC ${m.auc!.toFixed(2)} [${m.low!.toFixed(2)}–${m.high!.toFixed(2)}]): an association, not a proven cause${s.kind === 'cluster' ? ` for a cluster of ${clusters.get(s.subject)?.tests.length ?? '?'} tests` : ''}`,
+        fix: `Confirm before changing anything: ${s.confirm}`,
+      }
+    })
+  return recordMeasured(store, r.suite, ['load-sensitive'], found).length
 }

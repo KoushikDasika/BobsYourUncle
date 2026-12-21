@@ -73,7 +73,7 @@ export type RuleSetting = RuleLevel | [RuleLevel] | [RuleLevel, Record<string, u
 export interface BbyuConfig {
   suites: Record<string, SuiteConfig>
   budgets: { small_ms: number; medium_ms: number; top_percent: number; slow_factor: number }
-  ab: { reps: number; max_load: number; min_gain: number; max_retries: number; seed: number }
+  ab: { reps: number; max_load: number; min_gain: number; max_retries: number; seed: number; max_gpu_util: number | null }
   mutate: { cap: number; seed: number; workers: number; map: Record<string, string[]> }
   embeddings: { url: string; model: string } | null
   /** `off` (the default) keeps bbyu fully deterministic: no model is ever asked. */
@@ -88,6 +88,21 @@ export interface BbyuConfig {
   flake: FlakeConfig
   /** Native linters and formatters whose diagnostics bbyu reads (PLAN 6.0). */
   lint_sources: LintSourceConfig[]
+  /** Host load sampled during runs, and its association with flakes (docs/FLAKINESS.md 14). */
+  load: LoadConfig
+}
+
+export interface LoadConfig {
+  /** Milliseconds between samples; 0 turns the sampler off. */
+  sample_ms: number
+  /** Runs per suite whose samples are kept; older runs keep their summary only. */
+  keep_runs: number
+  /** An association is reported when the AUC interval's lower bound clears 0.5 plus this. */
+  min_effect: number
+  /** Failing and passing observations with samples each needs before a verdict. */
+  min_obs: number
+  /** A speed result whose arms differ in mean foreign CPU or GPU load (0 to 1) by more than this is noisy. */
+  arm_gap: number
 }
 
 export interface FlakeConfig {
@@ -182,7 +197,7 @@ export function defaultConfig(): BbyuConfig {
   return {
     suites: {},
     budgets: { small_ms: 100, medium_ms: 2000, top_percent: 1, slow_factor: 3 },
-    ab: { reps: 5, max_load: 4.0, min_gain: 0.1, max_retries: 10, seed: 1 },
+    ab: { reps: 5, max_load: 4.0, min_gain: 0.1, max_retries: 10, seed: 1, max_gpu_util: null },
     mutate: { cap: 200, seed: 1, workers: 1, map: {} },
     embeddings: null,
     inference: 'off',
@@ -194,6 +209,7 @@ export function defaultConfig(): BbyuConfig {
     advise: { matrix_share: 0.1, shard_factor: 1.25 },
     flake: { cluster_distance: 0.5, reps: 3, budget: 900, copies: 4, cpu_quota: 25, wrappers: {}, verify_max: 60, quarantine_max: 5, hook_budget_s: 60 },
     lint_sources: [],
+    load: { sample_ms: 1000, keep_runs: 200, min_effect: 0.15, min_obs: 3, arm_gap: 0.2 },
   }
 }
 
@@ -284,7 +300,7 @@ function strMap(c: Ctx, key: string, v: unknown): Record<string, string> {
   return out
 }
 
-const TOP_KEYS = ['suites', 'budgets', 'ab', 'mutate', 'embeddings', 'inference', 'preset', 'rules', 'overrides', 'probe', 'claims', 'advise', 'flake', 'lint_sources'] as const
+const TOP_KEYS = ['suites', 'budgets', 'ab', 'mutate', 'embeddings', 'inference', 'preset', 'rules', 'overrides', 'probe', 'claims', 'advise', 'flake', 'lint_sources', 'load'] as const
 const SUITE_KEYS = ['runner', 'cwd', 'run', 'run_files', 'run_except', 'run_repeat', 'run_copies', 'run_seed', 'mutants', 'report', 'format', 'tests', 'code', 'layers', 'variants', 'env', 'timeout', 'workers', 'quarantine'] as const
 const VARIANT_KEYS = ['run', 'run_files', 'run_except', 'report', 'format', 'env'] as const
 const RULE_LEVELS: readonly RuleLevel[] = ['off', 'warn', 'error']
@@ -312,6 +328,21 @@ function lintSources(c: Ctx, v: unknown): LintSourceConfig[] {
   return v.map((x, i) => lintSource(c, `lint_sources[${i}]`, x))
 }
 
+/** The `load` section (docs/FLAKINESS.md 14): the sampler's period and retention, and the association thresholds. */
+function loadSection(c: Ctx, raw: unknown, into: LoadConfig) {
+  section(c, 'load', raw, into, {
+    sample_ms: (k, v) => {
+      const ms = int(c, k, v, 0)
+      if (ms > 0 && ms < 100) c.fail(k, 'must be 0 (off) or at least 100')
+      return ms
+    },
+    keep_runs: (k, v) => int(c, k, v, 1),
+    min_effect: (k, v) => num(c, k, v, 0, 0.5),
+    min_obs: (k, v) => int(c, k, v, 2),
+    arm_gap: (k, v) => num(c, k, v, 0, 1),
+  })
+}
+
 function validate(raw: unknown, c: Ctx): BbyuConfig {
   const top = obj(c, '', raw, TOP_KEYS)
   const cfg = defaultConfig()
@@ -333,7 +364,9 @@ function validate(raw: unknown, c: Ctx): BbyuConfig {
     min_gain: (k, v) => num(c, k, v, 0),
     max_retries: (k, v) => int(c, k, v, 0),
     seed: (k, v) => int(c, k, v, 0),
+    max_gpu_util: (k, v) => (v === null ? null : num(c, k, v, 0, 100)),
   })
+  loadSection(c, top.load, cfg.load)
   section(c, 'mutate', top.mutate, cfg.mutate, {
     cap: (k, v) => int(c, k, v, 1),
     seed: (k, v) => int(c, k, v, 0),

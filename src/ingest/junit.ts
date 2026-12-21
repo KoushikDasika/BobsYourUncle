@@ -45,6 +45,8 @@ class JunitReader {
   readonly results: TestResult[] = []
   suites = 0
   private readonly suiteStack: Frame[] = []
+  /** Per open suite: when its next case started (epoch ms), from its `timestamp` plus the times of the cases before. */
+  private readonly clock: (number | null)[] = []
   private current: { attrs: Record<string, string>; status: TestStatus; message?: string; detail?: string; inMessage: boolean } | null = null
 
   constructor(private readonly opts: JunitOptions) {}
@@ -52,6 +54,7 @@ class JunitReader {
   open(name: string, attrs: Record<string, string>) {
     if (name === 'testsuite') {
       this.suiteStack.push({ attrs })
+      this.clock.push(parseStamp(attrs.timestamp) ?? this.clock.at(-1) ?? null)
       this.suites++
     } else if (name === 'testcase') this.current = { attrs, status: 'passed', inMessage: false }
     else if (this.current && OUTCOME[name]) {
@@ -68,13 +71,17 @@ class JunitReader {
   }
 
   close(name: string) {
-    if (name === 'testsuite') this.suiteStack.pop()
+    if (name === 'testsuite') {
+      this.suiteStack.pop()
+      this.clock.pop()
+    }
     else if (OUTCOME[name] && this.current) this.current.inMessage = false
     else if (name === 'testcase' && this.current) this.finishCase(this.current)
   }
 
   private finishCase(c: NonNullable<JunitReader['current']>) {
     const seconds = Number(c.attrs.time ?? 0)
+    const startMs = this.startOf(c.attrs, Number.isFinite(seconds) ? seconds : 0)
     this.results.push({
       suite: this.opts.suite,
       file: resolveFile(c.attrs, this.suiteStack.at(-1)?.attrs ?? {}, this.opts.stemExt ?? '.gd'),
@@ -85,9 +92,37 @@ class JunitReader {
       attempt: 1,
       ...(c.message ? { message: c.message } : {}),
       ...(c.detail?.trim() ? { detail: c.detail.trim() } : {}),
+      ...(startMs === null ? {} : { startMs }),
     })
     this.current = null
   }
+
+  /** bbyu's ExUnit shim writes `bbyu-start-ms`; otherwise the suite's clock, which this case then moves on. */
+  private startOf(attrs: Record<string, string>, seconds: number): number | null {
+    const own = Number(attrs['bbyu-start-ms'])
+    if (attrs['bbyu-start-ms'] && Number.isFinite(own)) return own
+    const at = this.clock.at(-1)
+    if (at === undefined || at === null) return null
+    this.clock[this.clock.length - 1] = at + seconds * 1000
+    return Math.round(at)
+  }
+}
+
+/**
+ * A JUnit `timestamp` as epoch ms. Without a zone it is the writer's local
+ * time (GdUnit4, Surefire), read here in this machine's zone: right when the
+ * report was written on this machine, which `bbyu run` checks against the run.
+ */
+export function parseStamp(text: string | undefined): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/.exec(text?.trim() ?? '')
+  if (!m) return null
+  const [, y, mo, d, h, mi, sec, frac, zone] = m
+  const ms = frac ? Math.round(Number(frac) * 1000) : 0
+  if (zone) {
+    const t = Date.parse(`${y}-${mo}-${d}T${h}:${mi}:${sec}${frac ?? ''}${zone.length === 5 ? `${zone.slice(0, 3)}:${zone.slice(3)}` : zone}`)
+    return Number.isFinite(t) ? t : null
+  }
+  return new Date(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(sec), ms).getTime()
 }
 
 function resolveFile(tc: Record<string, string>, ts: Record<string, string>, stemExt: string): string {

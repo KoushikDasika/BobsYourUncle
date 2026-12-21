@@ -56,9 +56,9 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'bbyu_flakes',
-    description: 'The flake record from stored runs: tests that passed and failed on the same code, flip rates with 95% intervals, seconds lost, co-failure clusters and conditions, and how strong a clean result is (the detection floor).',
+    description: 'The flake record from stored runs: tests that passed and failed on the same code, flip rates with 95% intervals, seconds lost, co-failure clusters and conditions, and how strong a clean result is (the detection floor). The load block says whether each flaky test or cluster fails more under the CPU, GPU or memory load sampled during its runs (an association with an AUC and a verdict, never a proven cause), and the suite’s flaky run rate by load.',
     inputSchema: schema({ suite: str('The suite; every suite when left out.') }),
-    argv: (a) => ['flakes', ...opt('--suite', a.suite)],
+    argv: (a) => ['flakes', '--load', ...opt('--suite', a.suite)],
   },
   {
     name: 'bbyu_flake_hunt',

@@ -9,6 +9,7 @@ import type { ReportFormat, RunPurpose, RunStatus } from '../core/model.js'
 import { parseReport } from '../ingest/index.js'
 import type { Store } from '../store/db.js'
 import { holdSuite } from './hold.js'
+import { checkStarts, startSampling, type LoadSummary, type Sample, type SamplerOptions } from './sampler.js'
 
 export class RunError extends Error {
   override name = 'RunError'
@@ -166,7 +167,7 @@ const TIME = '/usr/bin/time'
  * Run a shell command in its own process group with a timeout. Output goes to
  * `logFile`. CPU seconds come from /usr/bin/time when it is present.
  */
-export function execCommand(command: string, opts: { cwd: string; env: Record<string, string>; timeoutSeconds: number; logFile: string }): Promise<ExecResult> {
+export function execCommand(command: string, opts: { cwd: string; env: Record<string, string>; timeoutSeconds: number; logFile: string; onSpawn?: (pid: number) => void }): Promise<ExecResult> {
   const timeFile = opts.logFile + '.time'
   const useTime = existsSync(TIME)
   const argv = useTime ? [TIME, '-f', '%U %S', '-o', timeFile, '/bin/sh', '-c', command] : ['/bin/sh', '-c', command]
@@ -174,6 +175,7 @@ export function execCommand(command: string, opts: { cwd: string; env: Record<st
   const started = process.hrtime.bigint()
   return new Promise((resolve, reject) => {
     const child = spawn(argv[0], argv.slice(1), { cwd: opts.cwd, env: { ...process.env, ...opts.env }, stdio: ['ignore', fd, fd], detached: true })
+    if (child.pid !== undefined) opts.onSpawn?.(child.pid)
     let timedOut = false
     const timer = setTimeout(() => {
       timedOut = true
@@ -233,6 +235,8 @@ export interface RunOptions {
   wrap?: (command: string, ctx: { cwd: string; reportDir: string }) => string
   /** Run this command template instead of `run` or `run_files` (`{files}` and `{report_dir}` are filled in). */
   template?: string
+  /** Readers for the load sampler (tests inject fixtures; docs/FLAKINESS.md 14). */
+  sampling?: Partial<SamplerOptions>
 }
 
 export interface RunOutcome {
@@ -246,9 +250,20 @@ export interface RunOutcome {
   loadBefore: number
   /** Why the report could not be read, when it could not. */
   reportError?: string
+  /** The host's load during the run, when it was sampled. */
+  load?: LoadSummary
 }
 
 let seq = 0
+
+function readReport(report: string, format: ReportFormat, suite: string, cwd: string): { results: ReturnType<typeof parseReport>; reportError?: string } {
+  if (!existsSync(report)) return { results: [], reportError: `no report at ${report}` }
+  try {
+    return { results: parseReport(readFileSync(report, 'utf8'), format, suite, cwd) }
+  } catch (e) {
+    return { results: [], reportError: (e as Error).message }
+  }
+}
 
 /** Run one suite once, record the conditions, ingest the report. */
 export async function runSuite(root: string, config: BbyuConfig, name: string, store: Store, opts: RunOptions = {}): Promise<RunOutcome> {
@@ -267,23 +282,21 @@ export async function runSuite(root: string, config: BbyuConfig, name: string, s
   const loadBefore = os.loadavg()[0]
   const startedAt = Date.now()
   const release = holdSuite(root, name)
+  const sampling = startSampling(config.load.sample_ms, opts.sampling)
   let exec: Awaited<ReturnType<typeof execCommand>>
+  let samples: Sample[] = []
   try {
-    exec = await execCommand(command, { cwd, env: { ...cmd.env, ...opts.env }, timeoutSeconds: opts.timeoutSeconds ?? suite.timeout, logFile: path.join(reportDir, 'output.log') })
+    exec = await execCommand(command, { cwd, env: { ...cmd.env, ...opts.env }, timeoutSeconds: opts.timeoutSeconds ?? suite.timeout, logFile: path.join(reportDir, 'output.log'), onSpawn: (pid) => sampling.attach(pid) })
   } finally {
+    samples = sampling.stop(startedAt)
     release()
   }
   const loadAfter = os.loadavg()[0]
 
-  let results: ReturnType<typeof parseReport> = []
-  let reportError: string | undefined
-  if (existsSync(report)) {
-    try {
-      results = parseReport(readFileSync(report, 'utf8'), cmd.format, name, cwd)
-    } catch (e) {
-      reportError = (e as Error).message
-    }
-  } else reportError = `no report at ${report}`
+  const read = readReport(report, cmd.format, name, cwd)
+  const { reportError } = read
+  const finishedAt = Date.now()
+  const { results } = checkStarts(read.results, startedAt, finishedAt)
 
   const status: RunStatus = exec.timedOut ? 'timeout' : reportError ? 'error' : exec.exitCode === 0 ? 'passed' : 'failed'
   const runId = store.recordRun(
@@ -291,7 +304,7 @@ export async function runSuite(root: string, config: BbyuConfig, name: string, s
       suite: name,
       variant: opts.variant ?? null,
       startedAt,
-      finishedAt: Date.now(),
+      finishedAt,
       wallSeconds: exec.wallSeconds,
       cpuSeconds: exec.cpuSeconds,
       exitCode: exec.exitCode,
@@ -311,5 +324,6 @@ export async function runSuite(root: string, config: BbyuConfig, name: string, s
     },
     results,
   )
-  return { runId, status, exitCode: exec.exitCode, wallSeconds: exec.wallSeconds, cpuSeconds: exec.cpuSeconds, results: results.length, reportDir, loadBefore, ...(reportError ? { reportError } : {}) }
+  const load = config.load.sample_ms > 0 ? store.recordSamples(runId, config.load.sample_ms, samples, config.load.keep_runs) : undefined
+  return { runId, status, exitCode: exec.exitCode, wallSeconds: exec.wallSeconds, cpuSeconds: exec.cpuSeconds, results: results.length, reportDir, loadBefore, ...(reportError ? { reportError } : {}), ...(load ? { load } : {}) }
 }

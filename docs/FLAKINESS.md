@@ -413,6 +413,53 @@ hardware and watching it fail is the proof.
 - The wording stays "association", and each one prints the experiment that
   would confirm it.
 
+**As built (byu-2ef.31).**
+
+- *Sampler* (`src/runners/sampler.ts`). CPU busy comes from `/proc/stat`
+  deltas, which is what `os.cpus()` reads on Linux, through an injected
+  reader so tests use fixture files. Own CPU is the ticks (utime, stime and
+  reaped children) of the run's process group and every descendant, which
+  catches a browser that leaves the group with `setsid`. The reading taken
+  when the run has exited has no own share: unknown, not zero. The GPU comes
+  from two long-lived streams, `nvidia-smi --query-gpu=... -l N` and
+  `nvidia-smi pmon -s um`. pmon is used instead of `--query-compute-apps`
+  because it also lists graphics processes (Godot, a browser) and their frame
+  buffer. On a unified-memory GPU `memory.used` reads `[N/A]`; the processes'
+  frame buffers are summed instead. A stream that exits or goes quiet for
+  three periods reads `not measured`.
+- *Store.* Migration 8: `run_samples` (one row per sample, one column per
+  metric, null when not measured), `runs.sample_ms`, `runs.load_summary`
+  (JSON: mean, p95 and max per metric; one column instead of three per
+  metric), `results.start_ms`. Samples of runs older than the suite's latest
+  `load.keep_runs` sampled runs are dropped; summaries stay.
+- *Windows.* A test's window is its start to its end, padded by one period
+  each side. A test shorter than two periods reads the nearest sample within
+  three periods (coarse). A gap of more than three periods inside a window
+  reads `not measured`. A report whose start times fall more than a minute
+  outside the run (another clock or zone, as a JUnit `timestamp` with no zone
+  can be) has them all dropped, and its tests use the run's summary.
+- *Statistics* (`src/engine/loadstats.ts`). Metrics: foreign CPU, the load
+  average before the run (foreign: it was read before the run began), foreign
+  GPU utilisation and memory; memory pressure and available memory, which
+  are host-wide; and total CPU, CPU pressure, total GPU utilisation and
+  memory. The AUC's p-value is the one-sided normal approximation of
+  Mann-Whitney U with a tie correction; Holm corrects it over the metrics
+  tested for that subject. A metric is associated when the corrected p is
+  below 0.05 and the lower bound of the 95% bootstrap interval (1000
+  resamples, a seed per subject and metric) clears `0.5 + load.min_effect`.
+  The verdict is the associated foreign or memory metric with the highest
+  lower bound. A total-only association is printed as the run's own load and
+  sets no verdict. The threshold is Youden's cut, failing at or above it; on
+  a tie the lower cut wins.
+- *Clusters* fail in a run when any member flipped, and pass in a run where a
+  member passed and none flipped. They read each run's summary.
+- *Confirm.* CPU: `bbyu flake hunt --suite S --tests 'file:name'`, whose
+  stress, cpu-quota and one-core runs load the CPU. GPU and memory: the
+  reduced-hardware sweep of byu-2ef.32.
+- *A/B.* `ab.max_gpu_util` is in percent, the busiest GPU, read by one
+  `nvidia-smi` query before each repetition. A noisy speed result makes the
+  verdict `inconclusive`, as a load gate that gave up does.
+
 ### 14.3 Reduce the hardware
 
 - Named profiles: a core count or share, a CPU quota, a memory cap, an IO

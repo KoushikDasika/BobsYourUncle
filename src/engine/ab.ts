@@ -10,6 +10,7 @@ import { normalizePath } from '../core/glob.js'
 import { parseSource } from '../lang/source.js'
 import type { ParsedFile } from '../rules/types.js'
 import { runSuite, type RunOptions } from '../runners/run.js'
+import { gpuUtilNow } from '../runners/sampler.js'
 import { applyWorkingChanges, createWorktree, removeWorktree, untrackedFiles } from '../runners/worktree.js'
 import type { Store } from '../store/db.js'
 import { measureKillAxis } from '../mutate/kaxis.js'
@@ -94,6 +95,8 @@ export interface RepResult {
   outcomes: Outcomes
   /** Tests that failed and then passed on a retry in this repetition. */
   retried?: string[]
+  /** Mean foreign CPU busy and GPU utilisation (fractions) sampled during the repetition; null when not measured. */
+  foreign?: { cpu: number | null; gpu: number | null }
 }
 
 export interface PreparedArm {
@@ -123,6 +126,8 @@ export interface RepRecord {
   orderSeed?: number
   skipped: boolean
   load: number
+  /** GPU utilisation (percent) when the repetition was due to start, where ab.max_gpu_util is set. */
+  gpu?: number | null
   reason?: string
   result?: RepResult
 }
@@ -134,6 +139,10 @@ export interface SpeedReport {
   estimate: RatioEstimate | null
   threshold: number
   faster: boolean
+  /** Mean foreign load per arm over the warm repetitions (fractions; null when not measured). */
+  foreign?: Record<ArmLabel, { cpu: number | null; gpu: number | null }>
+  /** Why the speed result is noisy: the arms ran under foreign loads further apart than load.arm_gap. */
+  noisy?: string
 }
 
 export interface ArmSpeed {
@@ -150,7 +159,7 @@ export interface ExperimentRecord {
   id: number
   suite: string
   arms: Record<ArmLabel, { spec: string; ref: string | null; variant: string | null; commit: string | null }>
-  protocol: { reps: number; flakeReps: number; maxLoad: number; minGain: number; seed: number; maxRetries: number; skipped: number; allowCodeDiff: boolean; codeChanges: string[] }
+  protocol: { reps: number; flakeReps: number; maxLoad: number; maxGpu?: number | null; minGain: number; seed: number; maxRetries: number; skipped: number; allowCodeDiff: boolean; codeChanges: string[] }
   conditions: { cores: number; loads: number[] }
   speed: SpeedReport
   axes: AxisResult[]
@@ -159,7 +168,7 @@ export interface ExperimentRecord {
   verdict: Verdict
   reason: string
   exitCode: number
-  reps: { arm: ArmLabel; rep: number; cold: boolean; flake?: boolean; orderSeed?: number; skipped: boolean; load: number; runId: number | null; wall: number | null; status: string | null; reason?: string }[]
+  reps: { arm: ArmLabel; rep: number; cold: boolean; flake?: boolean; orderSeed?: number; skipped: boolean; load: number; gpu?: number | null; foreign?: { cpu: number | null; gpu: number | null }; runId: number | null; wall: number | null; status: string | null; reason?: string }[]
 }
 
 export interface AbOptions {
@@ -176,6 +185,8 @@ export interface AbOptions {
   timeoutSeconds?: number
   /** Injected for tests; defaults read the real machine. */
   load?: () => number
+  /** GPU utilisation now, in percent; null without a GPU. Read only when ab.max_gpu_util is set. */
+  gpu?: () => number | null
   sleep?: (ms: number) => Promise<void>
   runRep?: RepRunner
   /** Axes supplied by the caller (tests, or R from replay). A supplied K replaces the mutant run. */
@@ -193,7 +204,8 @@ export function suiteRepRunner(root: string, suite: string, store: Store, timeou
   return async (arm, info) => {
     const seeded = info.orderSeed === undefined ? {} : seedOptions(arm.config.suites[suite]!, arm.spec.variant, info.orderSeed)
     const r = await runSuite(root, arm.config, suite, store, { tree: arm.tree, variant: arm.spec.variant ?? undefined, experimentId: info.experimentId, timeoutSeconds, ...seeded })
-    return { runId: r.runId, status: r.status, wallSeconds: r.wallSeconds, cpuSeconds: r.cpuSeconds, ...observedOutcomes(store, r.runId) }
+    const m = r.load?.metrics
+    return { runId: r.runId, status: r.status, wallSeconds: r.wallSeconds, cpuSeconds: r.cpuSeconds, ...observedOutcomes(store, r.runId), ...(r.load ? { foreign: { cpu: m?.cpu_foreign?.mean ?? null, gpu: m?.gpu_util_foreign?.mean ?? null } } : {}) }
   }
 }
 
@@ -244,6 +256,10 @@ interface Setup {
   flakeReps: number
   seed: number
   maxLoad: number
+  /** ab.max_gpu_util, percent; null for no GPU gate. */
+  maxGpu: number | null
+  /** load.arm_gap: the most the arms' mean foreign load may differ by before the speed result is noisy. */
+  armGap: number
   minGain: number
   maxRetries: number
   commits: Record<ArmLabel, string | null>
@@ -273,7 +289,7 @@ function setup(root: string, opts: AbOptions): Setup {
     )
   }
   const { max_load: maxLoad, min_gain: minGain, max_retries: maxRetries } = cfg.ab
-  return { suite, reps: opts.reps ?? cfg.ab.reps, flakeReps: opts.flakeReps ?? 0, seed: opts.seed ?? cfg.ab.seed, maxLoad, minGain, maxRetries, commits, code, tests: [...new Set([...suiteTestChanges(changed, suite), ...changed.filter((f) => isSupportFile(f, cfg))])].sort(), lintSources: cfg.lint_sources }
+  return { suite, reps: opts.reps ?? cfg.ab.reps, flakeReps: opts.flakeReps ?? 0, seed: opts.seed ?? cfg.ab.seed, maxLoad, maxGpu: cfg.ab.max_gpu_util, armGap: cfg.load.arm_gap, minGain, maxRetries, commits, code, tests: [...new Set([...suiteTestChanges(changed, suite), ...changed.filter((f) => isSupportFile(f, cfg))])].sort(), lintSources: cfg.lint_sources }
 }
 
 /** Cold run per arm, then the interleaved repetitions, each behind the load gate. */
@@ -283,6 +299,7 @@ async function execute(
   expId: number,
   run: RepRunner,
   load: () => number,
+  gpu: () => number | null,
   sleep: (ms: number) => Promise<void>,
 ): Promise<{ records: RepRecord[]; skipped: number; noise: string | null }> {
   const records: RepRecord[] = []
@@ -294,19 +311,32 @@ async function execute(
     // Untimed, for quality only; each pair runs with its own order seed, so they double as an order probe.
     ...interleave(st.flakeReps).map((x) => ({ arm: x.arm, rep: st.reps + x.rep, cold: false, flake: true, orderSeed: st.seed + x.rep })),
   ]
+  const readGpu = () => (st.maxGpu === null ? null : gpu())
+  // Why a repetition may not start now: the load average, or the GPU, above its gate.
+  const busy = (l: number, g: number | null) =>
+    l > st.maxLoad ? `load ${l.toFixed(2)} above ab.max_load ${st.maxLoad}` : st.maxGpu !== null && g !== null && g > st.maxGpu ? `GPU ${Math.round(g)}% above ab.max_gpu_util ${st.maxGpu}%` : null
   for (const step of schedule) {
     let l = load()
-    while (l > st.maxLoad) {
-      records.push({ ...step, skipped: true, load: l, reason: `load ${l.toFixed(2)} above ab.max_load ${st.maxLoad}` })
+    let g = readGpu()
+    for (let why = busy(l, g); why; why = busy(l, g)) {
+      records.push({ ...step, skipped: true, load: l, ...(g === null ? {} : { gpu: g }), reason: why })
       skipped++
-      if (skipped > st.maxRetries) return { records, skipped, noise: `${skipped} repetitions started above ab.max_load ${st.maxLoad}; gave up after ab.max_retries ${st.maxRetries}` }
+      if (skipped > st.maxRetries) return { records, skipped, noise: `${skipped} repetitions started above ab.max_load ${st.maxLoad}${st.maxGpu === null ? '' : ` or ab.max_gpu_util ${st.maxGpu}%`}; gave up after ab.max_retries ${st.maxRetries}` }
       await sleep(Math.min(60_000, 2_000 * skipped))
       l = load()
+      g = readGpu()
     }
     const info: RepInfo = { cold: step.cold, rep: step.rep, experimentId: expId, ...(step.flake ? { flake: true, orderSeed: step.orderSeed } : {}) }
-    records.push({ ...step, skipped: false, load: l, result: await run(arms[step.arm], info) })
+    records.push({ ...step, skipped: false, load: l, ...(g === null ? {} : { gpu: g }), result: await run(arms[step.arm], info) })
   }
   return { records, skipped, noise: null }
+}
+
+/** Why the speed cannot be trusted: the load gate gave up, a repetition had no usable report, or the arms ran under different foreign load. */
+function noiseOf(gate: string | null, broken: RepRecord[], speed: SpeedReport): string | null {
+  if (gate) return gate
+  if (broken.length) return `${broken.length} repetition(s) produced no usable report (${broken.map((r) => `${r.arm}${r.rep}: ${r.result!.status}`).join(', ')})`
+  return speed.noisy ?? null
 }
 
 const unusable = (r: RepRecord) => r.result!.status === 'error' || r.result!.status === 'timeout'
@@ -342,7 +372,7 @@ export async function runExperiment(root: string, store: Store, opts: AbOptions)
   let unreliable: string[] = []
   try {
     const arms = { A: prepare(opts.a), B: prepare(opts.b) }
-    run = await execute(arms, st, expId, opts.runRep ?? suiteRepRunner(root, opts.suite, store, opts.timeoutSeconds), opts.load ?? (() => os.loadavg()[0]), opts.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))
+    run = await execute(arms, st, expId, opts.runRep ?? suiteRepRunner(root, opts.suite, store, opts.timeoutSeconds), opts.load ?? (() => os.loadavg()[0]), opts.gpu ?? (() => gpuUtilNow()), opts.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))
     held = { A: await treeQuarantines(arms.A.tree, arms.A.config, opts.suite), B: await treeQuarantines(arms.B.tree, arms.B.config, opts.suite) }
     unreliable = unreliableTests(store, opts.suite, run.records, held)
     if (!opts.speedOnly && !run.noise) measured = await measureAxes(root, store, opts, expId, arms, st, testIdsOf(store, opts.suite, unreliable))
@@ -352,8 +382,8 @@ export async function runExperiment(root: string, store: Store, opts: AbOptions)
 
   const done = run.records.filter((r) => !r.skipped && r.result)
   const broken = done.filter(unusable)
-  const noise = run.noise ?? (broken.length ? `${broken.length} repetition(s) produced no usable report (${broken.map((r) => `${r.arm}${r.rep}: ${r.result!.status}`).join(', ')})` : null)
-  const speed = speedReport(done.filter((r) => !r.flake), st.minGain, st.seed)
+  const speed = speedReport(done.filter((r) => !r.flake), st.minGain, st.seed, st.armGap)
+  const noise = noiseOf(run.noise, broken, speed)
   const observe = (label: ArmLabel) => observation(store, opts.suite, label === 'A' ? opts.a : opts.b, done.filter((r) => r.arm === label && !unusable(r)), held[label])
   const results = axesFor(store, opts.suite, st.lintSources, [...measured, ...(opts.axes ?? [])])
     .map((ax) => ax.evaluate({ suite: opts.suite, a: observe('A'), b: observe('B') }))
@@ -366,7 +396,7 @@ export async function runExperiment(root: string, store: Store, opts: AbOptions)
       A: { spec: describeArm(opts.a, st.commits.A), ref: opts.a.ref, variant: opts.a.variant, commit: st.commits.A },
       B: { spec: describeArm(opts.b, st.commits.B), ref: opts.b.ref, variant: opts.b.variant, commit: st.commits.B },
     },
-    protocol: { reps: st.reps, flakeReps: st.flakeReps, maxLoad: st.maxLoad, minGain: st.minGain, seed: st.seed, maxRetries: st.maxRetries, skipped: run.skipped, allowCodeDiff: !!opts.allowCodeDiff, codeChanges: st.code },
+    protocol: { reps: st.reps, flakeReps: st.flakeReps, maxLoad: st.maxLoad, maxGpu: st.maxGpu, minGain: st.minGain, seed: st.seed, maxRetries: st.maxRetries, skipped: run.skipped, allowCodeDiff: !!opts.allowCodeDiff, codeChanges: st.code },
     conditions: { cores: os.availableParallelism(), loads: run.records.map((r) => r.load) },
     speed,
     axes: results,
@@ -388,6 +418,8 @@ function repEntry(r: RepRecord): ExperimentRecord['reps'][number] {
     ...(r.flake ? { flake: true, orderSeed: r.orderSeed } : {}),
     skipped: r.skipped,
     load: r.load,
+    ...(r.gpu === undefined ? {} : { gpu: r.gpu }),
+    ...(r.result?.foreign ? { foreign: r.result.foreign } : {}),
     runId: r.result?.runId ?? null,
     wall: r.result?.wallSeconds ?? null,
     status: r.result?.status ?? null,
@@ -474,7 +506,36 @@ function saveRecord(store: Store, record: ExperimentRecord) {
   })
 }
 
-function speedReport(done: RepRecord[], minGain: number, seed: number): SpeedReport {
+/** Mean foreign load of an arm's warm repetitions, per resource; null when no repetition measured it. */
+function armForeign(done: RepRecord[], label: ArmLabel): { cpu: number | null; gpu: number | null } {
+  const warm = done.filter((r) => r.arm === label && !r.cold)
+  const avg = (get: (f: { cpu: number | null; gpu: number | null }) => number | null) => {
+    const xs = warm.map((r) => (r.result?.foreign ? get(r.result.foreign) : null)).filter((x): x is number => x !== null)
+    return xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 1000) / 1000 : null
+  }
+  return { cpu: avg((f) => f.cpu), gpu: avg((f) => f.gpu) }
+}
+
+/** Arms whose mean foreign CPU or GPU load differ by more than `gap`: someone else's work, not the change, may explain the speed. */
+function foreignGap(foreign: Record<ArmLabel, { cpu: number | null; gpu: number | null }>, gap: number): string | undefined {
+  const pct = (x: number) => `${Math.round(x * 100)}%`
+  for (const k of ['cpu', 'gpu'] as const) {
+    const a = foreign.A[k]
+    const b = foreign.B[k]
+    if (a !== null && b !== null && Math.abs(a - b) > gap) return `the arms ran under different foreign ${k.toUpperCase()} load (A ${pct(a)}, B ${pct(b)}; more than load.arm_gap ${pct(gap)} apart), so the speed result is noisy`
+  }
+  return undefined
+}
+
+/** The arms' foreign load, when any repetition measured it, and why it makes the speed noisy. */
+function foreignLoad(done: RepRecord[], armGap: number): Pick<SpeedReport, 'foreign' | 'noisy'> {
+  const foreign = { A: armForeign(done, 'A'), B: armForeign(done, 'B') }
+  if (![foreign.A, foreign.B].some((f) => f.cpu !== null || f.gpu !== null)) return {}
+  const noisy = foreignGap(foreign, armGap)
+  return { foreign, ...(noisy ? { noisy } : {}) }
+}
+
+function speedReport(done: RepRecord[], minGain: number, seed: number, armGap = 1): SpeedReport {
   const arm = (label: ArmLabel): ArmSpeed => {
     const cold = done.find((r) => r.arm === label && r.cold)?.result?.wallSeconds ?? null
     const warm = done.filter((r) => r.arm === label && !r.cold).sort((x, y) => x.rep - y.rep)
@@ -503,7 +564,7 @@ function speedReport(done: RepRecord[], minGain: number, seed: number): SpeedRep
       )
     : null
   const threshold = 1 + minGain
-  return { A, B, estimate, threshold, faster: !!estimate && estimate.low > threshold }
+  return { A, B, estimate, threshold, faster: !!estimate && estimate.low > threshold, ...foreignLoad(done, armGap) }
 }
 
 function decide(axes: AxisResult[], speed: SpeedReport, noise: string | null, speedOnly: boolean): { verdict: Verdict; reason: string } {
@@ -530,6 +591,17 @@ export function lastExperiment(store: Store, suite?: string): ExperimentRecord |
   return row ? (JSON.parse(row.record) as ExperimentRecord) : null
 }
 
+/** The load gate's skips and the arms' foreign load. */
+function loadLines(r: ExperimentRecord): string[] {
+  const L: string[] = []
+  const gpu = r.protocol.maxGpu == null ? '' : ` or ab.max_gpu_util ${r.protocol.maxGpu}%`
+  if (r.protocol.skipped) L.push(`  load: ${r.protocol.skipped} repetition(s) skipped above ab.max_load ${r.protocol.maxLoad}${gpu}`)
+  const f = r.speed.foreign
+  const pct = (x: number | null) => (x === null ? 'not measured' : `${Math.round(x * 100)}%`)
+  if (f) L.push(`  foreign load (mean over warm reps): CPU A ${pct(f.A.cpu)} · B ${pct(f.B.cpu)}; GPU A ${pct(f.A.gpu)} · B ${pct(f.B.gpu)}${r.speed.noisy ? ': NOISY' : ''}`)
+  return L
+}
+
 export function formatExperiment(r: ExperimentRecord): string {
   const L: string[] = []
   const sp = r.speed
@@ -545,7 +617,7 @@ export function formatExperiment(r: ExperimentRecord): string {
     )
   }
   if (r.protocol.flakeReps) L.push(`  flake repetitions: ${r.protocol.flakeReps} per arm, untimed, quality only (each pair with its own order seed where the runner takes one)`)
-  if (r.protocol.skipped) L.push(`  load: ${r.protocol.skipped} repetition(s) skipped above ab.max_load ${r.protocol.maxLoad}`)
+  L.push(...loadLines(r))
   if (r.protocol.codeChanges.length) L.push(`  non-test files differ (allowed): ${r.protocol.codeChanges.join(', ')}`)
   if (r.verdict !== 'speed-only') {
     for (const a of r.axes) {

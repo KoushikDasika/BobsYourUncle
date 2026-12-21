@@ -68,9 +68,16 @@ describe('ExUnit formatter shim', () => {
 
     const s = new Store(root)
     const rows = s.db
-      .prepare('SELECT t.file, t.name, r.status, r.seconds FROM results r JOIN tests t ON t.id = r.test_id ORDER BY t.name')
-      .all() as { file: string; name: string; status: string; seconds: number }[]
+      .prepare('SELECT t.file, t.name, r.status, r.seconds, r.start_ms FROM results r JOIN tests t ON t.id = r.test_id ORDER BY t.name')
+      .all() as { file: string; name: string; status: string; seconds: number; start_ms: number | null }[]
+    const run = s.runs('unit')[0]!
     s.close()
+    // Each test's start (epoch ms), for its load window, falls inside the run.
+    for (const x of rows) {
+      expect(x.start_ms).not.toBeNull()
+      expect(Number(x.start_ms)).toBeGreaterThanOrEqual(run.started_at)
+      expect(Number(x.start_ms)).toBeLessThanOrEqual(run.finished_at!)
+    }
     expect(rows.map((x) => [x.file, x.name, x.status])).toEqual([
       ['test/sample_test.exs', 'test adds', 'passed'],
       ['test/sample_test.exs', 'test adds <negatives> & more', 'passed'],

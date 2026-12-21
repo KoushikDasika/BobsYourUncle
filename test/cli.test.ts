@@ -35,6 +35,9 @@ describe('bbyu CLI', () => {
     const doc = await bbyu(repo, 'doctor')
     expect(doc.stdout).not.toContain('FAIL')
     expect(doc.code).toBe(0)
+    // What the load sampler can read here; the test sandbox has no /proc and no GPU tool.
+    expect(doc.stdout).toMatch(/load GPU utilisation, memory and per-process use \(nvidia-smi\): not measured: BBYU_NVIDIA_SMI=none/)
+    expect(doc.stdout).toMatch(/load CPU busy \(\/proc\/stat\): not measured: no \/proc\/stat/)
   })
 
   it('init detects an ExUnit project and doctor accepts it', async () => {

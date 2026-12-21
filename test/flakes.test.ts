@@ -24,6 +24,22 @@ function run(store: Store, tree: string | null, tests: Record<string, TestStatus
 
 const T = (name: string) => `test/a_test.exs › ${name}`
 
+/** Load config with the defaults, for the load statistics. */
+const LOAD = { sample_ms: 1000, keep_runs: 200, min_effect: 0.15, min_obs: 3, arm_gap: 0.2 }
+/** Ten runs of one tree: `a` fails in the four that started under a load average of 8 or more. */
+const LOADED = [
+  [1, 'passed'],
+  [8, 'failed'],
+  [2, 'passed'],
+  [9, 'failed'],
+  [1.5, 'passed'],
+  [8.5, 'failed'],
+  [2.5, 'passed'],
+  [9.5, 'failed'],
+  [1, 'passed'],
+  [3, 'passed'],
+] as const
+
 describe('flip rates from history', () => {
   it('matches hand-computed flip rates and Wilson intervals', () => {
     const store = new Store(tempDir())
@@ -129,27 +145,26 @@ describe('conditions', () => {
   const rec = (over: object) => ({ id: 0, variant: null, tree: 't', startedAt: 0, wall: 1, load: 1, cores: 8, status: 'passed', cold: false, ...over })
 
   it('reports a condition only when it separates failing from passing runs, as an association', () => {
-    const c = conditions([rec({ load: 8.2 }), rec({ load: 9.1 })], [rec({ load: 1 }), rec({ load: 2.5 }), rec({ load: 3 })])
-    expect(c.map((x) => x.name)).toEqual(['load_before'])
-    expect(c[0]!.text).toMatch(/^failed only with load average ≥ 8\.20; passed with load average ≤ 3 \(an association over 2 failing and 3 passing runs, not a proven cause\)$/)
-    expect(conditions([rec({ load: 8 }), rec({ load: 2 })], [rec({ load: 1 }), rec({ load: 3 })])).toEqual([])
+    const c = conditions([rec({ cores: 2 }), rec({ cores: 1 })], [rec({ cores: 8 }), rec({ cores: 16 }), rec({ cores: 8 })])
+    expect(c.map((x) => x.name)).toEqual(['cores'])
+    expect(c[0]!.text).toMatch(/^failed only with cores ≤ 2; passed with cores ≥ 8 \(an association over 2 failing and 3 passing runs, not a proven cause\)$/)
+    expect(conditions([rec({ cores: 8 }), rec({ cores: 2 })], [rec({ cores: 1 }), rec({ cores: 3 })])).toEqual([])
+    // Load is tested with an AUC by loadstats (docs/FLAKINESS.md 14.2), not by separation here.
+    expect(conditions([rec({ load: 8.2 }), rec({ load: 9.1 })], [rec({ load: 1 }), rec({ load: 2.5 }), rec({ load: 3 })])).toEqual([])
     expect(conditions([rec({ cold: true }), rec({ cold: true })], [rec({}), rec({})]).map((x) => x.name)).toEqual(['start'])
     expect(conditions([rec({ variant: 'fast' }), rec({ variant: 'fast' })], [rec({}), rec({ variant: 'fast' })])).toEqual([])
     expect(conditions([rec({ variant: 'fast' }), rec({ variant: 'fast' })], [rec({}), rec({})])[0]!.text).toMatch(/^failed only in variant fast, which no passing run used/)
     expect(conditions([rec({ load: 9 })], [rec({}), rec({})])).toEqual([])
   })
 
-  it('finds the load condition from stored runs', () => {
+  it('finds the load condition from stored runs, as an association with a confirm command', () => {
     const store = new Store(tempDir())
-    for (const [load, status] of [
-      [1, 'passed'],
-      [8, 'failed'],
-      [2, 'passed'],
-      [9, 'failed'],
-      [1.5, 'passed'],
-    ] as const)
-      run(store, 't', { a: [status] }, { loadBefore: load })
-    expect(analyzeFlakes(store, 'unit', opts).flaky[0]!.conditions.map((c) => c.name)).toContain('load_before')
+    for (const [load, status] of LOADED) run(store, 't', { a: [status] }, { loadBefore: load })
+    const a = analyzeFlakes(store, 'unit', { ...opts, load: LOAD }).flaky[0]!
+    expect(a.conditions.map((c) => c.name)).toEqual(['load_before'])
+    expect(a.conditions[0]!.text).toMatch(/^cpu-associated: load average before the run: AUC 1\.00 \[1\.00–1\.00\], Holm p 0\.00\d over 4 failing and 6 passing observations: an association, not a proven cause; fails mostly at ≥ 8 \(4 of 4 failures, 0 of 6 passes\); confirm: bbyu flake hunt --suite unit --tests 'test\/a_test\.exs:a'/)
+    // Without the load statistics, load is no condition at all.
+    expect(analyzeFlakes(store, 'unit', opts).flaky[0]!.conditions).toEqual([])
     store.close()
   })
 })
@@ -268,11 +283,11 @@ describe('tree hash', () => {
 describe('format', () => {
   it('prints one block per group with rates, intervals and conditions', () => {
     const store = new Store(tempDir())
-    for (let i = 0; i < 5; i++) run(store, 't', { a: [i < 2 ? 'failed' : 'passed'] }, { loadBefore: i < 2 ? 9 : 1 })
-    const text = formatFlakes(analyzeFlakes(store, 'unit', opts))
-    expect(text).toContain('flaky run rate 40% (2 of 5 runs)')
-    expect(text).toContain('  40% [12%–77%] 2/5  test/a_test.exs › a')
-    expect(text).toContain('failed only with load average ≥ 9; passed with load average ≤ 1')
+    for (const [load, status] of LOADED) run(store, 't', { a: [status] }, { loadBefore: load })
+    const text = formatFlakes(analyzeFlakes(store, 'unit', { ...opts, load: LOAD }))
+    expect(text).toContain('flaky run rate 40% (4 of 10 runs)')
+    expect(text).toContain('  40% [17%–69%] 4/10  test/a_test.exs › a')
+    expect(text).toContain('          cpu-associated: load average before the run: AUC 1.00')
     store.close()
   })
 })

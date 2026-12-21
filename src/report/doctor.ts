@@ -3,6 +3,7 @@ import path from 'node:path'
 import { ConfigError, loadConfig, type LoadedConfig } from '../core/config.js'
 import { SCHEMA_VERSION, Store } from '../store/db.js'
 import { conditionsFor, PERTURBATIONS } from '../probes/perturb.js'
+import { capabilities } from '../runners/sampler.js'
 
 export interface Check {
   name: string
@@ -13,6 +14,12 @@ export interface Check {
 export function nodeVersionOk(version = process.versions.node): boolean {
   const [maj, min] = version.split('.').map(Number)
   return maj > 22 || (maj === 22 && min >= 5)
+}
+
+/** What the load sampler can read here (docs/FLAKINESS.md 14.1); a metric it cannot read is `not measured`, never a failure. */
+function loadChecks(loaded: LoadedConfig | null): Check[] {
+  const sampling = loaded ? loaded.config.load.sample_ms : 1000
+  return capabilities().map((c) => ({ name: `  load ${c.metric}`, ok: true, detail: !sampling ? 'off (load.sample_ms is 0)' : c.ok ? `sampled (${c.why})` : `not measured: ${c.why}` }))
 }
 
 export function doctor(root: string, which?: (tool: string) => string | null): Check[] {
@@ -38,6 +45,8 @@ export function doctor(root: string, which?: (tool: string) => string | null): C
   } catch (e) {
     checks.push({ name: 'store', ok: false, detail: (e as Error).message })
   }
+
+  checks.push(...loadChecks(loaded))
 
   for (const [name, s] of Object.entries(loaded?.config.suites ?? {})) {
     const dir = path.resolve(root, s.cwd)

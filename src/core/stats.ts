@@ -108,3 +108,77 @@ export function runsToConfirm(p: number): number {
   if (p <= 0) return Infinity
   return Math.ceil(Math.log(0.05) / Math.log(1 - p))
 }
+
+/** Mann-Whitney U of `x` over `y`: pairs where x is higher, ties counting half. */
+function mannWhitneyU(x: readonly number[], y: readonly number[]): number {
+  let u = 0
+  for (const a of x) for (const b of y) u += a > b ? 1 : a === b ? 0.5 : 0
+  return u
+}
+
+/** The standard normal upper tail, P(Z > z) (Abramowitz and Stegun 26.2.17, error below 1e-7). */
+export function normalUpper(z: number): number {
+  if (z < 0) return 1 - normalUpper(-z)
+  const t = 1 / (1 + 0.2316419 * z)
+  const poly = t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))))
+  return (Math.exp((-z * z) / 2) / Math.sqrt(2 * Math.PI)) * poly
+}
+
+export interface AucEstimate {
+  /** P(a failing observation saw higher load than a passing one), ties counting half. */
+  auc: number
+  low: number
+  high: number
+  /** One-sided p-value against "no association" (AUC 0.5): normal approximation of Mann-Whitney U with a tie correction. */
+  p: number
+  fail: number
+  pass: number
+}
+
+/**
+ * The AUC of `fail` against `pass` (Mann-Whitney), with a seeded percentile
+ * bootstrap 95% interval that resamples each group on its own.
+ */
+export function auc(fail: readonly number[], pass: readonly number[], opts: { seed: number; resamples?: number; level?: number } = { seed: 1 }): AucEstimate {
+  const n1 = fail.length
+  const n2 = pass.length
+  if (!n1 || !n2) throw new Error('auc needs a failing and a passing observation')
+  const est = mannWhitneyU(fail, pass) / (n1 * n2)
+  const resamples = opts.resamples ?? 2000
+  const level = opts.level ?? 0.95
+  const rand = prng(opts.seed)
+  const draw = (xs: readonly number[]) => xs.map(() => xs[Math.floor(rand() * xs.length)]!)
+  const boot: number[] = new Array(resamples)
+  for (let r = 0; r < resamples; r++) boot[r] = mannWhitneyU(draw(fail), draw(pass)) / (n1 * n2)
+  boot.sort((a, b) => a - b)
+  const tail = (1 - level) / 2
+  return { auc: est, low: quantile(boot, tail), high: quantile(boot, 1 - tail), p: mannWhitneyP(fail, pass), fail: n1, pass: n2 }
+}
+
+/** One-sided p of U as large as observed under no association, with the tie-corrected variance and a continuity correction. */
+function mannWhitneyP(fail: readonly number[], pass: readonly number[]): number {
+  const n1 = fail.length
+  const n2 = pass.length
+  const n = n1 + n2
+  const counts = new Map<number, number>()
+  for (const v of [...fail, ...pass]) counts.set(v, (counts.get(v) ?? 0) + 1)
+  let ties = 0
+  for (const t of counts.values()) ties += t ** 3 - t
+  const variance = ((n1 * n2) / 12) * (n + 1 - ties / (n * (n - 1)))
+  if (variance <= 0) return 1
+  const z = (mannWhitneyU(fail, pass) - (n1 * n2) / 2 - 0.5) / Math.sqrt(variance)
+  return normalUpper(z)
+}
+
+/** Holm's step-down adjustment of p-values, in the order given. */
+export function holm(ps: readonly number[]): number[] {
+  const m = ps.length
+  const order = ps.map((p, i) => ({ p, i })).sort((a, b) => a.p - b.p)
+  const out = new Array<number>(m)
+  let running = 0
+  order.forEach(({ p, i }, rank) => {
+    running = Math.max(running, Math.min(1, (m - rank) * p))
+    out[i] = running
+  })
+  return out
+}

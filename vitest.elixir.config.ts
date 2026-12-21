@@ -4,6 +4,7 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   test: {
     include: ['test/elixir/**/*.test.ts'],
+    setupFiles: ['test/setup-env.ts'],
     testTimeout: 300_000,
   },
 })

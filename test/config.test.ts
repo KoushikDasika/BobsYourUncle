@@ -46,7 +46,8 @@ describe('parseConfig', () => {
     expect(c.suites.unit.variants.headless.run).toContain('--headless')
     expect(c.suites.e2e.tests).toEqual([])
     expect(c.suites.e2e.timeout).toBe(3600)
-    expect(c.ab).toEqual({ reps: 5, max_load: 4, min_gain: 0.1, max_retries: 10, seed: 1 })
+    expect(c.ab).toEqual({ reps: 5, max_load: 4, min_gain: 0.1, max_retries: 10, seed: 1, max_gpu_util: null })
+    expect(c.load).toEqual({ sample_ms: 1000, keep_runs: 200, min_effect: 0.15, min_obs: 3, arm_gap: 0.2 })
     expect(c.embeddings).toEqual({ url: 'http://127.0.0.1:8080/v1/embeddings', model: 'nomic' })
     expect(c.inference).toBe('off')
   })
@@ -75,6 +76,13 @@ describe('parseConfig', () => {
     expect(errorOf(() => parseConfig('ab: { reps: 0 }')).key).toBe('ab.reps')
     expect(errorOf(() => parseConfig('ab: { reps: 2.5 }')).key).toBe('ab.reps')
     expect(errorOf(() => parseConfig('budgets: { small_ms: 500, medium_ms: 100 }')).key).toBe('budgets.medium_ms')
+    expect(errorOf(() => parseConfig('load: { sample_ms: 50 }')).message).toMatch(/load\.sample_ms: must be 0 \(off\) or at least 100/)
+    expect(errorOf(() => parseConfig('load: { min_obs: 1 }')).key).toBe('load.min_obs')
+    expect(errorOf(() => parseConfig('load: { keep_runs: 0 }')).key).toBe('load.keep_runs')
+    expect(errorOf(() => parseConfig('load: { arm_gap: 2 }')).key).toBe('load.arm_gap')
+    expect(errorOf(() => parseConfig('load: { min_effect: 0.7 }')).key).toBe('load.min_effect')
+    expect(errorOf(() => parseConfig('ab: { max_gpu_util: 120 }')).key).toBe('ab.max_gpu_util')
+    expect(parseConfig('load: { sample_ms: 0 }\nab: { max_gpu_util: 60 }')).toMatchObject({ load: { sample_ms: 0 }, ab: { max_gpu_util: 60 } })
   })
 
   it('requires a runner', () => {
