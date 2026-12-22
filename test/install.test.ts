@@ -66,8 +66,12 @@ describe('bbyu install and uninstall', () => {
 
     it(`${harness}: a local install keeps its files out of git and leaves tracked files alone`, () => {
       const root = repo()
+      // The personal settings file is untracked before the install, and none of bbyu's business.
+      const before = g(root, 'status', '--porcelain')
       const lines = install(root, harness, { argv: ARGV }).lines
-      expect(g(root, 'status', '--porcelain')).toBe('')
+      // Nothing new for git to report (the Claude install hides the personal file too: it shares its name).
+      const known = new Set(before.split('\n'))
+      expect(g(root, 'status', '--porcelain').split('\n').filter((l) => l && !known.has(l))).toEqual([])
       expect(readFileSync(path.join(root, 'AGENTS.md'), 'utf8')).toBe('# Agents\n\nRun the tests before you push.\n')
       if (harness === 'codex') expect(lines).toContain('skipped AGENTS.md: git tracks it and a local install never edits a team file (agent instructions; use --shared)')
     })
