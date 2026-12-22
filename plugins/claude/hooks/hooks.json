@@ -1,9 +1,9 @@
 {
   "description": "bbyu: brief and baseline at session start, test guard after edits, catch-up on each prompt, snapshot at turn end (report only)",
   "hooks": {
-    "SessionStart": [{ "matcher": "startup|resume|clear|compact", "hooks": [{ "type": "command", "command": "bbyu", "args": ["harness", "hook", "session-start", "--harness", "claude"], "timeout": 60 }] }],
-    "PostToolUse": [{ "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash", "hooks": [{ "type": "command", "command": "bbyu", "args": ["harness", "hook", "post-tool", "--harness", "claude"], "timeout": 30 }] }],
-    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "bbyu", "args": ["harness", "hook", "prompt-submit", "--harness", "claude"], "timeout": 20 }] }],
-    "Stop": [{ "hooks": [{ "type": "command", "command": "bbyu", "args": ["harness", "hook", "turn-end", "--harness", "claude"], "timeout": 30 }] }]
+    "SessionStart": [{ "matcher": "startup|resume|clear|compact", "hooks": [{ "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/bbyu\" harness hook session-start --harness claude", "timeout": 60 }] }],
+    "PostToolUse": [{ "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash", "hooks": [{ "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/bbyu\" harness hook post-tool --harness claude", "timeout": 30 }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/bbyu\" harness hook prompt-submit --harness claude", "timeout": 20 }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/bin/bbyu\" harness hook turn-end --harness claude", "timeout": 30 }] }]
   }
 }

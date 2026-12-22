@@ -31,6 +31,25 @@ export function defaultBase(cwd: string): string | null {
 }
 
 /**
+ * The ref a branch is measured against when none is named: the remote's
+ * default branch (a local `main` may be stale, and would count other people's
+ * merged work as this branch's), else a local `main` or `master`. Null when
+ * the checkout has none of them.
+ */
+export function upstreamDefault(cwd: string): string | null {
+  const head = git(cwd, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'])
+  return [head, 'origin/main', 'origin/master', 'main', 'master'].find((r) => r && git(cwd, ['rev-parse', '--verify', '--quiet', `${r}^{commit}`]) !== null) ?? null
+}
+
+/** Why a branch cannot be compared with a ref, for a person; `commit` is their merge base when it can. */
+export function mergeBaseWith(cwd: string, ref: string): { commit: string } | { why: string } {
+  if (git(cwd, ['rev-parse', '--git-dir']) === null) return { why: 'this is not a git repository' }
+  if (git(cwd, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]) === null) return { why: `no commit ${ref} in this checkout: fetch it first (git fetch origin), or name another ref` }
+  const commit = git(cwd, ['merge-base', 'HEAD', ref])
+  return commit ? { commit } : { why: `HEAD and ${ref} share no history here: a shallow clone hides it (git fetch --unshallow, or fetch-depth: 0 in CI)` }
+}
+
+/**
  * Commit the working tree as it stands (tracked and untracked files git does
  * not ignore) without touching the index, HEAD or any ref, and return the
  * commit's id; null outside a repository. `scratch` is a file bbyu owns, used

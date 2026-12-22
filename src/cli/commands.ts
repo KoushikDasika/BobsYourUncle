@@ -97,7 +97,14 @@ export const TABLE: readonly Command[] = [
   ),
   c('repo', 'status', 'one-line summary, with the open gap count', [['', 'one-line summary, with the open gap count']], statusCommand, { old: 'status' }),
   // change
-  c('change', 'check', 'exit 1 on (new) high or medium findings: the command for a gate', [['[--new] [--json]', 'exit 1 on (new) high or medium findings']], checkCommand, { shortcut: true }),
+  c(
+    'change',
+    'check',
+    'exit 1 on high or medium findings a branch adds: the command for a gate',
+    [['[--base <ref> [--weakened]] [--new] [--json]', 'the gate. --base <ref>: exit 1 on high or medium findings the branch added or\nmade worse since its merge base with the ref; needs no store, so it works in a\nfresh clone, a worktree and CI; exit 2 when it cannot compare. --weakened makes\nweakened tests fail it too. --new: new since the stored baseline (the default\nbranch where there is none). Neither: every open finding']],
+    checkCommand,
+    { shortcut: true },
+  ),
   c('change', 'diff', 'verdict on a change: seconds added, new findings, weakened tests', [['[ref] [--json]', 'verdict on a change against ref (default: the merge base): seconds added,\nnew findings, weakened tests, and what new tests kill']], diffCommand, { old: 'diff' }),
   c(
     'change',
@@ -326,7 +333,7 @@ export const TABLE: readonly Command[] = [
     'harness',
     'install',
     'wire bbyu into a harness',
-    [['<harness> [--shared] [--write]', 'wire bbyu into a harness (local by default: files go into .git/info/exclude);\n--write lets the hooray install add `bbyu check --new` to hooray.json and\nrewrite its old spellings']],
+    [['<harness> [--shared] [--write]', 'wire bbyu into a harness (local by default: files go into .git/info/exclude);\n--write lets the hooray install add the gate line (`bbyu check --base <ref>`) to hooray.json and\nrewrite its old spellings']],
     (x) => installCommand(x, currentSpelling),
     { old: 'install' },
   ),
