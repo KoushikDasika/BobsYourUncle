@@ -15,7 +15,7 @@
 # executable, session-start starts the download in the background and says so,
 # and every other hook does nothing.
 
-VERSION=0.1.0
+VERSION=0.1.1
 REPO=KoushikDasika/BobsYourUncle
 BASE_URL=${BBYU_RELEASE_BASE:-https://github.com/$REPO/releases/download}
 MARK=bbyu-plugin-launcher
