@@ -1,0 +1,4 @@
+# esbuild bundles the executable (scripts/build-exe.mjs). It runs without its
+# install script, so the script stays off; pnpm stops a CI install until told.
+allowBuilds:
+  esbuild: false
