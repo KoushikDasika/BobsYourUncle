@@ -84,6 +84,17 @@ export function repoName(root: string, depth = 0): string {
   return common ? path.dirname(common) : path.resolve(root)
 }
 
+/**
+ * When a commit was made, in epoch ms: the date of a report read in for it,
+ * which says when the suite stood like that, not when the report was read.
+ * Null for a commit this checkout does not have.
+ */
+export function commitTime(root: string, commit: string | null | undefined): number | null {
+  if (!commit) return null
+  const seconds = Number(git(root, ['show', '-s', '--format=%ct', `${commit}^{commit}`]))
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null
+}
+
 /** Append an event. Keeping history must never fail the command that made it. */
 export function recordHistory(event: HistoryEvent, file: string | null = historyFile()): void {
   if (!file) return

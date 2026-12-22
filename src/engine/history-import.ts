@@ -1,4 +1,4 @@
-import { historyFile, readHistory, recordHistory, repoName, type HistoryEvent } from '../core/history.js'
+import { commitTime, historyFile, readHistory, recordHistory, repoName, type HistoryEvent } from '../core/history.js'
 import type { Store } from '../store/db.js'
 import { historyEvent, type ExperimentRecord } from './ab.js'
 
@@ -10,7 +10,7 @@ import { historyEvent, type ExperimentRecord } from './ab.js'
  */
 export function importStore(root: string, store: Store, file: string | null = historyFile()): { runs: number; experiments: number; known: number } {
   const repo = repoName(root)
-  const key = (e: HistoryEvent) => (e.kind === 'run' ? `run|${e.repo}|${e.suite}|${e.at}` : `experiment|${e.repo}|${e.suite}|${e.verdict}|${e.wallA}|${e.wallB}`)
+  const key = (e: HistoryEvent) => (e.kind === 'run' ? `run|${e.repo}|${e.suite}|${e.at}|${e.tests}|${e.testSeconds}` : `experiment|${e.repo}|${e.suite}|${e.verdict}|${e.wallA}|${e.wallB}`)
   const have = new Set(readHistory(file).map(key))
   const out = { runs: 0, experiments: 0, known: 0 }
   const add = (e: HistoryEvent) => {
@@ -30,7 +30,9 @@ export function importStore(root: string, store: Store, file: string | null = hi
     )
     .all() as { suite: string; variant: string | null; started_at: number; wall_s: number | null; status: string; commit_sha: string | null; dirty: number | null; tests: number; seconds: number }[]
   for (const r of runs) {
-    add({ kind: 'run', at: Number(r.started_at), repo, suite: r.variant ? `${r.suite}@${r.variant}` : r.suite, commit: r.commit_sha, dirty: !!r.dirty, tests: Number(r.tests), wall: r.status === 'ingested' ? null : r.wall_s, testSeconds: r.seconds, status: r.status })
+    // A report read in is dated by its commit: the store only knows when it was read.
+    const at = (r.status === 'ingested' ? commitTime(root, r.commit_sha) : null) ?? Number(r.started_at)
+    add({ kind: 'run', at, repo, suite: r.variant ? `${r.suite}@${r.variant}` : r.suite, commit: r.commit_sha, dirty: !!r.dirty, tests: Number(r.tests), wall: r.status === 'ingested' ? null : r.wall_s, testSeconds: r.seconds, status: r.status })
   }
   const experiments = store.db.prepare('SELECT finished_at, started_at, record FROM experiments WHERE record IS NOT NULL ORDER BY id').all() as { finished_at: number | null; started_at: number; record: string }[]
   for (const x of experiments) add(historyEvent(root, JSON.parse(x.record) as ExperimentRecord, Number(x.finished_at ?? x.started_at)))

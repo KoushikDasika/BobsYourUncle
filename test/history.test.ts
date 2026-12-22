@@ -82,6 +82,24 @@ describe('what bbyu records', () => {
     expect(existsSync(file)).toBe(true)
   })
 
+  it('a CI report dated by its commit, and two reports of one commit as two runs', async () => {
+    ownHistory()
+    const root = toyProject()
+    const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
+    const made = Number(execFileSync('git', ['show', '-s', '--format=%ct', head], { cwd: root, encoding: 'utf8' })) * 1000
+    const report = (seconds: number) => `<testsuite name="s"><testcase file="a_test" name="one" time="${seconds}"/></testsuite>`
+    writeFileSync(path.join(root, 'ci1.xml'), report(1))
+    writeFileSync(path.join(root, 'ci2.xml'), report(2))
+    await bbyu(root, 'suite', 'ingest', 'ci1.xml', '--suite', 'toy', '--format', 'junit', '--commit', head)
+    await bbyu(root, 'suite', 'ingest', 'ci2.xml', '--suite', 'toy', '--format', 'junit', '--commit', head)
+    expect(readHistory().map((e) => e.at)).toEqual([made, made])
+    // Imported into an empty history: the same two, dated the same way.
+    ownHistory()
+    expect((await bbyu(root, 'suite', 'history', '--import')).stdout).toMatch(/^imported 2 runs and 0 experiments/)
+    expect((readHistory() as RunEvent[]).map((e) => [e.at, e.testSeconds])).toEqual([[made, 1], [made, 2]])
+    expect((await bbyu(root, 'suite', 'history')).stdout).not.toContain('working tree')
+  })
+
   it('a CI report read in, with its tests and no wall time', async () => {
     ownHistory()
     const root = toyProject()
@@ -132,6 +150,15 @@ describe('bbyu suite history', () => {
     expect(text).toContain('nothing in it is sent anywhere')
   })
 
+  it('leaves a partial report out of the figures: one shard is not the suite', () => {
+    const f = ownHistory()
+    for (const e of [run({ at: 0, tests: 51, testSeconds: 3 }), run({ at: DAY, tests: 1269, testSeconds: 2400 }), run({ at: 9 * DAY, tests: 1296, testSeconds: 2500 })]) recordHistory(e)
+    const s = buildHistory({ repo: 'r', file: f }).suites[0]!
+    expect([s.runs.map((x) => x.tests), s.partial]).toEqual([[1269, 1296], 1])
+    expect(s.change).toMatchObject({ tests: 27 })
+    expect(formatHistory({ file: f, suites: [s] }, { all: false })).toContain('runs of the whole suite: 2 (1 left out as partial: fewer than half the tests of the largest run)')
+  })
+
   it('shows every repository with --all, one suite with --suite, and the same data as --json', async () => {
     file()
     const root = toyProject()
@@ -156,7 +183,7 @@ describe('impact', () => {
 
   it('compares each week\'s median with the first week\'s, and adds up what the runs since saved', () => {
     const i = impactOf(weeks, 40)!
-    expect(i.metric).toBe('wall time')
+    expect(i).toMatchObject({ metric: 'wall time', period: 'week' })
     expect(i.baseline).toBe(144)
     expect(i.weeks.map((w) => [w.week, w.runs, w.median])).toEqual([['2026-12-07', 3, 144], ['2026-12-14', 2, 139.8], ['2026-12-21', 3, 116.4]])
     // One slow run on a busy machine does not move a week's median.
@@ -167,11 +194,13 @@ describe('impact', () => {
     expect(i.projected).toEqual({ runsPerDay: 40, perDay: expect.closeTo(1104, 5), perWeek: expect.closeTo(7728, 5) })
   })
 
-  it('needs two weeks of runs, and says a slower suite is slower', () => {
-    expect(impactOf(weeks.slice(0, 3))).toBeNull()
+  it('compares days until the runs span two weeks, needs two days, and says a slower suite is slower', () => {
+    expect(impactOf(weeks.slice(0, 3))).toMatchObject({ period: 'day', baseline: 140, perRunNow: -10 })
+    expect(impactOf(weeks.slice(0, 1))).toBeNull()
+    expect(impactOf([run({ at: at(0) }), run({ at: at(0) + 3600_000 })])).toBeNull()
     const slower = impactOf([run({ at: at(0), wall: 100 }), run({ at: at(1), wall: 110 })])!
     expect(slower.perRunNow).toBe(-10)
-    const text = formatHistory({ file: '/h', suites: [{ repo: 'r', suite: 'e2e', runs: [], change: null, cuts: [], cutSeconds: 0, otherVerdicts: {}, impact: slower }] }, { all: false })
+    const text = formatHistory({ file: '/h', suites: [{ repo: 'r', suite: 'e2e', runs: [], change: null, cuts: [], cutSeconds: 0, otherVerdicts: {}, impact: slower, partial: 0 }] }, { all: false })
     expect(text).toContain('now 10 s more a run than the first week (10%); 10 s more spent over the 1 run recorded since')
   })
 

@@ -6,7 +6,7 @@ import { existsSync, readFileSync as readText } from 'node:fs'
 import path from 'node:path'
 import { loadConfig } from '../core/config.js'
 import { commitTreeHash } from '../core/git.js'
-import { historyFile, recordHistory, repoName } from '../core/history.js'
+import { commitTime, historyFile, recordHistory, repoName } from '../core/history.js'
 import { importStore } from '../engine/history-import.js'
 import { buildHistory, formatHistory } from '../engine/history.js'
 import { withProgress } from '../core/progress.js'
@@ -86,7 +86,7 @@ export function ingestCommand({ args, root, io }: Ctx): number {
       checked.results,
     )
     // A CI report read in is a run of the suite too: its tests' time counts, its wall time is not known.
-    recordHistory({ kind: 'run', at: sampled?.started_at ?? now, repo: repoName(root), suite: variant ? `${suite}@${variant}` : suite, commit: commit ?? null, dirty: false, tests: new Set(results.map((r) => `${r.file}\0${r.case}\0${r.project ?? ''}`)).size, wall: null, testSeconds: results.reduce((s, r) => s + r.seconds, 0), status: 'ingested' })
+    recordHistory({ kind: 'run', at: sampled?.started_at ?? commitTime(root, commit) ?? now, repo: repoName(root), suite: variant ? `${suite}@${variant}` : suite, commit: commit ?? null, dirty: false, tests: new Set(results.map((r) => `${r.file}\0${r.case}\0${r.project ?? ''}`)).size, wall: null, testSeconds: results.reduce((s, r) => s + r.seconds, 0), status: 'ingested' })
     const from = files.length > 1 ? ` from ${files.length} reports` : ''
     line(io, `run #${id}: ${results.length} results${from} into suite ${suite} (${store.countTests(suite)} tests known)`)
     if (sampled) {

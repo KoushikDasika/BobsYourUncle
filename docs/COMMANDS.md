@@ -658,10 +658,13 @@ e2e
   `BBYU_HISTORY` names another file; `BBYU_HISTORY=off` keeps none. bbyu never
   sends it anywhere.
 - A **run** is recorded by `bbyu suite run`, `bbyu triage --run` and
-  `bbyu suite ingest` (a CI report: its tests' time, no wall time). Only whole
+  `bbyu suite ingest` (a CI report: its tests' time, no wall time, and the date
+  of its `--commit` when the checkout has that commit). Only whole
   runs of the suite as it stands count: an experiment's arms, a mutant's run, a
   probe, a subset of files and a reduced-hardware run are not recorded. A run of
-  a tree with uncommitted changes is recorded and left out of the report.
+  a tree with uncommitted changes is recorded and left out of the report, and so
+  is a run with fewer than half the tests of the suite's largest (one shard's
+  report, a filtered run): the report says how many.
 - A **cut** is a `bbyu ab` that ended same-quality-faster. It says what the
   change would save, not that it was merged.
 - **Impact** is measured, not claimed: each week's median run against the first
@@ -669,8 +672,8 @@ e2e
   suite's time, cuts and new tests alike, and a suite that got slower shows as
   slower. bbyu counts only the runs it recorded: `--runs-per-day N` says what
   the latest week's difference is worth at your CI's rate, and reading CI
-  reports in with `bbyu suite ingest` makes the count real. It needs runs in two
-  different weeks.
+  reports in with `bbyu suite ingest` makes the count real. Until the runs span
+  two weeks it compares days.
 - `--import` brings in the whole-suite runs and finished experiments this
   repository's `.bbyu` store already holds, for a repository bbyu measured
   before it kept this history. Running it twice adds nothing twice.

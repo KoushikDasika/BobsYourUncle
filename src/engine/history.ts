@@ -13,6 +13,8 @@ export interface SuiteHistory {
   suite: string
   /** Whole runs, oldest first. */
   runs: RunEvent[]
+  /** Runs left out of the figures as partial: fewer than half the tests of the suite's largest run (one shard's report, a filtered run). */
+  partial: number
   /** From the first run to the latest, where both hold the figure; null with fewer than two runs. */
   change: { days: number; wall: number | null; testSeconds: number; tests: number } | null
   /** Experiments that ended same-quality-faster, oldest first. */
@@ -26,7 +28,7 @@ export interface SuiteHistory {
 }
 
 export interface WeekImpact {
-  /** The week's Monday, as a local date. */
+  /** The week's Monday, or the day, as a local date. */
   week: string
   runs: number
   /** The median run of the week, in seconds. */
@@ -40,7 +42,9 @@ export interface WeekImpact {
 export interface Impact {
   /** Wall time where the runs were timed; the tests' own time for reports that were read in. */
   metric: 'wall time' | 'test time'
-  /** The first week's median: what every later week is compared with. */
+  /** Weeks, once the runs span two; days until then. */
+  period: 'week' | 'day'
+  /** The first period's median: what every later one is compared with. */
   baseline: number
   weeks: WeekImpact[]
   /** The latest week against the first. */
@@ -70,17 +74,20 @@ function weekOf(at: number): string {
  * what the suite cost when bbyu first saw it.
  */
 export function impactOf(runs: readonly RunEvent[], runsPerDay?: number): Impact | null {
-  const pick = (metric: Impact['metric']) => {
+  const pick = (metric: Impact['metric'], period: Impact['period']) => {
+    const of = period === 'week' ? weekOf : day
     const weeks = new Map<string, number[]>()
     for (const r of runs) {
       const x = metric === 'wall time' ? r.wall : r.testSeconds
-      if (x !== null) weeks.set(weekOf(r.at), [...(weeks.get(weekOf(r.at)) ?? []), x])
+      if (x !== null) weeks.set(of(r.at), [...(weeks.get(of(r.at)) ?? []), x])
     }
-    return { metric, weeks: [...weeks].sort(([a], [b]) => (a < b ? -1 : 1)) }
+    return { metric, period, weeks: [...weeks].sort(([a], [b]) => (a < b ? -1 : 1)) }
   }
-  const timed = pick('wall time')
-  const { metric, weeks } = timed.weeks.length >= 2 ? timed : pick('test time')
-  if (weeks.length < 2) return null
+  // Wall time before the tests' own time, weeks before days: the first that has two periods to compare.
+  const tries = [pick('wall time', 'week'), pick('test time', 'week'), pick('wall time', 'day'), pick('test time', 'day')]
+  const found = tries.find((t) => t.weeks.length >= 2)
+  if (!found) return null
+  const { metric, period, weeks } = found
   const baseline = median(weeks[0]![1])
   const rows = weeks.map(([week, xs], i) => {
     const perRun = i === 0 ? 0 : baseline - median(xs)
@@ -89,6 +96,7 @@ export function impactOf(runs: readonly RunEvent[], runsPerDay?: number): Impact
   const perRunNow = rows.at(-1)!.perRun
   return {
     metric,
+    period,
     baseline,
     weeks: rows,
     perRunNow,
@@ -108,13 +116,16 @@ function suiteHistory(repo: string, suite: string, events: HistoryEvent[], runsP
   const cuts = experiments.filter((e) => e.verdict === 'same-quality-faster')
   const otherVerdicts: Record<string, number> = {}
   for (const e of experiments) if (e.verdict !== 'same-quality-faster') otherVerdicts[e.verdict] = (otherVerdicts[e.verdict] ?? 0) + 1
-  const first = runs[0]
-  const last = runs.at(-1)
+  // A report of one shard, or a filtered run, is not what the suite costs: comparing it with a whole run says nothing.
+  const most = Math.max(0, ...runs.map((r) => r.tests))
+  const whole = runs.filter((r) => r.tests * 2 >= most)
+  const first = whole[0]
+  const last = whole.at(-1)
   const change =
     first && last && first !== last
       ? { days: Math.round((last.at - first.at) / 86_400_000), wall: first.wall !== null && last.wall !== null ? last.wall - first.wall : null, testSeconds: last.testSeconds - first.testSeconds, tests: last.tests - first.tests }
       : null
-  return { repo, suite, runs, change, cuts, cutSeconds: cuts.reduce((s, e) => s + saved(e), 0), otherVerdicts, impact: impactOf(runs, runsPerDay) }
+  return { repo, suite, runs: whole, partial: runs.length - whole.length, change, cuts, cutSeconds: cuts.reduce((s, e) => s + saved(e), 0), otherVerdicts, impact: impactOf(whole, runsPerDay) }
 }
 
 /** The history of one repository's suites, or of every repository's. */
@@ -141,7 +152,7 @@ function signed(n: number, unit: string): string {
   const text = Math.abs(n).toFixed(unit === ' s' ? 1 : 0)
   return `${Number(text) === 0 ? '' : n > 0 ? '+' : '−'}${text}${unit}`
 }
-const short = (sha: string | null) => (sha ? sha.slice(0, 7) : 'working tree')
+const short = (sha: string | null) => (sha ? sha.slice(0, 7) : 'no commit')
 
 /** A row per run; with many, the first, the latest, and those where the test count changed by a tenth or more. */
 function shownRuns(runs: RunEvent[], max: number): RunEvent[] {
@@ -156,14 +167,14 @@ const total = (x: number) => `${span(Math.abs(x))} ${x < 0 ? 'more spent' : 'sav
 
 function impactLines(s: SuiteHistory, max: number): string[] {
   const i = s.impact
-  if (!i) return s.runs.length ? ['  impact: not yet: it needs whole runs in two different weeks (the first week is what later ones are compared with)'] : []
-  const L = [`  impact (${i.metric} of a run, by week, against the first week)`]
+  if (!i) return s.runs.length ? ['  impact: not yet: it needs whole runs on two different days (the first is what later ones are compared with)'] : []
+  const L = [`  impact (${i.metric} of a run, by ${i.period}, against the first ${i.period})`]
   const shown = i.weeks.length <= max ? i.weeks : [i.weeks[0]!, ...i.weeks.slice(-(max - 1))]
   for (const w of shown) {
-    const base = `    week of ${w.week}  ${String(w.runs).padStart(4)} run${w.runs === 1 ? ' ' : 's'}  median ${secs(w.median).padStart(9)}`
+    const base = `    ${i.period === 'week' ? 'week of ' : ''}${w.week}  ${String(w.runs).padStart(4)} run${w.runs === 1 ? ' ' : 's'}  median ${secs(w.median).padStart(9)}`
     L.push(w === i.weeks[0] ? base : `${base}  ${perRun(w.perRun).padStart(18)}  ${total(w.saved)}`)
   }
-  L.push(`    now ${perRun(i.perRunNow)} than the first week (${Math.abs(i.percent).toFixed(0)}%); ${total(i.saved)} over the ${i.runs} run${i.runs === 1 ? '' : 's'} recorded since`)
+  L.push(`    now ${perRun(i.perRunNow)} than the first ${i.period} (${Math.abs(i.percent).toFixed(0)}%); ${total(i.saved)} over the ${i.runs} run${i.runs === 1 ? '' : 's'} recorded since`)
   const p = i.projected
   if (p) L.push(`    at ${p.runsPerDay} runs a day: ${total(p.perDay)} a day, ${span(Math.abs(p.perWeek))} a week`)
   else L.push('    bbyu counts the runs it recorded; --runs-per-day N says what that is at your CI\'s rate')
@@ -175,7 +186,7 @@ function suiteLines(s: SuiteHistory, withRepo: boolean, max: number): string[] {
   if (!s.runs.length) L.push('  runs: none recorded yet (bbyu suite run, or bbyu suite ingest for a CI report)')
   else {
     const shown = shownRuns(s.runs, max)
-    L.push(`  runs of the whole suite: ${s.runs.length}${shown.length < s.runs.length ? `, ${shown.length} shown` : ''}`)
+    L.push(`  runs of the whole suite: ${s.runs.length}${shown.length < s.runs.length ? `, ${shown.length} shown` : ''}${s.partial ? ` (${s.partial} left out as partial: fewer than half the tests of the largest run)` : ''}`)
     for (const r of shown) L.push(`    ${day(r.at)}  ${short(r.commit)}  ${String(r.tests).padStart(5)} tests  ${secs(r.wall).padStart(9)} wall  ${secs(r.testSeconds).padStart(9)} of tests`)
     // One first and one last run say little about time (the weekly medians below say it): they do say what the tests are.
     const c = s.change
