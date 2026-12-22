@@ -548,7 +548,7 @@ function jsLimits(node: Node): Limit[] {
     const key = p.childForFieldName('key')?.text.replace(/['"]/g, '')
     const value = p.childForFieldName('value')
     if ((key !== 'timeout' && key !== 'retries') || num(value) === null) continue
-    let where = key
+    let where: string = key
     for (let up = p.parent; up; up = up.parent) {
       if (up.type === 'call_expression') {
         where = `${squash(up.childForFieldName('function')?.text ?? '').replace(/^.*\./, '')}.${key}`

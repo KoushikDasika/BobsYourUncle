@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import ts from 'typescript'
 import { allHelp, commandsMarkdown, groupsMarkdown, currentSpelling, GROUPS, groupHelp, inGroup, isCurrent, mainHelp, nearest, resolve, spelling, staleSpellings, TABLE, type Command } from '../src/cli/commands.js'
 import type { Ctx, Handler } from '../src/cli/ctx.js'
+import { freeFile, parseSource } from '../src/lang/source.js'
+import type { Node } from '../src/lang/treesitter.js'
 import { TOOLS } from '../src/mcp/server.js'
+import { descendants } from '../src/rules/syntax.js'
 import { bbyu } from './helpers/cli.js'
 import { tempDir, tempRepo } from './helpers/tmp.js'
 
@@ -183,18 +185,34 @@ describe('unknown commands', () => {
 
 // ---------------------------------------------------------------- strings bbyu prints
 
-/** Every string literal and template text in a TypeScript file. */
-function strings(file: string): string[] {
-  const sf = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
-  const out: string[] = []
-  const visit = (n: ts.Node): void => {
-    if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) out.push(n.text)
-    else if (ts.isTemplateExpression(n)) out.push(n.head.text, ...n.templateSpans.map((s) => s.literal.text))
-    ts.forEachChild(n, visit)
+/** What `read` finds in a TypeScript source, a `.d.ts` too (bbyu's rules skip those by name). */
+async function read<T>(text: string, find: (root: Node) => T): Promise<T> {
+  const file = (await parseSource('source.ts', text))!
+  try {
+    return find(file.root)
+  } finally {
+    freeFile(file)
   }
-  visit(sf)
+}
+
+const ESCAPES: Record<string, string> = { n: '\n', t: '\t', r: '\r', b: '\b', 0: '\0' }
+
+/** The character an escape sequence such as `\n`, `\'` or `\u0000` stands for. */
+const unescape = (s: string): string => (/^\\[ux]/.test(s) ? String.fromCodePoint(parseInt(s.replace(/[^0-9a-f]/gi, ''), 16)) : (ESCAPES[s.slice(1)] ?? s.slice(1)))
+
+/** The text of a string or template node, in one piece per side of each `${}`. */
+function texts(n: Node): string[] {
+  const out = ['']
+  for (const c of n.children) {
+    if (c?.type === 'template_substitution') out.push('')
+    else if (c?.type === 'string_fragment') out[out.length - 1] += c.text
+    else if (c?.type === 'escape_sequence') out[out.length - 1] += unescape(c.text)
+  }
   return out
 }
+
+/** Every string literal and template text in a TypeScript source. */
+const strings = (text: string): Promise<string[]> => read(text, (root) => descendants(root, (n) => n.isNamed && (n.type === 'string' || n.type === 'template_string')).flatMap(texts))
 
 const files = (dir: string, keep: (f: string) => boolean): string[] =>
   readdirSync(dir).flatMap((f) => {
@@ -214,9 +232,9 @@ function misspelled(text: string): string[] {
 }
 
 describe('the strings bbyu prints use the current spellings', () => {
-  it('finds no old spelling in a string in src or in what the plugin ships', () => {
+  it('finds no old spelling in a string in src or in what the plugin ships', async () => {
     const bad: string[] = []
-    for (const f of files(path.join(REPO, 'src'), (p) => p.endsWith('.ts'))) for (const s of strings(f)) for (const m of misspelled(s)) bad.push(`${path.relative(REPO, f)}: ${m}`)
+    for (const f of files(path.join(REPO, 'src'), (p) => p.endsWith('.ts'))) for (const s of await strings(readFileSync(f, 'utf8'))) for (const m of misspelled(s)) bad.push(`${path.relative(REPO, f)}: ${m}`)
     for (const f of files(path.join(REPO, 'plugins'), () => true)) for (const m of misspelled(readFileSync(f, 'utf8'))) bad.push(`${path.relative(REPO, f)}: ${m}`)
     expect(bad).toEqual([])
   })
@@ -326,31 +344,34 @@ describe('MCP', () => {
 const TOP = new Set([...GROUPS.map((g) => g.name), ...TABLE.filter((x) => x.shortcut).map((x) => x.name), ...TABLE.flatMap((x) => x.old)])
 
 /** Object literals of handlers, and switches, keyed by two or more top-level command words: a command declared outside the table. */
-function dispatchers(file: string): string[] {
-  const sf = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
-  const out: string[] = []
-  const key = (n: ts.PropertyName | undefined) => (n && (ts.isIdentifier(n) || ts.isStringLiteral(n)) ? n.text : '')
-  const visit = (n: ts.Node): void => {
-    if (ts.isObjectLiteralExpression(n)) {
-      const fns = n.properties.filter((p) => (ts.isMethodDeclaration(p) || (ts.isPropertyAssignment(p) && (ts.isArrowFunction(p.initializer) || ts.isFunctionExpression(p.initializer)))) && TOP.has(key(p.name)))
-      if (fns.length >= 2) out.push(`object with ${fns.map((p) => key(p.name)).join(', ')}`)
-    }
-    if (ts.isSwitchStatement(n)) {
-      const cases = n.caseBlock.clauses.flatMap((c) => (ts.isCaseClause(c) && ts.isStringLiteral(c.expression) && TOP.has(c.expression.text) ? [c.expression.text] : []))
-      if (cases.length >= 2) out.push(`switch on ${cases.join(', ')}`)
-    }
-    ts.forEachChild(n, visit)
+function dispatchers(text: string): Promise<string[]> {
+  const word = (n: Node | null) => (n?.type === 'string' ? texts(n)[0]! : n?.type === 'property_identifier' ? n.text : '')
+  const isHandler = (n: Node) => n.type === 'method_definition' || (n.type === 'pair' && /^(arrow_function|function_expression)$/.test(n.childForFieldName('value')?.type ?? ''))
+  const nameOf: Record<string, (n: Node) => Node | null> = {
+    object: (n) => (isHandler(n) ? n.childForFieldName(n.type === 'pair' ? 'key' : 'name') : null),
+    switch_body: (n) => (n.type === 'switch_case' ? n.childForFieldName('value') : null),
   }
-  visit(sf)
-  return out
+  return read(text, (root) =>
+    descendants(root, (n) => n.type in nameOf).flatMap((n) => {
+      const words = n.namedChildren.map((c) => (c ? word(nameOf[n.type]!(c)) : '')).filter((w) => TOP.has(w))
+      return words.length >= 2 ? [`${n.type === 'object' ? 'object with' : 'switch on'} ${words.join(', ')}`] : []
+    }),
+  )
 }
 
 describe('one table', () => {
-  it('declares every command: nothing outside commands.ts dispatches on command words', () => {
-    const found = files(path.join(REPO, 'src'), (p) => p.endsWith('.ts') && !p.endsWith(path.join('cli', 'commands.ts'))).flatMap((f) => dispatchers(f).map((d) => `${path.relative(REPO, f)}: ${d}`))
+  it('declares every command: nothing outside commands.ts dispatches on command words', async () => {
+    const found: string[] = []
+    for (const f of files(path.join(REPO, 'src'), (p) => p.endsWith('.ts') && !p.endsWith(path.join('cli', 'commands.ts')))) for (const d of await dispatchers(readFileSync(f, 'utf8'))) found.push(`${path.relative(REPO, f)}: ${d}`)
     expect(found).toEqual([])
     // main.ts names no command but help and version.
-    const named = strings(path.join(REPO, 'src/cli/main.ts')).filter((s) => TOP.has(s) || TABLE.some((x) => x.name === s))
+    const named = (await strings(readFileSync(path.join(REPO, 'src/cli/main.ts'), 'utf8'))).filter((s) => TOP.has(s) || TABLE.some((x) => x.name === s))
     expect(named).toEqual([])
+  })
+
+  it('the scan reads strings and templates, and catches an object of handlers and a switch', async () => {
+    expect(await strings("const a: string = 'x\\ny'; const b = `p${a}q${`r`}`")).toEqual(['x\ny', 'p', 'q', '', 'r'])
+    const code = "const h = { check: () => 1, 'triage'() {}, other: () => 2 }; switch (w) { case 'lint': break; case 'ab': break; case 'x': break }; const fine = { check: 1, lint: 2 }"
+    expect(await dispatchers(code)).toEqual(['object with check, triage', 'switch on lint, ab'])
   })
 })
