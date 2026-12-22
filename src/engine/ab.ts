@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs'
 import { findConfigFile, loadConfig, type BbyuConfig, type LintSourceConfig, type SuiteConfig } from '../core/config.js'
 import { git } from '../core/git.js'
 import type { RunStatus, TestStatus } from '../core/model.js'
-import { bootstrapRatioOfMedians, median, type RatioEstimate } from '../core/stats.js'
+import { bootstrapRatioOfMedians, median, MIN_PAIRS, type RatioEstimate } from '../core/stats.js'
 import { normalizePath } from '../core/glob.js'
 import { freeFiles, parseSource } from '../lang/source.js'
 import type { ParsedFile } from '../rules/types.js'
@@ -27,7 +27,7 @@ import { codeChanges, suiteTestChanges } from './code.js'
 import { isSupportFile } from './diff.js'
 import { measureLintAxis } from './laxis.js'
 import { countCases, formatOrderScore, measureReplayAxis, ReplayError, type OrderScore } from './replay.js'
-import { flakesAxis, outcomesAxis, testKey, unmeasuredAxis, type ArmObservation, type Axis, type AxisResult, type Outcomes } from './axes.js'
+import { flakesAxis, outcomesAxis, testKey, unmeasuredAxis, UNPROVEN, type ArmObservation, type Axis, type AxisResult, type Outcomes } from './axes.js'
 import { flakyOn } from './flakes.js'
 import { lintTargets } from './lint.js'
 import { collectQuarantines, isoDay, quarantinedKeys, suiteOfFile, type Quarantine } from './quarantine.js'
@@ -146,7 +146,10 @@ export interface SpeedReport {
   /** median(A wall) / median(B wall) over paired warm repetitions; above 1 means B is faster. */
   estimate: RatioEstimate | null
   threshold: number
+  /** True only with at least `MIN_PAIRS` usable pairs: fewer cannot carry a 95% interval. */
   faster: boolean
+  /** Usable pairs: both arms ran the repetition and each took a positive time. */
+  pairs: number
   /** Mean foreign load per arm over the warm repetitions (fractions; null when not measured). */
   foreign?: Record<ArmLabel, { cpu: number | null; gpu: number | null }>
   /** Why the speed result is noisy: the arms ran under foreign loads further apart than load.arm_gap. */
@@ -653,7 +656,7 @@ function speedReport(done: RepRecord[], minGain: number, seed: number, armGap = 
   const pairs = [...new Set(done.filter((r) => !r.cold).map((r) => r.rep))]
     .sort((x, y) => x - y)
     .map((rep) => [done.find((r) => r.arm === 'A' && !r.cold && r.rep === rep), done.find((r) => r.arm === 'B' && !r.cold && r.rep === rep)])
-    .filter(([x, y]) => x && y) as [RepRecord, RepRecord][]
+    .filter(([x, y]) => x && y && x.result!.wallSeconds > 0 && y.result!.wallSeconds > 0) as [RepRecord, RepRecord][]
   const estimate = pairs.length
     ? bootstrapRatioOfMedians(
         pairs.map(([x]) => x.result!.wallSeconds),
@@ -662,25 +665,30 @@ function speedReport(done: RepRecord[], minGain: number, seed: number, armGap = 
       )
     : null
   const threshold = 1 + minGain
-  return { A, B, estimate, threshold, faster: !!estimate && estimate.low > threshold, ...foreignLoad(done, armGap) }
+  return { A, B, estimate, threshold, faster: !!estimate && pairs.length >= MIN_PAIRS && estimate.low > threshold, pairs: pairs.length, ...foreignLoad(done, armGap) }
 }
 
 /** An inconclusive verdict for want of a required axis is bbyu's gap, not the suite's (PLAN 14.2). */
 function noteUnmeasured(verdict: Verdict, noise: string | null, axes: readonly AxisResult[], runner: string): void {
   if (verdict !== 'inconclusive' || noise) return
-  for (const a of axes) if (a.required && !a.measured) noteGap('axis-not-measured', [a.axis, a.code ?? 'unspecified'], runner, `${a.axis} (${a.name}) required, not measured; verdict inconclusive`)
+  // A flake that more repetitions would settle is the experiment's to rerun, not something bbyu cannot do.
+  for (const a of axes) if (a.required && !a.measured && a.code !== UNPROVEN) noteGap('axis-not-measured', [a.axis, a.code ?? 'unspecified'], runner, `${a.axis} (${a.name}) required, not measured; verdict inconclusive`)
 }
 
 function decide(axes: AxisResult[], speed: SpeedReport, noise: string | null, speedOnly: boolean): { verdict: Verdict; reason: string } {
+  // Too few pairs for an interval that means what it says (stats.ts, MIN_PAIRS): neither faster nor not faster.
+  const few = speed.pairs < MIN_PAIRS ? `speed not established: ${speed.pairs} paired repetition${speed.pairs === 1 ? '' : 's'}, and a 95% interval needs ${MIN_PAIRS} (--reps ${MIN_PAIRS})` : null
   if (speedOnly) {
     if (noise) return { verdict: 'speed-only', reason: `speed not established: ${noise}` }
+    if (few) return { verdict: 'speed-only', reason: `${few}; quality was not assessed` }
     return { verdict: 'speed-only', reason: speed.faster ? 'B is faster; quality was not assessed' : 'B is not shown to be faster; quality was not assessed' }
   }
   const lost = axes.filter((a) => a.measured && !a.ok)
   if (lost.length) return { verdict: 'quality-lost', reason: lost.map((a) => `${a.axis} (${a.name}): ${a.items.length ? a.items.join('; ') : a.summary}`).join(' | ') }
   if (noise) return { verdict: 'inconclusive', reason: noise }
   const missing = axes.filter((a) => a.required && !a.measured)
-  if (missing.length) return { verdict: 'inconclusive', reason: missing.map((a) => `${a.axis} not measured`).join(', ') }
+  if (missing.length) return { verdict: 'inconclusive', reason: missing.map((a) => (a.code === UNPROVEN ? `${a.axis}: ${a.summary}` : `${a.axis} not measured`)).join(', ') }
+  if (few) return { verdict: 'inconclusive', reason: few }
   if (speed.faster) return { verdict: 'same-quality-faster', reason: `speed-up lower bound ${speed.estimate!.low.toFixed(2)} clears ${speed.threshold.toFixed(2)}` }
   return { verdict: 'same-quality-not-faster', reason: speed.estimate ? `speed-up lower bound ${speed.estimate.low.toFixed(2)} does not clear ${speed.threshold.toFixed(2)}` : 'no paired repetitions' }
 }
@@ -720,7 +728,7 @@ export function formatExperiment(r: ExperimentRecord): string {
     const e = sp.estimate
     L.push(
       `  speed-up A/B ${e.ratio.toFixed(2)}× [${Math.round(e.level * 100)}% CI ${e.low.toFixed(2)}–${e.high.toFixed(2)}, ${e.pairs} pairs, seed ${e.seed}]; ` +
-        (sp.faster ? `B is faster (lower bound clears ${sp.threshold.toFixed(2)})` : `B is not shown faster (lower bound must clear ${sp.threshold.toFixed(2)})`),
+        (sp.faster ? `B is faster (lower bound clears ${sp.threshold.toFixed(2)})` : (sp.pairs ?? MIN_PAIRS) < MIN_PAIRS ? `too few pairs to say (${sp.pairs} of the ${MIN_PAIRS} a 95% interval needs)` : `B is not shown faster (lower bound must clear ${sp.threshold.toFixed(2)})`),
     )
   }
   if (r.protocol.flakeReps) L.push(`  flake repetitions: ${r.protocol.flakeReps} per arm, untimed, quality only (each pair with its own order seed where the runner takes one)`)

@@ -303,9 +303,17 @@ Added to the suite card and to `bbyu flake list`:
 
 ## 10. Changes to the A/B experiment
 
-- F becomes a set rule, like K and R: B has no flaky test that A lacks.
-- F counts mixed outcomes across repetitions, passes on retry, and flake
-  records for the arm's tree. It prints its detection floor.
+- F: B has no flaky test that A lacks. A test the change adds is a loss if it
+  is flaky. A test both arms run, seen flaky in B only, is a loss when B fails
+  it significantly more often than A (Fisher's exact test, one-sided, 0.05);
+  otherwise F is not measured and the verdict is inconclusive, never a pass, so
+  trading one flaky test for another still does not pass. Seen once in B and
+  never in A over six runs is as likely an old flake A's runs missed: the set
+  rule before blamed B for such a flake in about one experiment in five
+  (test/calibration.test.ts).
+- F is measured from five repetitions per arm. It counts mixed outcomes across
+  repetitions, passes on retry, and flake records for the arm's tree, and
+  prints its detection floor.
 - `--flake-reps N` adds untimed repetitions for quality only.
 - Each repetition uses a different order seed where the runner allows, so the
   repetitions double as an order probe.

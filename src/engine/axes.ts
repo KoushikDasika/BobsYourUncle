@@ -1,5 +1,5 @@
 import type { TestStatus } from '../core/model.js'
-import { detectionFloor } from '../core/stats.js'
+import { detectionFloor, fisherUpper } from '../core/stats.js'
 
 /** Fingerprint axes (PLAN 4.1). */
 export type AxisId = 'K' | 'R' | 'O' | 'F' | 'P' | 'L'
@@ -118,9 +118,33 @@ export const outcomesAxis: Axis = {
   },
 }
 
+/** The fewest repetitions per arm F is measured from: fewer would only show a test that flips more often than not (floor 52.7% at four). */
+export const MIN_FLAKE_REPS = 5
+
+/** An F result that more repetitions would settle: a test seen flaky in B only, without the evidence that it is new. */
+export const UNPROVEN = 'flake-unproven'
+
+/** How often a test failed over an arm's repetitions, among those that ran it. */
+function failures(arm: ArmObservation, key: string): { failed: number; ran: number } {
+  let failed = 0
+  let ran = 0
+  for (const rep of arm.reps) {
+    const s = rep.get(key)
+    if (s === undefined) continue
+    ran++
+    if (norm(s) === 'failed') failed++
+  }
+  return { failed, ran }
+}
+
 /**
- * F (docs/FLAKINESS.md 10): arm B has no flaky test that arm A lacks. A set
- * rule like K and R, so trading one flaky test for another does not pass. The
+ * F (docs/FLAKINESS.md 10): arm B has no flaky test that arm A lacks. A test
+ * the change adds is a loss if it is flaky. A test both arms run, seen flaky
+ * in B only, is a loss when B fails it significantly more often than A
+ * (Fisher's exact test, one-sided, 0.05): seen once in B and never in A over a
+ * handful of runs is as likely an old flake A's runs missed. Without that
+ * evidence the axis is not measured and the verdict inconclusive, never a
+ * pass, so trading one flaky test for another still does not pass. The
  * detection floor is the flip rate the repetitions run would have shown with
  * 95% probability; a lower one may hide in either arm.
  */
@@ -130,23 +154,33 @@ export const flakesAxis: Axis = {
     const ra = flakyReasons(a)
     const rb = flakyReasons(b)
     const reps = Math.min(a.reps.length, b.reps.length)
-    const measured = reps >= 2
     const fresh = [...rb.keys()].filter((k) => !ra.has(k))
     const fixed = [...ra.keys()].filter((k) => !rb.has(k))
     const floor = detectionFloor(reps)
     const pct = (x: number) => `${(x * 100).toFixed(1)}%`
-    return {
-      axis: 'F',
-      name: AXIS_NAMES.F,
-      required: true,
-      measured,
-      ok: measured && fresh.length === 0,
-      summary: measured
-        ? `A ${ra.size} flaky, B ${rb.size} flaky; ${fresh.length} new in B, ${fixed.length} fixed; over ${reps} repetitions per arm a flip rate above ${pct(floor)} (floor ${floor.toFixed(3)}) would have shown`
-        : 'needs at least two repetitions per arm',
-      items: fresh.map((k) => `${k}: flaky in B, not in A (${rb.get(k)!.join(', ')})`),
-      data: { a: [...ra.keys()], b: [...rb.keys()], new: fresh, fixed, floor, reps },
+    const data = { a: [...ra.keys()], b: [...rb.keys()], new: fresh, fixed, floor, reps }
+    const base = { axis: 'F' as const, name: AXIS_NAMES.F, required: true }
+    if (reps < MIN_FLAKE_REPS) {
+      const why = reps < 2 ? `needs at least ${MIN_FLAKE_REPS} repetitions per arm` : `${reps} repetitions per arm would only show a flip rate above ${pct(floor)}; F needs ${MIN_FLAKE_REPS} (--reps or --flake-reps)`
+      return { ...base, measured: false, ok: false, summary: why, items: fresh.map((k) => `${k}: flaky in B, not in A (${rb.get(k)!.join(', ')})`), data, code: 'too-few-repetitions' }
     }
+    // A flake known only by a retry or the flake record has no count: one event.
+    const evidence = fresh.map((k) => {
+      const fb = failures(b, k)
+      const fa = failures(a, k)
+      // A test only B has is the change's own: its flake is new, whatever A's runs showed.
+      const p = fa.ran ? fisherUpper(Math.max(fb.failed, 1), Math.max(fb.ran, 1), fa.failed, fa.ran) : 0
+      const counts = `failed ${fb.failed} of ${fb.ran} in B, ${fa.ran ? `${fa.failed} of ${fa.ran} in A` : 'not in A'}`
+      return { key: k, p, text: `${k}: flaky in B, not in A (${rb.get(k)!.join(', ')}; ${counts})` }
+    })
+    const proven = evidence.filter((e) => e.p < 0.05)
+    const summary = `A ${ra.size} flaky, B ${rb.size} flaky; ${fresh.length} new in B, ${fixed.length} fixed; over ${reps} repetitions per arm a flip rate above ${pct(floor)} (floor ${floor.toFixed(3)}) would have shown`
+    if (proven.length) return { ...base, measured: true, ok: false, summary, items: proven.map((e) => e.text), data }
+    if (evidence.length) {
+      const why = `${evidence.length} test${evidence.length === 1 ? '' : 's'} seen flaky in B only, not shown to be new: ${evidence.map((e) => e.text).join('; ')}. More repetitions would tell (--flake-reps)`
+      return { ...base, measured: false, ok: false, summary: why, items: evidence.map((e) => e.text), data, code: UNPROVEN }
+    }
+    return { ...base, measured: true, ok: true, summary, items: [], data }
   },
 }
 

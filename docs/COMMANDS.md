@@ -138,12 +138,29 @@ bootstrap interval over paired repetitions; B is faster when the lower bound
 clears `1 + ab.min_gain`. Arms whose non-test code differs are refused unless
 `--allow-code-diff`.
 
+**How often it is wrong.** A verdict on speed, and the F axis, need five
+repetitions per arm (the default); with fewer the verdict is `inconclusive`.
+The error rates are measured by simulation in `test/calibration.test.ts`, on
+thousands of made-up experiments whose truth is known, under run-to-run noise
+from 1% to 10%, load that drifts between pairs, and occasional slow runs:
+
+| Paired repetitions | Identical arms called faster (5% bar) | The 95% interval holds the true ratio |
+|---|---|---|
+| 3 (refused) | up to 5.6% | about 75% |
+| 5 (the default, and the least accepted) | at most 1.0% | 93 to 94% |
+| 10 | at most 0.3% | 95 to 98% |
+
+At five pairs the interval is a little narrower than its name says: use
+`--reps 10` where the exact 95% matters. `ab.min_gain` is the smallest gain
+worth claiming, not an allowance for noise: the interval carries the noise. A
+flake both arms share is blamed on B in at most 0.5% of simulated experiments.
+
 | Verdict | Meaning | Exit |
 |---|---|---|
 | `same-quality-faster` | Every required axis measured and held, and B is faster | 0 |
 | `same-quality-not-faster` | Every required axis held; the speed-up did not clear the bar | 1 |
 | `quality-lost` | An axis got worse; the report names each lost item | 1 |
-| `inconclusive` | A required axis was not measured (K always, R once replay cases exist), or noise | 1 |
+| `inconclusive` | A required axis was not measured (K always, R once replay cases exist), fewer than five paired repetitions, a flake seen in B only that is not shown to be new, or noise | 1 |
 | `speed-only` | `--speed-only`: speed report only, quality not assessed | 3 if B is faster, else 1 |
 
 `--json` prints the whole record, which is also stored in `experiments` and
@@ -154,6 +171,14 @@ code, or an imported Stryker or Muex set whose files still hash the same). A
 kill lost in B is re-checked on A once; one that does not repeat is reported as
 unstable and left out. With no mutants for the suite, K stays unmeasured and the
 verdict is `inconclusive`.
+
+A test is `file › name`, so a renamed test is one removed and one added. O
+compares only the tests both arms have: deleting or renaming a test never fails
+it. K and R judge that change: the mutants and past bugs A caught must still be
+caught by whatever tests B has, under any name. Without mutants and replay
+cases nothing judges a deletion, which is why the verdict is then
+`inconclusive` and never a pass. A deleted test that caught no sampled mutant
+and no replayed bug passes: that is the limit of the sample.
 
 The R axis replays every recorded fix in arm A's worktree, then the cases A
 caught in arm B's. A case B misses is replayed on A again; one A no longer

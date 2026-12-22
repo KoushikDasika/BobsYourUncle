@@ -242,7 +242,7 @@ describe('the L axis', () => {
     writeFileSync(path.join(root, 'tests/math.tests'), readFileSync(path.join(root, 'tests/math.tests'), 'utf8') + 'waits 5 page.waitForTimeout(500)\n')
     const calls: string[] = []
     const s = new Store(root)
-    const run = () => runExperiment(root, s, { suite: 'toy', a: parseArm('A', 'HEAD'), b: parseArm('B', ''), reps: 3, runRep: faster, axes: [passingK], exec: fakeEslint(calls) })
+    const run = () => runExperiment(root, s, { suite: 'toy', a: parseArm('A', 'HEAD'), b: parseArm('B', ''), reps: 5, runRep: faster, axes: [passingK], exec: fakeEslint(calls) })
     const r = await run()
     expect(calls).toEqual(['eslint -f json tests/math.tests', 'eslint -f json tests/math.tests'])
     expect(r.verdict).toBe('quality-lost')

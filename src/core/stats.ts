@@ -7,7 +7,6 @@ export function median(xs: readonly number[]): number {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2
 }
 
-/** mulberry32: a tiny seeded PRNG returning floats in [0, 1). */
 /** A Fisher-Yates shuffle with the given generator; the input is not changed. */
 export function shuffled<T>(xs: readonly T[], rand: () => number): T[] {
   const a = [...xs]
@@ -18,6 +17,7 @@ export function shuffled<T>(xs: readonly T[], rand: () => number): T[] {
   return a
 }
 
+/** mulberry32: a tiny seeded PRNG returning floats in [0, 1). */
 export function prng(seed: number): () => number {
   let a = seed >>> 0
   return () => {
@@ -50,12 +50,25 @@ export interface RatioEstimate {
 }
 
 /**
+ * The fewest paired repetitions a speed verdict may rest on. With n pairs even
+ * the most cautious distribution-free lower bound, the smallest pair ratio,
+ * lies above the true median ratio with probability (1/2)^n: 6.3% at four,
+ * 3.1% at five. Simulated (test/calibration.test.ts), the bootstrap interval
+ * below covers the true ratio about 75% of the time at three pairs and 93 to
+ * 94% at five.
+ */
+export const MIN_PAIRS = 5
+
+/**
  * Ratio of medians with a percentile bootstrap interval over paired
  * repetitions: pair i is (a[i], b[i]), and a resample draws whole pairs.
+ * Durations must be positive: a zero or a negative one is a broken
+ * measurement, and would make the ratio infinite or change its sign.
  */
 export function bootstrapRatioOfMedians(a: readonly number[], b: readonly number[], opts: { seed: number; resamples?: number; level?: number }): RatioEstimate {
   const n = Math.min(a.length, b.length)
   if (n === 0) throw new Error('bootstrap needs at least one pair')
+  for (const x of [...a.slice(0, n), ...b.slice(0, n)]) if (!(x > 0) || !Number.isFinite(x)) throw new Error(`bootstrap needs positive durations, got ${x}`)
   const resamples = opts.resamples ?? 4000
   const level = opts.level ?? 0.95
   const rand = prng(opts.seed)
@@ -81,6 +94,28 @@ export function bootstrapRatioOfMedians(a: readonly number[], b: readonly number
     seed: opts.seed,
     pairs: n,
   }
+}
+
+/** ln C(n, k), by summing logs: exact enough for the few dozen repetitions an experiment has. */
+function logChoose(n: number, k: number): number {
+  let s = 0
+  for (let i = 1; i <= k; i++) s += Math.log(n - k + i) - Math.log(i)
+  return s
+}
+
+/**
+ * Fisher's exact test, one-sided: the probability of at least `fb` of the
+ * `fa + fb` failures falling among B's `nb` runs, if a run fails as often in B
+ * as in A. Small when B fails more than chance would give it.
+ */
+export function fisherUpper(fb: number, nb: number, fa: number, na: number): number {
+  const failures = fa + fb
+  const total = na + nb
+  if (nb <= 0 || na <= 0 || failures <= 0) return 1
+  const all = logChoose(total, failures)
+  let p = 0
+  for (let k = fb; k <= Math.min(failures, nb); k++) if (failures - k <= na) p += Math.exp(logChoose(nb, k) + logChoose(na, failures - k) - all)
+  return Math.min(1, p)
 }
 
 /** z for a two-sided 95% interval. */

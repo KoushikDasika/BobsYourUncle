@@ -122,7 +122,7 @@ Arm B has the same quality as arm A when all of these hold:
   without a report is `error`. Neither counts, and both are listed. A loss
   is re-checked on A once, as for K;
 - no test present in both arms changed outcome;
-- `F_B ⊆ F_A`: B has no flaky test that A lacks (a set rule since byu-2ef.20; the old count `F_B ≤ F_A` passed a swap of one flaky test for another). The F line prints the detection floor for the repetitions run. `P_B ≤ P_A` where measured;
+- `F_B ⊆ F_A`: B has no flaky test that A lacks (the old count `F_B ≤ F_A` passed a swap of one flaky test for another). A test both arms run, seen flaky in B only, is a loss when B fails it significantly more often than A, and leaves the verdict inconclusive otherwise (docs/FLAKINESS.md 10). F needs five repetitions per arm, and its line prints the detection floor for the repetitions run. `P_B ≤ P_A` where measured;
 - arm B's test files add no diagnostic from the project's own linter or
   formatter, where one is configured. A faster suite that stopped being
   idiomatic is not the same quality.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { auc, bootstrapRatioOfMedians, detectionFloor, holm, median, normalUpper, prng, quantile, runsToConfirm, wilson } from '../src/core/stats.js'
+import { fisherUpper, auc, bootstrapRatioOfMedians, detectionFloor, holm, median, normalUpper, prng, quantile, runsToConfirm, wilson } from '../src/core/stats.js'
 
 describe('median and quantile', () => {
   it('handles odd, even and empty input', () => {
@@ -107,5 +107,24 @@ describe('auc', () => {
     // Sorted 0.01, 0.02, 0.04 with m = 3: 0.03, max(0.03, 0.04), max(0.04, 0.04).
     expect(holm([0.04, 0.01, 0.02])).toEqual([0.04, 0.03, 0.04])
     expect(holm([0.5, 0.9])).toEqual([1, 1])
+  })
+})
+
+describe('guards and the exact test', () => {
+  it('refuses a duration that is zero, negative or not a number', () => {
+    for (const bad of [0, -1, NaN, Infinity]) expect(() => bootstrapRatioOfMedians([1, 2], [1, bad], { seed: 1 })).toThrow(/positive durations/)
+  })
+
+  it("gives Fisher's one-sided p, against values worked by hand", () => {
+    // 1 failure among 12 runs, 6 in each arm: it falls in B half the time.
+    expect(fisherUpper(1, 6, 0, 6)).toBeCloseTo(0.5, 10)
+    // All 3 failures in B: C(6,3) / C(12,3) = 20 / 220.
+    expect(fisherUpper(3, 6, 0, 6)).toBeCloseTo(20 / 220, 10)
+    // All 4: C(6,4) / C(12,4) = 15 / 495; all 5: C(6,5) / C(12,5) = 6 / 792.
+    expect(fisherUpper(4, 6, 0, 6)).toBeCloseTo(15 / 495, 10)
+    expect(fisherUpper(5, 6, 0, 6)).toBeCloseTo(6 / 792, 10)
+    // 2 of 3 failures in B, or all 3: (C(6,2)·C(6,1) + C(6,3)) / C(12,3) = 110 / 220.
+    expect(fisherUpper(2, 6, 1, 6)).toBeCloseTo(0.5, 10)
+    expect(fisherUpper(0, 6, 0, 6)).toBe(1)
   })
 })

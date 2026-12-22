@@ -89,6 +89,26 @@ describe('bbyu ab on the toy project', () => {
     expect(record.axes.find((a) => a.axis === 'O')!.ok).toBe(true)
   })
 
+  it('judges a B that deletes the killing test by K: quality-lost, though no shared test changed', async () => {
+    const root = toyProject()
+    edit(root, 'tests/math.tests', 'adds 20 check:src/sum.txt=4\n', '')
+    const { record } = await abJson(root)
+    const o = record.axes.find((a) => a.axis === 'O')!
+    // O compares the tests both arms have: a deletion alone does not fail it.
+    expect(o).toMatchObject({ ok: true, data: { removed: ['tests/math.tests › adds'], added: [] } })
+    expect(record.verdict).toBe('quality-lost')
+    expect(record.axes.find((a) => a.axis === 'K')!.items[0]).toMatch(/killed in A by tests\/math\.tests › adds; survives in B$/)
+  })
+
+  it('keeps the kill when B only renames the killing test: removed and added on O, the same mutant killed on K', async () => {
+    const root = toyProject()
+    edit(root, 'tests/math.tests', 'adds 20 check:src/sum.txt=4', 'sums 20 check:src/sum.txt=4')
+    const { record } = await abJson(root)
+    expect(record.axes.find((a) => a.axis === 'O')!.data).toMatchObject({ removed: ['tests/math.tests › adds'], added: ['tests/math.tests › sums'], changed: [] })
+    expect(record.axes.find((a) => a.axis === 'K')!).toMatchObject({ measured: true, ok: true })
+    expect(record.verdict).not.toBe('quality-lost')
+  })
+
   it('gives quality-lost and names the test when a shared test changes from pass to fail', async () => {
     const root = toyProject()
     edit(root, 'tests/math.tests', 'check:src/sum.txt=4', 'check:src/sum.txt=5')
@@ -106,7 +126,9 @@ describe('bbyu ab on the toy project', () => {
     const { record } = await abJson(root)
     const f = record.axes.find((a) => a.axis === 'F')!
     expect(f.data).toMatchObject({ a: [], b: ['tests/text.tests › wobbles'], new: ['tests/text.tests › wobbles'] })
-    expect(f.items).toEqual(['tests/text.tests › wobbles: flaky in B, not in A (mixed outcomes)'])
+    // A test the change adds is the change's own: its flake is new, whatever A's runs showed.
+    expect(f.items).toHaveLength(1)
+    expect(f.items[0]).toMatch(/^tests\/text\.tests › wobbles: flaky in B, not in A \(mixed outcomes; failed \d of 6 in B, not in A\)$/)
     expect(record.verdict).toBe('quality-lost')
     const o = record.axes.find((a) => a.axis === 'O')!
     expect(o.data?.added).toEqual(['tests/text.tests › wobbles'])
@@ -128,7 +150,8 @@ describe('bbyu ab on the toy project', () => {
     expect(data.b.length).toBeLessThanOrEqual(data.a.length)
     expect(f.ok).toBe(false)
     expect(data.fixed).toEqual(['tests/text.tests › wobbles'])
-    expect(f.items).toEqual(['tests/math.tests › jitters: flaky in B, not in A (mixed outcomes)'])
+    expect(f.items).toHaveLength(1)
+    expect(f.items[0]).toMatch(/^tests\/math\.tests › jitters: flaky in B, not in A \(mixed outcomes; failed \d of 6 in B, not in A\)$/)
     expect(record.reason).toContain('F (flakes): tests/math.tests › jitters')
   })
 
@@ -170,11 +193,11 @@ describe('bbyu ab on the toy project', () => {
     expect(flake('B')).toHaveLength(10)
     expect(new Set(flake('A').map((r) => r.orderSeed)).size).toBe(10)
     expect(record.protocol.flakeReps).toBe(10)
-    expect(record.speed.A.walls).toHaveLength(3)
-    expect(record.speed.B.walls).toHaveLength(3)
-    expect(record.speed.estimate!.pairs).toBe(3)
+    expect(record.speed.A.walls).toHaveLength(5)
+    expect(record.speed.B.walls).toHaveLength(5)
+    expect(record.speed.estimate!.pairs).toBe(5)
     const f = record.axes.find((a) => a.axis === 'F')!
-    expect((f.data as { reps: number }).reps).toBe(14)
+    expect((f.data as { reps: number }).reps).toBe(16)
     expect(JSON.parse(text).reps.filter((r: { flake?: boolean }) => r.flake)).toHaveLength(20)
     const s = new Store(root)
     const rows = s.db.prepare("SELECT reason FROM experiment_reps WHERE experiment_id=? AND reason LIKE 'flake repetition%'").all(record.id) as { reason: string }[]
@@ -331,6 +354,20 @@ describe('runExperiment with an injected runner', () => {
     expect(close.verdict).toBe('same-quality-faster')
   })
 
+  it('is inconclusive on speed with fewer than five pairs, however clear the difference looks', async () => {
+    const root = toyProject()
+    const s = new Store(root)
+    const run = (speedOnly: boolean) => runExperiment(root, s, { suite: 'toy', a: parseArm('A', 'HEAD'), b: parseArm('B', 'HEAD'), reps: 3, flakeReps: 2, runRep: fakeRunner(2, 1, 1), axes: [passingK], speedOnly })
+    const r = await run(false)
+    expect(r.speed).toMatchObject({ pairs: 3, faster: false })
+    expect(r.speed.estimate!.low).toBeGreaterThan(1.5)
+    expect(r.verdict).toBe('inconclusive')
+    expect(r.reason).toBe('speed not established: 3 paired repetitions, and a 95% interval needs 5 (--reps 5)')
+    expect(formatExperiment(r)).toContain('too few pairs to say (3 of the 5 a 95% interval needs)')
+    expect(await run(true)).toMatchObject({ verdict: 'speed-only', reason: 'speed not established: 3 paired repetitions, and a 95% interval needs 5 (--reps 5); quality was not assessed' })
+    s.close()
+  })
+
   it('is inconclusive when a repetition produced no usable report', async () => {
     const root = toyProject()
     const s = new Store(root)
@@ -362,7 +399,7 @@ describe('arms and schedule', () => {
   })
 })
 
-describe('the F axis as a set rule', () => {
+describe('the F axis', () => {
   const reps = (n: number, flaky: string[] = []): Outcomes[] =>
     Array.from({ length: n }, (_, i) => new Map([['t › stable', 'passed' as const], ...flaky.map((k) => [k, i % 2 ? 'failed' : 'passed'] as [string, 'passed' | 'failed'])]))
 
@@ -376,15 +413,36 @@ describe('the F axis as a set rule', () => {
   it('counts a pass on a retry and the flake record for the arm, and names why', () => {
     const r = flakesAxis.evaluate({
       suite: 's',
-      a: { reps: reps(3), recorded: new Set(['t › old']) },
-      b: { reps: reps(3), retried: new Set(['t › retried']), recorded: new Set(['t › old', 't › recorded']) },
+      a: { reps: reps(5), recorded: new Set(['t › old']) },
+      b: { reps: reps(5), retried: new Set(['t › retried']), recorded: new Set(['t › old', 't › recorded']) },
     })
-    expect(r.ok).toBe(false)
-    expect(r.items).toEqual(['t › recorded: flaky in B, not in A (in the flake record for this tree)', 't › retried: flaky in B, not in A (passed on a retry)'])
+    expect(r).toMatchObject({ measured: true, ok: false })
+    expect(r.items).toEqual(['t › recorded: flaky in B, not in A (in the flake record for this tree; failed 0 of 0 in B, not in A)', 't › retried: flaky in B, not in A (passed on a retry; failed 0 of 0 in B, not in A)'])
+  })
+
+  /** A test both arms run, failing in the first `fails` repetitions. */
+  const shared = (n: number, fails: number): Outcomes[] => Array.from({ length: n }, (_, i) => new Map([['t › shared', i < fails ? ('failed' as const) : ('passed' as const)]]))
+
+  it('does not blame B for a test both arms run that failed once in B: undecided, never a pass', () => {
+    const r = flakesAxis.evaluate({ suite: 's', a: { reps: shared(6, 0) }, b: { reps: shared(6, 1) } })
+    expect(r).toMatchObject({ measured: false, ok: false, code: 'flake-unproven' })
+    expect(r.summary).toBe('1 test seen flaky in B only, not shown to be new: t › shared: flaky in B, not in A (mixed outcomes; failed 1 of 6 in B, 0 of 6 in A). More repetitions would tell (--flake-reps)')
+  })
+
+  it('blames B when it fails the test significantly more often than A', () => {
+    const r = flakesAxis.evaluate({ suite: 's', a: { reps: shared(6, 0) }, b: { reps: shared(6, 5) } })
+    expect(r).toMatchObject({ measured: true, ok: false })
+    expect(r.items).toEqual(['t › shared: flaky in B, not in A (mixed outcomes; failed 5 of 6 in B, 0 of 6 in A)'])
+  })
+
+  it('is not measured from fewer than five repetitions an arm, and says what they could have shown', () => {
+    const r = flakesAxis.evaluate({ suite: 's', a: { reps: reps(2) }, b: { reps: reps(2) } })
+    expect(r).toMatchObject({ measured: false, ok: false, code: 'too-few-repetitions' })
+    expect(r.summary).toBe('2 repetitions per arm would only show a flip rate above 77.6%; F needs 5 (--reps or --flake-reps)')
   })
 
   it('passes when B only drops flaky tests', () => {
-    const r = flakesAxis.evaluate({ suite: 's', a: { reps: reps(4, ['t › x', 't › y']) }, b: { reps: reps(4, ['t › x']) } })
+    const r = flakesAxis.evaluate({ suite: 's', a: { reps: reps(5, ['t › x', 't › y']) }, b: { reps: reps(5, ['t › x']) } })
     expect(r.ok).toBe(true)
     expect(r.data?.fixed).toEqual(['t › y'])
   })
