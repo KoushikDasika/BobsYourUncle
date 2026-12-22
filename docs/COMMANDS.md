@@ -630,19 +630,26 @@ advise: { matrix_share: 0.1, shard_factor: 1.25 }   # the defaults
 
 ## `bbyu suite history`
 
-What the suite cost over time, and what `bbyu ab` proved could be cut:
+What the suite cost over time, the time that saved, and what `bbyu ab` proved
+could be cut:
 
 ```
 bbyu history (kept in ~/.local/share/bbyu/history.jsonl; nothing in it is sent anywhere)
 
 e2e
-  runs of the whole suite: 14, 4 shown
-    2026-12-01  7a7225b    621 tests    144.0 s wall    503.5 s of tests
-    2026-12-21  dfbb3a7    428 tests    116.2 s wall    400.6 s of tests
-    over 20 days: wall −27.8 s, test time −102.9 s, −193 tests
-  cuts bbyu ab proved (same quality): 2
-    2026-12-21  19002d7  1.14× (1.13 to 1.17)  160.4 s → 140.3 s  20.1 s off a run, 96 tests removed
-    together: 32 s off a run, if each of them landed
+  runs of the whole suite: 8
+    2026-12-07  7a7225b    621 tests    144.0 s wall    503.5 s of tests
+    2026-12-23  dfbb3a7    428 tests    116.4 s wall    400.6 s of tests
+    over 16 days: test time −102.9 s, −193 tests
+  cuts bbyu ab proved (same quality): 1
+    2026-12-21  19002d7  1.14× (1.13 to 1.17)  160.4 s → 140.3 s  20 s off a run, 96 tests removed
+    together: 20 s off a run, if each of them landed
+  impact (wall time of a run, by week, against the first week)
+    week of 2026-12-07     3 runs  median   144.0 s
+    week of 2026-12-14     2 runs  median   139.8 s   4.2 s less a run  8.4 s saved
+    week of 2026-12-21     3 runs  median   116.4 s    28 s less a run  83 s saved
+    now 28 s less a run than the first week (19%); 1 min 31 s saved over the 5 runs recorded since
+    at 40 runs a day: 18 min saved a day, 2 h 9 min a week
 ```
 
 - The history is one file in your data directory (`$XDG_DATA_HOME/bbyu`, by
@@ -656,10 +663,20 @@ e2e
   probe, a subset of files and a reduced-hardware run are not recorded. A run of
   a tree with uncommitted changes is recorded and left out of the report.
 - A **cut** is a `bbyu ab` that ended same-quality-faster. It says what the
-  change would save, not that it was merged: the runs above it show what the
-  suite costs now.
-- A repository is named by its `origin`, so every clone and worktree of it adds
-  to one history. `--all` shows every repository; `--json` prints the report.
+  change would save, not that it was merged.
+- **Impact** is measured, not claimed: each week's median run against the first
+  week's, and that difference over the runs recorded. It is whatever changed the
+  suite's time, cuts and new tests alike, and a suite that got slower shows as
+  slower. bbyu counts only the runs it recorded: `--runs-per-day N` says what
+  the latest week's difference is worth at your CI's rate, and reading CI
+  reports in with `bbyu suite ingest` makes the count real. It needs runs in two
+  different weeks.
+- `--import` brings in the whole-suite runs and finished experiments this
+  repository's `.bbyu` store already holds, for a repository bbyu measured
+  before it kept this history. Running it twice adds nothing twice.
+- A repository is named by its `origin` (a clone of a local checkout counts as
+  that checkout's repository), so every clone and worktree of it adds to one
+  history. `--all` shows every repository; `--json` prints the report.
 
 ## `bbyu suite ledger --json`
 

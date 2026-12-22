@@ -70,12 +70,16 @@ function cleanRemote(url: string): string {
 }
 
 /**
- * What names a repository across its worktrees and clones: its `origin`, else
- * the directory of the checkout every worktree hangs off.
+ * What names a repository across its worktrees and clones: its `origin`
+ * (followed through clones of a local checkout), else the directory of the
+ * checkout every worktree hangs off.
  */
-export function repoName(root: string): string {
+export function repoName(root: string, depth = 0): string {
   const remote = git(root, ['config', '--get', 'remote.origin.url'])
-  if (remote && !path.isAbsolute(remote) && !remote.startsWith('file:')) return cleanRemote(remote)
+  const local = remote?.startsWith('file://') ? remote.slice('file://'.length) : remote && path.isAbsolute(remote) ? remote : null
+  // A clone of a checkout on this machine is the repository that checkout is.
+  if (local && depth < 3 && existsSync(local)) return repoName(local, depth + 1)
+  if (remote && !local) return cleanRemote(remote)
   const common = git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
   return common ? path.dirname(common) : path.resolve(root)
 }

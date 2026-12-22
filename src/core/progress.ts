@@ -30,10 +30,12 @@ export async function withProgress<T>(p: Progress | null, fn: () => Promise<T> |
 /** Say what happens now, when someone listens. */
 export const note = (text: string): void => current?.note(text)
 
-/** How long, for a person: `0.4 s`, `48 s`, `12 min`, `1 h 40 min`. */
+/** How long, for a person: `0.4 s`, `48 s`, `1 min 31 s`, `12 min`, `1 h 40 min`. */
 export function span(seconds: number): string {
   if (seconds < 9.95) return `${seconds.toFixed(1)} s`
   if (seconds < 90) return `${Math.round(seconds)} s`
+  // Under ten minutes the seconds still matter.
+  if (seconds < 600) return `${Math.floor(Math.round(seconds) / 60)} min${Math.round(seconds) % 60 ? ` ${Math.round(seconds) % 60} s` : ''}`
   const min = Math.round(seconds / 60)
   return min < 90 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`
 }

@@ -149,7 +149,7 @@ export const TABLE: readonly Command[] = [
     'suite',
     'history',
     'suite time over time and the cuts bbyu ab proved',
-    [['[--suite S] [--all] [--json]', "this repository's whole-suite runs over time and the cuts bbyu ab proved,\nfrom the history bbyu keeps in your data directory, outside every repository;\n--all shows every repository's"]],
+    [['[--suite S] [--all] [--runs-per-day N] [--import] [--json]', "this repository's whole-suite runs over time, the time saved by week against\nthe first week, and the cuts bbyu ab proved, from the history bbyu keeps in\nyour data directory, outside every repository. --all shows every repository's;\n--runs-per-day says what the saving is at your CI's rate; --import brings in\nwhat this repository's .bbyu store already holds"]],
     historyCommand,
   ),
   c(

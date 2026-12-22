@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { historyFile, readHistory, recordHistory, repoName, type ExperimentEvent, type HistoryEvent, type RunEvent } from '../src/core/history.js'
-import { buildHistory, formatHistory } from '../src/engine/history.js'
+import { buildHistory, formatHistory, impactOf } from '../src/engine/history.js'
 import { bbyu } from './helpers/cli.js'
 import { tempDir } from './helpers/tmp.js'
 import { toyProject } from './helpers/toy.js'
@@ -36,6 +36,14 @@ describe('where the history is kept', () => {
     expect(repoName(root)).toBe('github.com/me/app')
     execFileSync('git', ['remote', 'set-url', 'origin', 'https://token@github.com/me/app.git'], { cwd: root })
     expect(repoName(path.join(root, 'wt'))).toBe('github.com/me/app')
+  })
+
+  it('takes a clone of a local checkout for the repository it was cloned from', () => {
+    const root = toyProject()
+    execFileSync('git', ['remote', 'add', 'origin', 'git@github.com:me/app.git'], { cwd: root })
+    const clone = path.join(tempDir('bbyu-history-clone-'), 'c')
+    execFileSync('git', ['clone', '-q', root, clone])
+    expect(repoName(clone)).toBe('github.com/me/app')
   })
 
   it('appends, reads oldest first, passes over a torn line, and never fails for a file it cannot write', () => {
@@ -116,7 +124,8 @@ describe('bbyu suite history', () => {
     expect(s.cutSeconds).toBeCloseTo(20.1, 5)
     expect(s.otherVerdicts).toEqual({ 'same-quality-not-faster': 1 })
     const text = formatHistory(r, { all: false })
-    expect(text).toContain('over 20 days: wall −27.8 s, test time −102.9 s, −193 tests')
+    expect(text).toContain('over 20 days: test time −102.9 s, −193 tests')
+    expect(text).toContain('now 28 s less a run than the first week (19%); 28 s saved over the 1 run recorded since')
     expect(text).toContain('1.14× (1.13 to 1.17)  160.4 s → 140.3 s  20 s off a run, 96 tests removed')
     expect(text).toContain('together: 20 s off a run, if each of them landed')
     expect(text).toContain('other experiments: 1 same-quality-not-faster')
@@ -132,5 +141,74 @@ describe('bbyu suite history', () => {
     expect((await bbyu(root, 'suite', 'history')).stdout).toContain('nothing recorded yet for this repository')
     const json = JSON.parse((await bbyu(root, 'suite', 'history', '--all', '--suite', 'unit', '--json')).stdout) as { suites: { repo: string }[] }
     expect(json.suites.map((s) => s.repo)).toEqual(['other'])
+  })
+})
+
+describe('impact', () => {
+  // 2026-12-07 is a Monday; noon, so no time zone moves a run into another week.
+  const monday = new Date(2026, 11, 7, 12).getTime()
+  const at = (week: number, dayOfWeek = 0) => monday + (week * 7 + dayOfWeek) * DAY
+  const weeks = [
+    run({ at: at(0), wall: 140 }), run({ at: at(0, 1), wall: 144 }), run({ at: at(0, 2), wall: 150 }),
+    run({ at: at(1), wall: 140 }), run({ at: at(1, 3), wall: 139.6 }),
+    run({ at: at(2), wall: 116 }), run({ at: at(2, 1), wall: 116.4 }), run({ at: at(2, 2), wall: 300 }),
+  ]
+
+  it('compares each week\'s median with the first week\'s, and adds up what the runs since saved', () => {
+    const i = impactOf(weeks, 40)!
+    expect(i.metric).toBe('wall time')
+    expect(i.baseline).toBe(144)
+    expect(i.weeks.map((w) => [w.week, w.runs, w.median])).toEqual([['2026-12-07', 3, 144], ['2026-12-14', 2, 139.8], ['2026-12-21', 3, 116.4]])
+    // One slow run on a busy machine does not move a week's median.
+    expect(i.perRunNow).toBeCloseTo(27.6, 5)
+    expect(i.percent).toBeCloseTo(19.17, 1)
+    expect(i.saved).toBeCloseTo(4.2 * 2 + 27.6 * 3, 5)
+    expect(i.runs).toBe(5)
+    expect(i.projected).toEqual({ runsPerDay: 40, perDay: expect.closeTo(1104, 5), perWeek: expect.closeTo(7728, 5) })
+  })
+
+  it('needs two weeks of runs, and says a slower suite is slower', () => {
+    expect(impactOf(weeks.slice(0, 3))).toBeNull()
+    const slower = impactOf([run({ at: at(0), wall: 100 }), run({ at: at(1), wall: 110 })])!
+    expect(slower.perRunNow).toBe(-10)
+    const text = formatHistory({ file: '/h', suites: [{ repo: 'r', suite: 'e2e', runs: [], change: null, cuts: [], cutSeconds: 0, otherVerdicts: {}, impact: slower }] }, { all: false })
+    expect(text).toContain('now 10 s more a run than the first week (10%); 10 s more spent over the 1 run recorded since')
+  })
+
+  it('goes by the tests\' own time for reports that were read in, which have no wall time', () => {
+    const i = impactOf([run({ at: at(0), wall: null, testSeconds: 500 }), run({ at: at(1), wall: null, testSeconds: 400 })])!
+    expect(i).toMatchObject({ metric: 'test time', baseline: 500, perRunNow: 100 })
+  })
+
+  it('is in the report with the run rate asked for', async () => {
+    const file = ownHistory()
+    const root = toyProject()
+    for (const e of weeks) recordHistory({ ...e, repo: repoName(root) }, file)
+    const text = (await bbyu(root, 'suite', 'history', '--runs-per-day', '40')).stdout
+    expect(text).toContain('impact (wall time of a run, by week, against the first week)')
+    expect(text).toMatch(/week of 2026-12-21 +3 runs +median +116\.4 s +28 s less a run +83 s saved/)
+    expect(text).toContain('now 28 s less a run than the first week (19%); 1 min 31 s saved over the 5 runs recorded since')
+    expect(text).toContain('at 40 runs a day: 18 min saved a day, 2 h 9 min a week')
+    expect((await bbyu(root, 'suite', 'history', '--runs-per-day', '0')).code).toBe(2)
+  })
+})
+
+describe('bbyu suite history --import', () => {
+  it('brings in the runs and experiments the store holds, once', async () => {
+    process.env.BBYU_HISTORY = 'off'
+    const root = toyProject()
+    await bbyu(root, 'suite', 'run', 'toy')
+    await bbyu(root, 'ab', '--suite', 'toy', '--a', 'HEAD@slow', '--b', 'HEAD', '--speed-only')
+    ownHistory()
+    expect(readHistory()).toEqual([])
+    const first = await bbyu(root, 'suite', 'history', '--import')
+    expect(first.stdout).toMatch(/^imported 1 run and 1 experiment from \.bbyu\/bbyu\.db\n/)
+    const events = readHistory()
+    // The arms' runs belong to the experiment: they are not runs of the suite.
+    expect(events.map((e) => e.kind).sort()).toEqual(['experiment', 'run'])
+    expect(events.find((e) => e.kind === 'run')).toMatchObject({ suite: 'toy', tests: 5, status: 'passed', dirty: false })
+    expect((await bbyu(root, 'suite', 'history', '--import')).stdout).toMatch(/^imported 0 runs and 0 experiments from \.bbyu\/bbyu\.db \(2 already there\)\n/)
+    expect(readHistory()).toHaveLength(2)
+    expect((await bbyu(tempDir(), 'suite', 'history', '--import')).stdout).toMatch(/^nothing to import: this repository has no \.bbyu store\n/)
   })
 })

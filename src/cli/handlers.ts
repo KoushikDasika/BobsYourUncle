@@ -6,7 +6,8 @@ import { existsSync, readFileSync as readText } from 'node:fs'
 import path from 'node:path'
 import { loadConfig } from '../core/config.js'
 import { commitTreeHash } from '../core/git.js'
-import { recordHistory, repoName } from '../core/history.js'
+import { historyFile, recordHistory, repoName } from '../core/history.js'
+import { importStore } from '../engine/history-import.js'
 import { buildHistory, formatHistory } from '../engine/history.js'
 import { withProgress } from '../core/progress.js'
 import { REPORT_FORMATS, type ReportFormat } from '../core/model.js'
@@ -156,8 +157,25 @@ export function historyCommand({ args, root, io }: Ctx): number {
   const suite = args.opt('--suite')
   const all = args.flag('--all')
   const json = args.flag('--json')
+  const bring = args.flag('--import')
+  const rate = args.opt('--runs-per-day')
   args.done()
-  const report = buildHistory({ repo: all ? null : repoName(root), ...(suite ? { suite } : {}) })
+  const runsPerDay = rate === undefined ? undefined : Number(rate)
+  if (runsPerDay !== undefined && !(runsPerDay > 0)) throw new UsageError('--runs-per-day expects a number above 0')
+  if (bring) {
+    if (!historyFile()) throw new UsageError('BBYU_HISTORY is off: there is no history to import into')
+    if (!existsSync(path.join(root, '.bbyu', 'bbyu.db'))) line(io, 'nothing to import: this repository has no .bbyu store')
+    else {
+      const store = new Store(root)
+      try {
+        const n = importStore(root, store)
+        line(io, `imported ${n.runs} run${n.runs === 1 ? '' : 's'} and ${n.experiments} experiment${n.experiments === 1 ? '' : 's'} from .bbyu/bbyu.db${n.known ? ` (${n.known} already there)` : ''}`)
+      } finally {
+        store.close()
+      }
+    }
+  }
+  const report = buildHistory({ repo: all ? null : repoName(root), ...(suite ? { suite } : {}), ...(runsPerDay ? { runsPerDay } : {}) })
   io.out(json ? JSON.stringify(report, null, 2) + '\n' : formatHistory(report, { all }))
   return 0
 }

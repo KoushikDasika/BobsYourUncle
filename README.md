@@ -142,7 +142,7 @@ Shortcuts: `bbyu triage`, `bbyu check`, `bbyu ab`, `bbyu lint`.
 | `bbyu suite ingest <report>... --suite S --format junit\|playwright-json\|playwright-list\|shard-times [--variant V] [--commit SHA] [--samples FILE]` | store a report as a run, or import a mutation report |
 | `bbyu suite sample --out <file> [--every MS] -- <command> [args...]` | sample the host's load around any command, for CI |
 | `bbyu suite ledger [--suite S] [--top N] [--last N] [--value] [--json]` | measured cost: concentration, slowest tests and files, layers |
-| `bbyu suite history [--suite S] [--all] [--json]` | suite time over time and the cuts bbyu ab proved |
+| `bbyu suite history [--suite S] [--all] [--runs-per-day N] [--import] [--json]` | suite time over time and the cuts bbyu ab proved |
 | `bbyu suite advise [--suite S] [--top N] [--last N] [--json]` | hot spots mapped to strategies, slowest stake first |
 | **quality** | What do the tests catch? |
 | `bbyu quality mutate [--suite S] [--since ref] [--cap N] [--json]` | the frozen mutant set and its kills; --matrix for the kill matrix |

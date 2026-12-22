@@ -475,7 +475,7 @@ export async function runExperiment(root: string, store: Store, opts: AbOptions)
     reps: run.records.map(repEntry),
   }
   saveRecord(store, record)
-  recordHistory(historyEvent(root, record))
+  recordHistory(historyEvent(root, record, Date.now()))
   return record
 }
 
@@ -573,12 +573,12 @@ async function replayAxis(root: string, store: Store, suite: string, expId: numb
 }
 
 /** The experiment as the history outside the repository keeps it. */
-function historyEvent(root: string, r: ExperimentRecord): ExperimentEvent {
+export function historyEvent(root: string, r: ExperimentRecord, at: number): ExperimentEvent {
   const outcomes = r.axes.find((a) => a.axis === 'O')?.data as { added?: unknown[]; removed?: unknown[] } | undefined
   const e = r.speed.estimate
   return {
     kind: 'experiment',
-    at: Date.now(),
+    at,
     repo: repoName(root),
     suite: r.suite,
     verdict: r.verdict,

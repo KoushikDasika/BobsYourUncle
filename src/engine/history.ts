@@ -1,5 +1,6 @@
 import { historyFile, readHistory, type ExperimentEvent, type HistoryEvent, type RunEvent } from '../core/history.js'
 import { span } from '../core/progress.js'
+import { median } from '../core/stats.js'
 
 /**
  * `bbyu suite history`: a suite's time over time from its whole runs, and the
@@ -20,6 +21,36 @@ export interface SuiteHistory {
   cutSeconds: number
   /** Every other finished experiment, by verdict. */
   otherVerdicts: Record<string, number>
+  /** Time saved against the first week of runs; null until whole runs fall in two different weeks. */
+  impact: Impact | null
+}
+
+export interface WeekImpact {
+  /** The week's Monday, as a local date. */
+  week: string
+  runs: number
+  /** The median run of the week, in seconds. */
+  median: number
+  /** Seconds a run takes less than in the first week; below 0 when it takes more. */
+  perRun: number
+  /** `perRun` over the week's runs. */
+  saved: number
+}
+
+export interface Impact {
+  /** Wall time where the runs were timed; the tests' own time for reports that were read in. */
+  metric: 'wall time' | 'test time'
+  /** The first week's median: what every later week is compared with. */
+  baseline: number
+  weeks: WeekImpact[]
+  /** The latest week against the first. */
+  perRunNow: number
+  percent: number
+  /** Over every recorded run after the first week. */
+  saved: number
+  runs: number
+  /** What `perRunNow` is worth at a given number of runs a day (`--runs-per-day`). */
+  projected: { runsPerDay: number; perDay: number; perWeek: number } | null
 }
 
 export interface HistoryReport {
@@ -27,9 +58,50 @@ export interface HistoryReport {
   suites: SuiteHistory[]
 }
 
+/** The Monday of the week a time falls in, as a local date. */
+function weekOf(at: number): string {
+  const d = new Date(at)
+  return day(new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7)).getTime())
+}
+
+/**
+ * Weekly medians against the first week's. A median per week, because one run
+ * on a busy machine says little; the first week as the baseline, because it is
+ * what the suite cost when bbyu first saw it.
+ */
+export function impactOf(runs: readonly RunEvent[], runsPerDay?: number): Impact | null {
+  const pick = (metric: Impact['metric']) => {
+    const weeks = new Map<string, number[]>()
+    for (const r of runs) {
+      const x = metric === 'wall time' ? r.wall : r.testSeconds
+      if (x !== null) weeks.set(weekOf(r.at), [...(weeks.get(weekOf(r.at)) ?? []), x])
+    }
+    return { metric, weeks: [...weeks].sort(([a], [b]) => (a < b ? -1 : 1)) }
+  }
+  const timed = pick('wall time')
+  const { metric, weeks } = timed.weeks.length >= 2 ? timed : pick('test time')
+  if (weeks.length < 2) return null
+  const baseline = median(weeks[0]![1])
+  const rows = weeks.map(([week, xs], i) => {
+    const perRun = i === 0 ? 0 : baseline - median(xs)
+    return { week, runs: xs.length, median: median(xs), perRun, saved: perRun * xs.length }
+  })
+  const perRunNow = rows.at(-1)!.perRun
+  return {
+    metric,
+    baseline,
+    weeks: rows,
+    perRunNow,
+    percent: baseline > 0 ? (perRunNow / baseline) * 100 : 0,
+    saved: rows.reduce((s, w) => s + w.saved, 0),
+    runs: rows.slice(1).reduce((n, w) => n + w.runs, 0),
+    projected: runsPerDay ? { runsPerDay, perDay: perRunNow * runsPerDay, perWeek: perRunNow * runsPerDay * 7 } : null,
+  }
+}
+
 const saved = (e: ExperimentEvent) => (e.wallA !== null && e.wallB !== null ? e.wallA - e.wallB : 0)
 
-function suiteHistory(repo: string, suite: string, events: HistoryEvent[]): SuiteHistory {
+function suiteHistory(repo: string, suite: string, events: HistoryEvent[], runsPerDay?: number): SuiteHistory {
   // A run of a tree with uncommitted changes is a try, not the suite as it stands.
   const runs = events.filter((e): e is RunEvent => e.kind === 'run' && !e.dirty && (e.status === 'passed' || e.status === 'failed' || e.status === 'ingested'))
   const experiments = events.filter((e): e is ExperimentEvent => e.kind === 'experiment')
@@ -42,11 +114,11 @@ function suiteHistory(repo: string, suite: string, events: HistoryEvent[]): Suit
     first && last && first !== last
       ? { days: Math.round((last.at - first.at) / 86_400_000), wall: first.wall !== null && last.wall !== null ? last.wall - first.wall : null, testSeconds: last.testSeconds - first.testSeconds, tests: last.tests - first.tests }
       : null
-  return { repo, suite, runs, change, cuts, cutSeconds: cuts.reduce((s, e) => s + saved(e), 0), otherVerdicts }
+  return { repo, suite, runs, change, cuts, cutSeconds: cuts.reduce((s, e) => s + saved(e), 0), otherVerdicts, impact: impactOf(runs, runsPerDay) }
 }
 
 /** The history of one repository's suites, or of every repository's. */
-export function buildHistory(o: { repo: string | null; suite?: string; file?: string | null }): HistoryReport {
+export function buildHistory(o: { repo: string | null; suite?: string; file?: string | null; runsPerDay?: number }): HistoryReport {
   const file = o.file === undefined ? historyFile() : o.file
   const groups = new Map<string, HistoryEvent[]>()
   for (const e of readHistory(file)) {
@@ -54,7 +126,7 @@ export function buildHistory(o: { repo: string | null; suite?: string; file?: st
     const key = `${e.repo}\0${e.suite}`
     groups.set(key, [...(groups.get(key) ?? []), e])
   }
-  const suites = [...groups].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, events]) => suiteHistory(key.split('\0')[0]!, key.split('\0')[1]!, events))
+  const suites = [...groups].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, events]) => suiteHistory(key.split('\0')[0]!, key.split('\0')[1]!, events, o.runsPerDay))
   return { file, suites }
 }
 
@@ -78,6 +150,26 @@ function shownRuns(runs: RunEvent[], max: number): RunEvent[] {
   return [runs[0]!, ...steps.slice(-(max - 2)), runs.at(-1)!]
 }
 
+/** `4.2 s less a run`, or more when the suite got slower. */
+const perRun = (x: number) => `${span(Math.abs(x))} ${x < 0 ? 'more' : 'less'} a run`
+const total = (x: number) => `${span(Math.abs(x))} ${x < 0 ? 'more spent' : 'saved'}`
+
+function impactLines(s: SuiteHistory, max: number): string[] {
+  const i = s.impact
+  if (!i) return s.runs.length ? ['  impact: not yet: it needs whole runs in two different weeks (the first week is what later ones are compared with)'] : []
+  const L = [`  impact (${i.metric} of a run, by week, against the first week)`]
+  const shown = i.weeks.length <= max ? i.weeks : [i.weeks[0]!, ...i.weeks.slice(-(max - 1))]
+  for (const w of shown) {
+    const base = `    week of ${w.week}  ${String(w.runs).padStart(4)} run${w.runs === 1 ? ' ' : 's'}  median ${secs(w.median).padStart(9)}`
+    L.push(w === i.weeks[0] ? base : `${base}  ${perRun(w.perRun).padStart(18)}  ${total(w.saved)}`)
+  }
+  L.push(`    now ${perRun(i.perRunNow)} than the first week (${Math.abs(i.percent).toFixed(0)}%); ${total(i.saved)} over the ${i.runs} run${i.runs === 1 ? '' : 's'} recorded since`)
+  const p = i.projected
+  if (p) L.push(`    at ${p.runsPerDay} runs a day: ${total(p.perDay)} a day, ${span(Math.abs(p.perWeek))} a week`)
+  else L.push('    bbyu counts the runs it recorded; --runs-per-day N says what that is at your CI\'s rate')
+  return L
+}
+
 function suiteLines(s: SuiteHistory, withRepo: boolean, max: number): string[] {
   const L = [`${withRepo ? `${s.repo}, ` : ''}${s.suite}`]
   if (!s.runs.length) L.push('  runs: none recorded yet (bbyu suite run, or bbyu suite ingest for a CI report)')
@@ -85,8 +177,9 @@ function suiteLines(s: SuiteHistory, withRepo: boolean, max: number): string[] {
     const shown = shownRuns(s.runs, max)
     L.push(`  runs of the whole suite: ${s.runs.length}${shown.length < s.runs.length ? `, ${shown.length} shown` : ''}`)
     for (const r of shown) L.push(`    ${day(r.at)}  ${short(r.commit)}  ${String(r.tests).padStart(5)} tests  ${secs(r.wall).padStart(9)} wall  ${secs(r.testSeconds).padStart(9)} of tests`)
+    // One first and one last run say little about time (the weekly medians below say it): they do say what the tests are.
     const c = s.change
-    if (c) L.push(`    ${c.days === 0 ? 'within a day' : `over ${c.days} day${c.days === 1 ? '' : 's'}`}: ${c.wall === null ? '' : `wall ${signed(c.wall, ' s')}, `}test time ${signed(c.testSeconds, ' s')}, ${signed(c.tests, ' tests')}`)
+    if (c) L.push(`    ${c.days === 0 ? 'within a day' : `over ${c.days} day${c.days === 1 ? '' : 's'}`}: ${c.wall === null || s.impact ? '' : `wall ${signed(c.wall, ' s')}, `}test time ${signed(c.testSeconds, ' s')}, ${signed(c.tests, ' tests')}`)
   }
   if (s.cuts.length) {
     L.push(`  cuts bbyu ab proved (same quality): ${s.cuts.length}`)
@@ -96,6 +189,7 @@ function suiteLines(s: SuiteHistory, withRepo: boolean, max: number): string[] {
     }
     L.push(`    together: ${span(s.cutSeconds)} off a run, if each of them landed`)
   } else L.push('  cuts bbyu ab proved: none yet')
+  L.push(...impactLines(s, max))
   const others = Object.entries(s.otherVerdicts).sort()
   if (others.length) L.push(`  other experiments: ${others.map(([v, n]) => `${n} ${v}`).join(', ')}`)
   return L
