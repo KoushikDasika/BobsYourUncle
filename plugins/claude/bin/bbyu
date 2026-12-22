@@ -1,0 +1,283 @@
+#!/bin/sh
+# bbyu-plugin-launcher
+#
+# Runs bbyu for the plugin, so that installing the plugin is all it takes.
+# It uses, in this order:
+#   1. BBYU_BIN, when set;
+#   2. a bbyu on PATH that is not a copy of this launcher;
+#   3. the executable this launcher fetched earlier for its version;
+#   4. the one mise installed (`mise use github:KoushikDasika/BobsYourUncle`),
+#      which a harness's hook may not have on its PATH;
+#   5. a download of that version from the GitHub release, checked against the
+#      release's SHA256SUMS.
+# BBYU_NO_DOWNLOAD=1 turns step 5 off. BBYU_EXE_DIR names where to keep the
+# executable. A hook never waits for a download and never fails: with no
+# executable, session-start starts the download in the background and says so,
+# and every other hook does nothing.
+
+VERSION=0.1.0
+REPO=KoushikDasika/BobsYourUncle
+BASE_URL=${BBYU_RELEASE_BASE:-https://github.com/$REPO/releases/download}
+MARK=bbyu-plugin-launcher
+WAIT_SECONDS=${BBYU_FETCH_WAIT:-300}
+
+self=$0
+self_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" 2>/dev/null && pwd -P)
+
+say() { printf 'bbyu: %s\n' "$*" >&2; }
+
+# The hook event, when this is `bbyu harness hook <event>`, or the old spelling without `harness`.
+is_hook=''
+event=''
+case "${1-} ${2-}" in
+  'harness hook') is_hook=1 event=${3-} ;;
+  'hook '*) is_hook=1 event=${2-} ;;
+esac
+
+# What a hook prints is read by the agent: one line, on stdout, at session start only.
+hook_line() {
+  if [ "$event" = session-start ]; then printf 'bbyu: %s\n' "$*"; fi
+}
+
+# Whether a file is a copy of this launcher (another version of the plugin on PATH).
+is_launcher() { dd if="$1" bs=256 count=1 2>/dev/null | LC_ALL=C grep -q "$MARK"; }
+
+on_path() {
+  IFS=:
+  set -f
+  for dir in $PATH; do
+    [ -n "$dir" ] || continue
+    candidate=$dir/bbyu
+    [ -f "$candidate" ] && [ -x "$candidate" ] || continue
+    real=$(CDPATH='' cd -- "$dir" 2>/dev/null && pwd -P) || continue
+    [ "$real" = "$self_dir" ] && continue
+    is_launcher "$candidate" && continue
+    printf '%s\n' "$candidate"
+    return 0
+  done
+  return 1
+}
+
+# Where a fetched executable may be: one line each, first choice first.
+bases() {
+  [ -n "${BBYU_EXE_DIR-}" ] && printf '%s\n' "$BBYU_EXE_DIR"
+  [ -n "${HOME-}" ] && printf '%s\n' "$HOME/.local/share/bbyu/exe"
+  [ -n "${CLAUDE_PLUGIN_DATA-}" ] && printf '%s\n' "$CLAUDE_PLUGIN_DATA/exe"
+  return 0
+}
+
+fetched() {
+  bases | while IFS= read -r base; do
+    if [ -x "$base/$VERSION/bbyu" ]; then
+      printf '%s\n' "$base/$VERSION/bbyu"
+      break
+    fi
+  done
+}
+
+# mise keeps `github:Owner/Repo` under installs/ in a folder named after it in
+# kebab case. Letters only are compared, so the exact spelling does not matter.
+# This launcher's version comes first, then the newest mise has.
+from_mise() {
+  data=${MISE_DATA_DIR:-${XDG_DATA_HOME:-${HOME-}/.local/share}/mise}
+  want=$(printf 'github%s' "$REPO" | LC_ALL=C tr -cd '[:alnum:]' | LC_ALL=C tr '[:upper:]' '[:lower:]')
+  for dir in "$data"/installs/github-*; do
+    [ -d "$dir" ] || continue
+    name=$(printf '%s' "${dir##*/}" | LC_ALL=C tr -cd '[:alnum:]' | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    [ "$name" = "$want" ] || continue
+    for candidate in "$dir/$VERSION/bbyu" "$dir/$VERSION/bin/bbyu" "$dir/latest/bbyu" "$dir/latest/bin/bbyu"; do
+      if [ -f "$candidate" ] && [ -x "$candidate" ] && ! is_launcher "$candidate"; then
+        printf '%s\n' "$candidate"
+        return 0
+      fi
+    done
+  done
+  return 1
+}
+
+# Sets os and arch to the words the release uses. 1: no build for this machine. 2: musl.
+platform() {
+  case $(uname -s 2>/dev/null) in
+    Linux) os=linux ;;
+    Darwin) os=darwin ;;
+    *) return 1 ;;
+  esac
+  case $(uname -m 2>/dev/null) in
+    x86_64 | amd64) arch=x64 ;;
+    aarch64 | arm64) arch=arm64 ;;
+    *) return 1 ;;
+  esac
+  # A translated shell on Apple silicon still wants the native build.
+  if [ "$os" = darwin ] && [ "$arch" = x64 ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then arch=arm64; fi
+  if [ "$os" = linux ] && ldd --version 2>&1 | grep -qi musl; then return 2; fi
+  return 0
+}
+
+download() {
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --retry 2 --connect-timeout 15 -o "$2" "$1"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q -O "$2" "$1"
+  else
+    say 'downloading needs curl or wget'
+    return 1
+  fi
+}
+
+sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{ print $1 }'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{ print $1 }'
+  elif command -v openssl >/dev/null 2>&1; then
+    openssl dgst -sha256 "$1" | awk '{ print $NF }'
+  else
+    return 1
+  fi
+}
+
+# Fetch, check and place the executable under one base. Another process doing
+# the same holds a lock; this one waits for its result.
+install_into() {
+  base=$1
+  dest=$base/$VERSION
+  mkdir -p "$base" 2>/dev/null || return 1
+  [ -w "$base" ] || return 1
+  lock=$base/.lock-$VERSION
+  waited=0
+  until mkdir "$lock" 2>/dev/null; do
+    [ -x "$dest/bbyu" ] && return 0
+    holder=$(cat "$lock/pid" 2>/dev/null)
+    if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
+      rm -rf "$lock"
+      continue
+    fi
+    # A holder that died before it wrote its pid.
+    if [ -z "$holder" ] && [ "$waited" -ge 5 ]; then
+      rm -rf "$lock"
+      continue
+    fi
+    [ "$waited" -ge "$WAIT_SECONDS" ] && return 1
+    sleep 1
+    waited=$((waited + 1))
+  done
+  printf '%s\n' "$$" >"$lock/pid"
+  tmp=$(mktemp -d "$base/.fetch.XXXXXX") || {
+    rm -rf "$lock"
+    return 1
+  }
+  trap 'rm -rf "$tmp" "$lock"' EXIT
+  trap 'exit 1' INT TERM HUP
+
+  status=1
+  asset=bbyu-$VERSION-$os-$arch.tar.gz
+  if [ -x "$dest/bbyu" ]; then
+    status=0
+  elif ! download "$BASE_URL/v$VERSION/$asset" "$tmp/$asset"; then
+    say "could not download $BASE_URL/v$VERSION/$asset"
+  elif ! download "$BASE_URL/v$VERSION/SHA256SUMS" "$tmp/SHA256SUMS"; then
+    say "could not download the checksums for v$VERSION"
+  else
+    want=$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1; exit }' "$tmp/SHA256SUMS")
+    got=$(sha256 "$tmp/$asset")
+    if [ -z "$got" ]; then
+      say 'checking the download needs sha256sum, shasum or openssl'
+    elif [ -z "$want" ] || [ "$want" != "$got" ]; then
+      say "the checksum of $asset does not match the release; nothing was installed"
+    elif ! { mkdir "$tmp/x" && tar -xzf "$tmp/$asset" -C "$tmp/x" && [ -f "$tmp/x/bbyu" ]; }; then
+      say "could not unpack $asset"
+    else
+      chmod 755 "$tmp/x/bbyu"
+      if [ "$("$tmp/x/bbyu" --version 2>/dev/null)" != "$VERSION" ]; then
+        say "the executable for $os-$arch does not run on this machine"
+      else
+        rm -rf "$dest"
+        mv "$tmp/x" "$dest" 2>/dev/null
+        [ -x "$dest/bbyu" ] && status=0
+      fi
+    fi
+  fi
+  rm -rf "$tmp" "$lock"
+  trap - EXIT INT TERM HUP
+  return "$status"
+}
+
+# Fetch into the first base that can be written. Prints why not, when it cannot.
+fetch() {
+  if [ "${BBYU_NO_DOWNLOAD-}" = 1 ]; then
+    why='downloads are off (BBYU_NO_DOWNLOAD=1)'
+    return 1
+  fi
+  platform
+  case $? in
+    1)
+      why="there is no prebuilt bbyu for $(uname -s 2>/dev/null) $(uname -m 2>/dev/null)"
+      return 1
+      ;;
+    2)
+      why='there is no prebuilt bbyu for musl libc'
+      return 1
+      ;;
+  esac
+  why="the download of bbyu $VERSION failed"
+  bases | {
+    while IFS= read -r base; do
+      install_into "$base" && exit 0
+    done
+    exit 1
+  }
+}
+
+how='put a bbyu on PATH or set BBYU_BIN (https://github.com/'$REPO'#install)'
+
+# The background fetch that a session-start hook starts.
+if [ "${1-}" = --bbyu-fetch ]; then
+  [ -n "$(fetched)" ] && exit 0
+  fetch
+  exit $?
+fi
+
+# 1. The executable the user named.
+if [ -n "${BBYU_BIN-}" ]; then
+  if [ -x "$BBYU_BIN" ]; then exec "$BBYU_BIN" "$@"; fi
+  say "BBYU_BIN ($BBYU_BIN) is not an executable file"
+  hook_line "BBYU_BIN ($BBYU_BIN) is not an executable file, so its checks are off."
+  [ -n "$is_hook" ] && exit 0
+  exit 127
+fi
+
+# 2. A bbyu the user installed.
+if found=$(on_path); then exec "$found" "$@"; fi
+
+# 3. The one fetched earlier.
+found=$(fetched)
+if [ -n "$found" ]; then exec "$found" "$@"; fi
+
+# 4. The one mise installed.
+if found=$(from_mise); then exec "$found" "$@"; fi
+
+# 5. A hook starts the fetch and returns; anything else waits for it.
+if [ -n "$is_hook" ]; then
+  if [ "$event" = session-start ]; then
+    if [ "${BBYU_NO_DOWNLOAD-}" = 1 ] || ! platform; then
+      fetch
+      hook_line "its executable is not installed, and $why. To turn its checks on, $how."
+    else
+      if command -v setsid >/dev/null 2>&1; then
+        (setsid nohup sh "$self" --bbyu-fetch >/dev/null 2>&1 </dev/null &)
+      else
+        (nohup sh "$self" --bbyu-fetch >/dev/null 2>&1 </dev/null &)
+      fi
+      hook_line "fetching its executable for first use (version $VERSION, once). Its checks start when that finishes."
+    fi
+  fi
+  exit 0
+fi
+
+say "fetching the bbyu $VERSION executable (once)"
+if fetch; then
+  found=$(fetched)
+  if [ -n "$found" ]; then exec "$found" "$@"; fi
+fi
+say "$why. To use bbyu, $how."
+exit 127

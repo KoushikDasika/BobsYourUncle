@@ -157,6 +157,32 @@ export function claudeHooks(argv: string[], harness: Harness = 'claude'): HookGr
   )
 }
 
+/**
+ * How the plugin's own files reach bbyu: through `plugins/claude/bin/bbyu`,
+ * which runs a bbyu from PATH or fetches the released executable. So a person
+ * who installs the plugin needs nothing else. `sh` is named, so the file's
+ * mode does not matter; the placeholder is filled in by Claude Code and is an
+ * environment variable in HoorayHarness.
+ */
+export const PLUGIN_LAUNCHER = '${CLAUDE_PLUGIN_ROOT}/bin/bbyu'
+
+/** The plugin's hooks, in shell form (the one form every loader of the plugin expands the placeholder in). */
+export function pluginHooks(): HookGroups {
+  return Object.fromEntries(
+    CLAUDE_EVENTS.map(([name, matcher, event, timeout]) => [name, [{ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command: `sh "${PLUGIN_LAUNCHER}" ${[...HOOK_WORDS, event, '--harness', 'claude'].join(' ')}`, timeout }] }]]),
+  )
+}
+
+/** The plugin's `.mcp.json`. */
+export function pluginMcp(): { mcpServers: Record<string, { command: string; args: string[] }> } {
+  return { mcpServers: { bbyu: { command: 'sh', args: [PLUGIN_LAUNCHER, ...MCP_WORDS] } } }
+}
+
+/** What puts bbyu on a mise toolchain, which is what HoorayHarness mounts in its sandbox. */
+/** The GitHub repository: the plugin marketplace, the releases, and the mise tool. */
+export const GITHUB_REPO = 'KoushikDasika/BobsYourUncle'
+export const MISE_TOOL = `github:${GITHUB_REPO}`
+
 /** Codex hooks: shell-form commands in `.codex/hooks.json`. */
 export function codexHooks(argv: string[]): HookGroups {
   const events: [string, string | undefined, Event, number][] = [
@@ -366,9 +392,11 @@ function installGrok(w: Writer, argv: string[]): void {
 }
 
 function installHooray(w: Writer, opts: InstallOptions, manifest: Manifest): void {
-  w.lines.push(`HoorayHarness loads the Claude plugin at ${PLUGIN_DIR}:`)
-  w.lines.push(`  mix hooray.plugin marketplace add ${PKG_ROOT}`)
-  w.lines.push(`  mix hooray.plugin install bbyu@${MARKETPLACE} --yes`)
+  w.lines.push(`HoorayHarness loads the Claude plugin as it is (in a checkout of the harness, \`mix hooray.plugin\` for \`hooray plugin\`):`)
+  w.lines.push(`  hooray plugin marketplace add ${GITHUB_REPO}        # or this copy: ${PKG_ROOT}`)
+  w.lines.push(`  hooray plugin install bbyu@${MARKETPLACE} --yes`)
+  w.lines.push(`agents' commands and the gate run in the harness's sandbox, which sees the mise toolchain and not your PATH:`)
+  w.lines.push(`  mise use ${MISE_TOOL}        # adds bbyu to this project's mise.toml and installs it`)
   const rel = 'hooray.json'
   const cfg = readJson(path.join(w.root, rel))
   const verify = (cfg.verify && typeof cfg.verify === 'object' ? cfg.verify : {}) as { commands?: unknown }

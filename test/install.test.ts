@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { HARNESSES } from '../src/cli/hook.js'
-import { AGENTS_SECTION, claudeHooks, install, isBbyuHook, PLUGIN_DIR, setBlock, uninstall, VERIFY_LINE } from '../src/cli/install.js'
+import { AGENTS_SECTION, claudeHooks, install, isBbyuHook, GITHUB_REPO, MISE_TOOL, PLUGIN_DIR, pluginHooks, pluginMcp, setBlock, uninstall, VERIFY_LINE } from '../src/cli/install.js'
 import { TOOLS } from '../src/mcp/server.js'
 import { bbyu } from './helpers/cli.js'
 import { tempDir, tempRepo } from './helpers/tmp.js'
@@ -145,7 +145,10 @@ describe('bbyu install and uninstall', () => {
     const config = JSON.stringify({ verify: { commands: ['mix test {test_files}'], e2e_gate: true } }, null, 2) + '\n'
     write(root, { 'hooray.json': config })
     const dry = await bbyu(root, 'install', 'hooray')
-    expect(dry.stdout).toContain(`mix hooray.plugin install bbyu@bobsyouruncle --yes\nadd \`${VERIFY_LINE}\` to hooray.json verify.commands (or re-run with --write)\n`)
+    expect(dry.stdout).toContain(`  hooray plugin marketplace add ${GITHUB_REPO} `)
+    expect(dry.stdout).toContain('  hooray plugin install bbyu@bobsyouruncle --yes\n')
+    expect(dry.stdout).toContain(`  mise use ${MISE_TOOL} `)
+    expect(dry.stdout).toContain(`\nadd \`${VERIFY_LINE}\` to hooray.json verify.commands (or re-run with --write)\n`)
     expect(readFileSync(path.join(root, 'hooray.json'), 'utf8')).toBe(config)
     await bbyu(root, 'install', 'hooray', '--write')
     const once = readFileSync(path.join(root, 'hooray.json'), 'utf8')
@@ -175,10 +178,20 @@ describe('bbyu install and uninstall', () => {
 })
 
 describe('the Claude plugin directory', () => {
-  it('runs the same exec-form hooks as `bbyu install claude`, serves the MCP server and ships a skill', () => {
+  it('runs the hooks of `bbyu install claude` through its own launcher, serves the MCP server and ships a skill', () => {
     const hooks = JSON.parse(readFileSync(path.join(PLUGIN_DIR, 'hooks/hooks.json'), 'utf8'))
-    expect(hooks.hooks).toEqual(claudeHooks(['bbyu']))
-    expect(JSON.parse(readFileSync(path.join(PLUGIN_DIR, '.mcp.json'), 'utf8'))).toEqual({ mcpServers: { bbyu: { command: 'bbyu', args: ['harness', 'mcp'] } } })
+    expect(hooks.hooks).toEqual(pluginHooks())
+    // The same events, matchers and timeouts as the hooks `install` writes, and each one is recognised as ours.
+    const installed = claudeHooks(['bbyu'])
+    expect(Object.keys(hooks.hooks)).toEqual(Object.keys(installed))
+    for (const [event, groups] of Object.entries(pluginHooks())) {
+      expect(groups.map((g) => [g.matcher, g.hooks[0]!.timeout])).toEqual(installed[event]!.map((g) => [g.matcher, g.hooks[0]!.timeout]))
+      expect(groups[0]!.hooks[0]!.command).toMatch(/^sh "\$\{CLAUDE_PLUGIN_ROOT\}\/bin\/bbyu" harness hook [a-z-]+ --harness claude$/)
+      expect(isBbyuHook(groups[0]!.hooks[0])).toBe(true)
+    }
+    expect(JSON.parse(readFileSync(path.join(PLUGIN_DIR, '.mcp.json'), 'utf8'))).toEqual(pluginMcp())
+    expect(pluginMcp()).toEqual({ mcpServers: { bbyu: { command: 'sh', args: ['${CLAUDE_PLUGIN_ROOT}/bin/bbyu', 'harness', 'mcp'] } } })
+    expect(existsSync(path.join(PLUGIN_DIR, 'bin/bbyu'))).toBe(true)
     expect(JSON.parse(readFileSync(path.join(PLUGIN_DIR, '.claude-plugin/plugin.json'), 'utf8')).name).toBe('bbyu')
     const skill = readFileSync(path.join(PLUGIN_DIR, 'skills/bbyu/SKILL.md'), 'utf8')
     expect(skill).toMatch(/^---\nname: bbyu\ndescription: .+\n---\n/)

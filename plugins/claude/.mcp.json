@@ -1,1 +1,1 @@
-{ "mcpServers": { "bbyu": { "command": "bbyu", "args": ["harness", "mcp"] } } }
+{ "mcpServers": { "bbyu": { "command": "sh", "args": ["${CLAUDE_PLUGIN_ROOT}/bin/bbyu", "harness", "mcp"] } } }

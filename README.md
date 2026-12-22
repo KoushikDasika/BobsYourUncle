@@ -80,14 +80,60 @@ did the suite get faster while catching the same bugs?
 A mutation run alone is the right choice when the only question is how strong
 the tests are today.
 
-## Quick start
+## Install
 
-Node 26 and pnpm to build. The build is one executable that needs neither.
+**Claude Code.** Install the plugin. Nothing else is needed:
+
+```text
+/plugin marketplace add KoushikDasika/BobsYourUncle
+/plugin install bbyu@bobsyouruncle
+```
+
+The plugin carries a small launcher (`plugins/claude/bin/bbyu`). On first use it
+downloads the bbyu executable for your machine from this repo's
+[releases](https://github.com/KoushikDasika/BobsYourUncle/releases), checks its
+SHA-256 against the release's `SHA256SUMS`, and keeps it in
+`~/.local/share/bbyu/exe/`. The first session says it is fetching; the hooks, the
+MCP tools and `bbyu` in Claude's shell work once that finishes. There are builds
+for Linux and macOS, on x64 and arm64. A bbyu already on your `PATH` is used
+instead, `BBYU_BIN` names one, and `BBYU_NO_DOWNLOAD=1` turns the download off.
+
+**Your own shell, and CI.** With [mise](https://mise.jdx.dev):
 
 ```sh
-pnpm install && pnpm build                    # writes dist/bbyu
-cp dist/bbyu ~/.local/bin/                    # or anywhere on your PATH
+mise use -g github:KoushikDasika/BobsYourUncle    # or without -g, to pin it in a project's mise.toml
+```
 
+Or unpack `bbyu-<version>-<os>-<arch>.tar.gz` from a release and put `bbyu` on
+your `PATH`. It is one file, with no Node to install.
+
+**HoorayHarness.** Two steps, because agents' commands and the gate run in the
+harness's sandbox, which sees mise's tools and not your `PATH`:
+
+```sh
+mise use github:KoushikDasika/BobsYourUncle       # in the project: pins bbyu in mise.toml and installs it
+hooray plugin marketplace add KoushikDasika/BobsYourUncle
+hooray plugin install bbyu@bobsyouruncle
+```
+
+The plugin's hooks and MCP server find the bbyu that mise installed.
+`bbyu harness install hooray` prints the gate lines for `hooray.json`.
+
+**Codex, OpenCode, Grok Build.** Install bbyu as for your own shell, then run
+`bbyu harness install <harness> --write` in the project ([docs/HARNESSES.md](docs/HARNESSES.md)).
+
+**From source.** Node 26 and pnpm:
+
+```sh
+pnpm install && pnpm build                    # writes dist/bbyu, for the platform it was built on
+cp dist/bbyu ~/.local/bin/                    # or anywhere on your PATH
+```
+
+From a checkout, without building, `node bin/bbyu.js` runs the same thing on Node 26.
+
+## Quick start
+
+```sh
 cd ~/code/your-repo
 bbyu triage                                   # first look: suites, cost, risk, what to run next
 bbyu repo init                                # write bbyu.config.yaml from what triage found
@@ -96,9 +142,6 @@ bbyu lint                                     # findings in the test code
 bbyu ab --suite unit --a HEAD --b WORKTREE    # is my change faster at the same quality?
 bbyu check --new                              # the gate: exit 1 on new high or medium findings
 ```
-
-The executable is for the platform it was built on. From a checkout, without
-building, `node bin/bbyu.js` runs the same thing on Node 26.
 
 `bbyu triage` needs no config and starts no test. State lives in `.bbyu/`
 (git-ignored; `bbyu repo init` and `bbyu triage` add it to `.git/info/exclude`).
