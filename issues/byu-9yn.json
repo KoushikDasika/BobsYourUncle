@@ -2,13 +2,14 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-22T17:42:51Z",
   "created": "2026-12-22T17:36:30Z",
   "description": "### Why\nReview feedback (2026-12-22), checked against the code and by simulation:\n- Nothing measures how often the verdict is wrong. Simulated: at 3 pairs the 95% interval covers the truth about 75% of the time and identical arms are called faster in up to 5.6% of experiments; at 5 pairs coverage is 93 to 94% and a false faster is at most 1%.\n- bootstrapRatioOfMedians takes a zero or negative duration.\n- F is a set difference: a test flaky in B and quiet in A by luck is a regression, and two repetitions count as measured (floor 77.6%).\nCloses byu-b7j.\n\n### What\n- A faster or not-faster verdict needs 5 paired repetitions; fewer is inconclusive.\n- Durations must be positive.\n- F is measured from 5 repetitions per arm. A test seen flaky in B only is a loss when B fails significantly more than A (Fisher, one-sided, 0.05), else the verdict is inconclusive and says what would tell.\n- A seeded simulation in the test suite: false faster on identical arms, one-sided error and coverage of the interval, and false flake regressions, each under several noise models.\n- Tests that a B which deletes or renames the killing test is judged by K.\n\n### Acceptance\nThe calibration test states the measured rates; docs say them.",
   "id": "byu-9yn",
   "labels": [],
   "priority": 0,
-  "status": "open",
+  "status": "closed",
   "title": "ab: verdicts with a measured error rate: minimum pairs, F as a test, calibration by simulation",
   "type": "bug",
-  "updated_at": "2026-12-22T17:36:30Z"
+  "updated_at": "2026-12-22T17:42:51Z"
 }
