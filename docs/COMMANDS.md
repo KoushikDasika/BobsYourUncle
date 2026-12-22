@@ -280,6 +280,38 @@ A finding is one rule in one file; its value is the number of diagnostics.
 `scan` records findings, `baseline` marks them known, and `check --new` fails
 only on new or worse high and medium ones.
 
+### The gate: `bbyu check --base <ref>`
+
+```sh
+bbyu check --base origin/main
+```
+
+It compares the working tree, uncommitted edits included, with the merge base
+of `HEAD` and the ref, and exits 1 on the high or medium findings the branch
+added or made worse on the test files it touched. Findings the base already
+had are never the branch's, however many there are, and what the default
+branch gained since the fork is not either.
+
+- It reads git alone: no `.bbyu` store is read or written. The answer is the
+  same in a fresh clone, a linked worktree, CI, and a sandbox with no network
+  and a scratch home.
+- Exit 2, never 0, when it cannot compare: the ref is not in the checkout, or a
+  shallow clone hides the common ancestor (`git fetch --unshallow`, or
+  `fetch-depth: 0` in CI).
+- Weakened tests (the table under [`bbyu change diff`](#bbyu-change-diff)) are
+  listed and do not fail it. `--weakened` makes the high and medium ones fail
+  it too. It is opt-in because there is no way yet to accept a justified one:
+  a test deliberately loosened would block the branch.
+- `--json` prints `{ ok, base, commit, tests, findings, weakened, weakenedBlocks }`.
+- A suppression (`# bbyu:allow <rule> <reason>`) in the test file is how a
+  finding is accepted: an ack lives in the store, which a fresh checkout lacks.
+
+`bbyu check --new` is new since the stored baseline (`bbyu finding baseline`).
+The baseline lives in `.bbyu/`, which git ignores, so a fresh clone or worktree
+has none: there `--new` compares with the default branch (`origin/HEAD`, else
+`origin/main`, `origin/master`, `main`, `master`) the way `--base` does, and
+says so. `bbyu check` with neither fails on every open high or medium finding.
+
 ### Native linters as sources
 
 Where a project already runs Credo, ESLint or Biome, bbyu reads their JSON and
@@ -538,7 +570,7 @@ Every adapter calls the same contract,
 | prompt-submit | Delivers what the background guard and the turn-end hunt found |
 | turn-end | Snapshots the working tree. When the turn changed test files of a suite that can run single files, starts one background `bbyu flake hunt` of them within `flake.hook_budget_s` (60 s); classed flakes come with the next prompt, at most three lines, each with the class, the repro id and the fix. Above `ab.max_load`, or while another bbyu process holds the suite, no hunt starts and the next prompt says why in one line |
 
-The hook is report-only and always exits 0. Blocking belongs to `bbyu check --new` in a gate.
+The hook is report-only and always exits 0. Blocking belongs to `bbyu check --base <ref>` in a gate.
 
 | Harness | `bbyu harness install …` writes |
 |---|---|
@@ -546,7 +578,7 @@ The hook is report-only and always exits 0. Blocking belongs to `bbyu check --ne
 | `codex` | `.codex/hooks.json`, the MCP server in `.codex/config.toml`, an `AGENTS.md` section. Trust the hooks once with `/hooks` |
 | `opencode` | A plugin under `.opencode/plugins/bbyu/` |
 | `grok` | `.grok/hooks/bbyu.json`, `.grok/rules/bbyu.md`, the MCP server in `.grok/config.toml`. Trust the folder with `/hooks-trust` |
-| `hooray` | Nothing by default. It prints how to enable the Claude plugin in HoorayHarness and the `bbyu check --new` line for `hooray.json` `verify.commands`; `--write` adds that line |
+| `hooray` | Nothing by default. It prints how to enable the Claude plugin in HoorayHarness and the gate line for `hooray.json` `verify.commands` (`bbyu check --base origin/main`, or the project's own default branch); `--write` adds that line, and replaces the old `bbyu check --new`, which called the whole backlog new in a work run's fresh worktree |
 
 A local install (the default) adds its files to `.git/info/exclude` and never
 edits a file git tracks. `--shared` writes the team files instead: for

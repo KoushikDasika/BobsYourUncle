@@ -1,0 +1,87 @@
+# Builds the standalone bbyu on each platform and attaches the archives to the
+# GitHub release for a v* tag. The plugin's launcher (plugins/claude/bin/bbyu)
+# and mise (`github:KoushikDasika/BobsYourUncle`) both download from there.
+#
+# To release: bump the version in package.json, plugins/claude/.claude-plugin/plugin.json
+# and plugins/claude/bin/bbyu (test/launcher.test.ts keeps them equal), commit,
+# then `git tag vX.Y.Z && git push origin vX.Y.Z`.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: An existing tag to build and release, for example v0.1.0
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    name: build ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, target: linux-x64 }
+          - { runner: ubuntu-24.04-arm, target: linux-arm64 }
+          - { runner: macos-15, target: darwin-arm64 }
+          # Intel Macs: the release goes out without this one if no runner builds it.
+          - { runner: macos-15-intel, target: darwin-x64, optional: true }
+    runs-on: ${{ matrix.runner }}
+    continue-on-error: ${{ matrix.optional == true }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: pnpm/action-setup@v4
+      # The Node that mise.toml pins: the executable is that Node with bbyu inside.
+      - id: tools
+        run: echo "node=$(sed -n 's/^node = "\(.*\)"/\1/p' mise.toml)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.tools.outputs.node }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: node scripts/package-release.mjs --out release --tag "$TAG" --expect ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bbyu-${{ matrix.target }}
+          path: release/*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - name: Checksums
+        working-directory: release
+        run: |
+          cat ./*.sha256 > SHA256SUMS
+          rm ./*.sha256
+          for target in linux-x64 linux-arm64 darwin-arm64; do
+            ls bbyu-*-"$target".tar.gz
+          done
+          sha256sum --check SHA256SUMS
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --title "bbyu $TAG" --generate-notes --verify-tag
+          fi

@@ -178,7 +178,12 @@ describe('bbyu triage on a repository it has never seen', () => {
     mkdirSync(path.join(root, '_build/test'), { recursive: true })
     writeFileSync(path.join(root, '_build/test/junit.xml'), JUNIT)
     writeFileSync(path.join(root, 'Cargo.toml'), '[package]\n')
-    const text = (await bbyu(root, 'triage')).stdout
+    // The matrix says whether the suite's tool is installed: a mix of the test's own, so it reads the same on any machine.
+    const bin = tempDir('bbyu-triage-bin-')
+    writeFileSync(path.join(bin, 'mix'), '#!/bin/sh\n', { mode: 0o755 })
+    const path0 = process.env.PATH
+    process.env.PATH = `${bin}${path.delimiter}${path0}`
+    const text = await bbyu(root, 'triage').then((r) => r.stdout).finally(() => (process.env.PATH = path0))
     const heads = text.split('\n').filter((l) => /^\d\. /.test(l))
     expect(heads).toEqual(['1. What bbyu found', '2. What bbyu can do here', '3. Where the time and the risk probably are', '4. What to run next', '5. What bbyu could not do here (bbyu gap list)'])
     const parts = text.split(/\n(?=\d\. )/).slice(1)

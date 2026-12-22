@@ -806,6 +806,7 @@ Epic `byu-2ef`. `bw show byu-2ef` lists the children and what blocks what.
 | `bbyu triage`: first contact with a new repository | `byu-2ef.35` |
 | `bbyu gap report`: standard issue and issue forms | `byu-2ef.36` |
 | Group the CLI under nine nouns (section 15) | `byu-2ef.37` |
+| The plugin brings its own bbyu: launcher, release binaries, mise install | `byu-2ef.39` |
 
 Two tracks can run side by side after `.1`: the experiment track
 (`.2` → `.3` → `.4` → `.5`) and the guard track (`.8` → `.9`, `.10`).
