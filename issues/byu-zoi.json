@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-22T17:51:44Z",
+  "description": "### Why\nThe first CI runs (2026-12-22) failed four tests that pass on the developer's machine: three install tests passed only because a personal global gitignore hides .claude/settings.local.json, and a triage test only because mix is on the PATH.\n\n### What\n- The test run is cut off from the developer's git config (global, system and the XDG ignore file).\n- The install test compares git status before and after the install.\n- The triage test puts its own mix on the PATH.\n\n### Acceptance\nCI is green on main.",
+  "id": "byu-zoi",
+  "labels": [],
+  "priority": 1,
+  "status": "open",
+  "title": "Tests pass on a clean machine: no reliance on the developer's git config or installed tools",
+  "type": "bug",
+  "updated_at": "2026-12-22T17:51:44Z"
+}
