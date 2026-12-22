@@ -18,8 +18,7 @@ export interface Check {
 }
 
 export function nodeVersionOk(version = process.versions.node): boolean {
-  const [maj, min] = version.split('.').map(Number)
-  return maj > 22 || (maj === 22 && min >= 5)
+  return Number(version.split('.')[0]) >= 26
 }
 
 /** What the load sampler can read here (docs/FLAKINESS.md 14.1); a metric it cannot read is `not measured`, never a failure. */
@@ -59,7 +58,7 @@ function gapChecks(gaps: readonly { kind: string; count: number }[]): Check[] {
 
 export function doctor(root: string, which?: (tool: string) => string | null): Check[] {
   const checks: Check[] = []
-  checks.push({ name: 'node', ok: nodeVersionOk(), detail: `${process.versions.node} (needs >= 22.5 for node:sqlite)` })
+  checks.push({ name: 'node', ok: nodeVersionOk(), detail: `${process.versions.node} (needs 26 or later)` })
 
   let loaded: LoadedConfig | null = null
   try {

@@ -2,7 +2,7 @@
 // Build bbyu as one executable: Node itself, bbyu's code as one bundle, and
 // bbyu's own files (src/core/own.ts unpacks them on first run). Run after tsc:
 //   node scripts/build-exe.mjs [--out <file>]
-// Needs a Node with `--build-sea` (25.5 or later); the executable is for the
+// Needs Node 26 (`node --build-sea`); the executable is for the
 // platform it is built on.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -23,7 +23,7 @@ const fail = (text) => {
 }
 
 if (!spawnSync(process.execPath, ['--help'], { encoding: 'utf8' }).stdout.includes('--build-sea')) {
-  fail(`Node ${process.versions.node} cannot build a single executable (needs 25.5 or later). bbyu still runs as \`node bin/bbyu.js\`.`)
+  fail(`Node ${process.versions.node} cannot build a single executable: bbyu needs Node 26 (mise.toml pins it).`)
 }
 if (!existsSync(at('dist/cli/exe.js'))) fail('dist/cli/exe.js is missing: run tsc first (pnpm build does)')
 

@@ -18,7 +18,7 @@ interface Sea {
   getAsset(key: string, encoding: string): string
 }
 
-/** `node:sea`, where this Node has it (22.5 has not). */
+/** `node:sea`, where this Node has it. */
 function sea(): Sea | null {
   try {
     return createRequire(path.join(process.cwd(), 'x'))('node:sea') as Sea

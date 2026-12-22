@@ -15,7 +15,7 @@
     "bbyu": "./bin/bbyu.js"
   },
   "engines": {
-    "node": ">=22.5"
+    "node": ">=26"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/build-exe.mjs",

@@ -1,6 +1,6 @@
 # The BobsYourUncle toolchain: `mise trust && mise install` at the repo root.
-# Keep pnpm in step with "packageManager" in package.json, node within
-# "engines". worktrunk (`wt`) makes the work loop's worktrees.
+# Node 26 is the one supported version: "engines" in package.json, the README
+# and CI say the same. Keep pnpm in step with "packageManager". worktrunk (`wt`) makes the work loop's worktrees.
 [tools]
 node = "26.14.0"
 pnpm = "12.26.0"

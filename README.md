@@ -97,8 +97,8 @@ bbyu ab --suite unit --a HEAD --b WORKTREE    # is my change faster at the same 
 bbyu check --new                              # the gate: exit 1 on new high or medium findings
 ```
 
-The executable is for the platform it was built on. On Node 22.5 to 25, which
-cannot build one, run `node bin/bbyu.js` instead.
+The executable is for the platform it was built on. From a checkout, without
+building, `node bin/bbyu.js` runs the same thing on Node 26.
 
 `bbyu triage` needs no config and starts no test. State lives in `.bbyu/`
 (git-ignored; `bbyu repo init` and `bbyu triage` add it to `.git/info/exclude`).

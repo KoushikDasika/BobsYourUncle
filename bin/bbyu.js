@@ -6,9 +6,9 @@ process.emitWarning = function (w, ...rest) {
   if (msg && /SQLite/.test(msg)) return
   return emit.call(process, w, ...rest)
 }
-const [maj, min] = process.versions.node.split('.').map(Number)
-if (maj < 22 || (maj === 22 && min < 5)) {
-  process.stderr.write(`bbyu needs Node >= 22.5 (built-in node:sqlite); this is ${process.versions.node}\n`)
+const [maj] = process.versions.node.split('.').map(Number)
+if (maj < 26) {
+  process.stderr.write(`bbyu needs Node 26 or later; this is ${process.versions.node}\n`)
   process.exit(1)
 }
 const { main } = await import('../dist/cli/main.js')

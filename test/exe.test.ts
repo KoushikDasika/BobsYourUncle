@@ -6,7 +6,7 @@ import { tempDir } from './helpers/tmp.js'
 import { toyProject } from './helpers/toy.js'
 
 const REPO = path.join(import.meta.dirname, '..')
-// The executable is built by the Node that runs the tests, which must know how (25.5 or later).
+// The executable is built by the Node that runs the tests, which must know how (Node 26 does).
 const CAN_BUILD = spawnSync(process.execPath, ['--help'], { encoding: 'utf8' }).stdout.includes('--build-sea')
 
 describe.skipIf(!CAN_BUILD)('the single executable', () => {
