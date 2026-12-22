@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.TAG }}
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
       # The Node that mise.toml pins: the executable is that Node with bbyu inside.
       - id: tools
         run: echo "node=$(sed -n 's/^node = "\(.*\)"/\1/p' mise.toml)" >> "$GITHUB_OUTPUT"
