@@ -419,18 +419,55 @@ async function suiteExcludes(root: string, config: BbyuConfig): Promise<Set<stri
   return out
 }
 
-/** Diagnostics on the changed test files that the base version did not have. */
-async function newFindings(root: string, config: BbyuConfig, changes: TestFileChange[]): Promise<DiffFinding[]> {
+/** Diagnostics on the changed test files, each with the value the base version had for it; null when the base had none. */
+async function changedDiagnostics(root: string, config: BbyuConfig, changes: TestFileChange[]): Promise<{ d: Diagnostic; was: number | null }[]> {
   const after = new Map(changes.filter((c) => c.after).map((c) => [c.after!.path, c.after!.text]))
   const before = new Map(changes.filter((c) => c.before).map((c) => [c.before!.path, c.before!.text]))
   if (!after.size) return []
   const renamed = new Map(changes.filter((c) => c.before && c.after).map((c) => [c.before!.path, c.after!.path]))
   const subject = (d: Diagnostic, file: string) => d.subject.replace(`|${d.file}|`, `|${file}|`)
   const old = before.size ? (await lintProject(root, config, { sources: before })).diagnostics : []
-  const known = new Set(old.map((d) => subject(d, renamed.get(d.file) ?? d.file)))
-  return (await lintProject(root, config, { sources: after })).diagnostics
-    .filter((d) => !known.has(d.subject))
-    .map((d) => ({ rule: d.rule, file: d.file, line: d.start.line, column: d.start.column, level: d.level, severity: d.severity, message: d.message, fix: d.fix }))
+  const known = new Map<string, number>()
+  for (const d of old) known.set(subject(d, renamed.get(d.file) ?? d.file), d.value)
+  return (await lintProject(root, config, { sources: after })).diagnostics.map((d) => ({ d, was: known.get(d.subject) ?? null }))
+}
+
+const diffFinding = (d: Diagnostic): DiffFinding => ({ rule: d.rule, file: d.file, line: d.start.line, column: d.start.column, level: d.level, severity: d.severity, message: d.message, fix: d.fix })
+
+/** Diagnostics on the changed test files that the base version did not have. */
+async function newFindings(root: string, config: BbyuConfig, changes: TestFileChange[]): Promise<DiffFinding[]> {
+  return (await changedDiagnostics(root, config, changes)).filter((x) => x.was === null).map((x) => diffFinding(x.d))
+}
+
+/** A finding the change added, or one it made worse: `was` is the value it had at the base. */
+export interface GateFinding extends DiffFinding {
+  value: number
+  was: number | null
+}
+
+export interface GateResult {
+  /** The test files the change touched. */
+  tests: string[]
+  findings: GateFinding[]
+  weakened: WeakenedEvent[]
+}
+
+/**
+ * What a gate asks of a change, from `commit` to the working tree, with no
+ * store: the tier-0 findings it added or made worse on the test files it
+ * touched, and the tests it weakened. Findings the base already had are not
+ * the change's, however many there are.
+ */
+export async function gate(root: string, config: BbyuConfig, commit: string): Promise<GateResult> {
+  const s = split(root, config, commit)
+  const changes = await testChanges(root, commit, s)
+  try {
+    const events = weakened(changes, await suiteExcludes(root, config))
+    const found = (await changedDiagnostics(root, config, changes)).filter((x) => x.was === null || x.d.value > x.was)
+    return { tests: s.tests.map(pathOf).sort(), findings: found.map((x) => ({ ...diffFinding(x.d), value: x.d.value, was: x.was })), weakened: events }
+  } finally {
+    freeChanges(changes)
+  }
 }
 
 // ---------------------------------------------------------------- the ledger and the kill matrix

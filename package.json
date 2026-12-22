@@ -1,6 +1,6 @@
 {
   "name": "bobsyouruncle",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Test-suite evaluator: prove a suite got faster at the same quality, and guard new tests",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",

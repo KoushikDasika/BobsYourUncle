@@ -1,3 +1,4 @@
+import { upstreamDefault } from '../core/git.js'
 import { OWN_ROOT, SELF } from '../core/own.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -21,7 +22,17 @@ export const PKG_ROOT = OWN_ROOT
 export const BIN = path.join(PKG_ROOT, 'bin', 'bbyu.js')
 export const PLUGIN_DIR = path.join(PKG_ROOT, 'plugins', 'claude')
 export const MARKETPLACE = 'bobsyouruncle'
-export const VERIFY_LINE = 'bbyu check --new'
+/**
+ * The gate line for a project: what its branch added since the default branch,
+ * read from git alone. A work run's worktree and a CI checkout have no `.bbyu`
+ * store, so a line that needs a stored baseline cannot be a gate.
+ */
+export const verifyLine = (root: string): string => `bbyu check --base ${upstreamDefault(root) ?? 'origin/main'}`
+
+/** The gate line bbyu wrote before: with no stored baseline it called every old finding new. */
+export const OLD_VERIFY_LINE = 'bbyu check --new'
+
+const isVerifyLine = (c: unknown): boolean => typeof c === 'string' && /^bbyu check --base \S+$/.test(c)
 
 export interface InstallOptions {
   shared?: boolean
@@ -156,6 +167,32 @@ export function claudeHooks(argv: string[], harness: Harness = 'claude'): HookGr
     CLAUDE_EVENTS.map(([name, matcher, event, timeout]) => [name, [{ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command, args: [...rest, ...HOOK_WORDS, event, '--harness', harness], timeout }] }]]),
   )
 }
+
+/**
+ * How the plugin's own files reach bbyu: through `plugins/claude/bin/bbyu`,
+ * which runs a bbyu from PATH or fetches the released executable. So a person
+ * who installs the plugin needs nothing else. `sh` is named, so the file's
+ * mode does not matter; the placeholder is filled in by Claude Code and is an
+ * environment variable in HoorayHarness.
+ */
+export const PLUGIN_LAUNCHER = '${CLAUDE_PLUGIN_ROOT}/bin/bbyu'
+
+/** The plugin's hooks, in shell form (the one form every loader of the plugin expands the placeholder in). */
+export function pluginHooks(): HookGroups {
+  return Object.fromEntries(
+    CLAUDE_EVENTS.map(([name, matcher, event, timeout]) => [name, [{ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command: `sh "${PLUGIN_LAUNCHER}" ${[...HOOK_WORDS, event, '--harness', 'claude'].join(' ')}`, timeout }] }]]),
+  )
+}
+
+/** The plugin's `.mcp.json`. */
+export function pluginMcp(): { mcpServers: Record<string, { command: string; args: string[] }> } {
+  return { mcpServers: { bbyu: { command: 'sh', args: [PLUGIN_LAUNCHER, ...MCP_WORDS] } } }
+}
+
+/** What puts bbyu on a mise toolchain, which is what HoorayHarness mounts in its sandbox. */
+/** The GitHub repository: the plugin marketplace, the releases, and the mise tool. */
+export const GITHUB_REPO = 'KoushikDasika/BobsYourUncle'
+export const MISE_TOOL = `github:${GITHUB_REPO}`
 
 /** Codex hooks: shell-form commands in `.codex/hooks.json`. */
 export function codexHooks(argv: string[]): HookGroups {
@@ -366,21 +403,24 @@ function installGrok(w: Writer, argv: string[]): void {
 }
 
 function installHooray(w: Writer, opts: InstallOptions, manifest: Manifest): void {
-  w.lines.push(`HoorayHarness loads the Claude plugin at ${PLUGIN_DIR}:`)
-  w.lines.push(`  mix hooray.plugin marketplace add ${PKG_ROOT}`)
-  w.lines.push(`  mix hooray.plugin install bbyu@${MARKETPLACE} --yes`)
+  w.lines.push(`HoorayHarness loads the Claude plugin as it is (in a checkout of the harness, \`mix hooray.plugin\` for \`hooray plugin\`):`)
+  w.lines.push(`  hooray plugin marketplace add ${GITHUB_REPO}        # or this copy: ${PKG_ROOT}`)
+  w.lines.push(`  hooray plugin install bbyu@${MARKETPLACE} --yes`)
+  w.lines.push(`agents' commands and the gate run in the harness's sandbox, which sees the mise toolchain and not your PATH:`)
+  w.lines.push(`  mise use ${MISE_TOOL}        # adds bbyu to this project's mise.toml and installs it`)
   const rel = 'hooray.json'
   const cfg = readJson(path.join(w.root, rel))
   const verify = (cfg.verify && typeof cfg.verify === 'object' ? cfg.verify : {}) as { commands?: unknown }
-  const { rewritten, stale } = respelled(verify.commands, opts.current)
-  const has = rewritten.includes(VERIFY_LINE)
-  if (has) w.lines.push(`hooray.json verify.commands already runs \`${VERIFY_LINE}\``)
+  const line = verifyLine(w.root)
+  const { rewritten, stale } = respelled(verify.commands, opts.current, line)
+  const has = rewritten.some(isVerifyLine)
+  if (has && !stale) w.lines.push(`hooray.json verify.commands already runs \`${rewritten.find(isVerifyLine) as string}\``)
   if (!opts.write) {
-    w.lines.push(...unwritten(has, stale))
+    w.lines.push(...unwritten(has, stale, line))
     return
   }
   if (has && !stale) return
-  cfg.verify = { ...verify, commands: has ? rewritten : [...rewritten, VERIFY_LINE] }
+  cfg.verify = { ...verify, commands: has ? rewritten : [...rewritten, line] }
   const existed = existsSync(path.join(w.root, rel))
   writeFileSync(path.join(w.root, rel), json(cfg))
   if (!existed) w.created.push(rel)
@@ -388,19 +428,20 @@ function installHooray(w: Writer, opts: InstallOptions, manifest: Manifest): voi
   if (stale) w.lines.push(`rewrote ${stale} hooray.json verify line(s) to the current spellings`)
   if (has) return
   manifest.hooray = { ...(manifest.hooray ?? { created: [], touched: [] }), verify: true }
-  w.lines.push(`added \`${VERIFY_LINE}\` to hooray.json verify.commands`)
+  w.lines.push(`added \`${line}\` to hooray.json verify.commands`)
 }
 
 /** Gate lines with their old spellings rewritten: a line from before the groups keeps working; --write brings it to the current spelling. */
-function respelled(commands: unknown, current: InstallOptions['current']): { rewritten: unknown[]; stale: number } {
+function respelled(commands: unknown, current: InstallOptions['current'], line: string): { rewritten: unknown[]; stale: number } {
   const was = Array.isArray(commands) ? (commands as unknown[]) : []
-  const rewritten = was.map((c) => (typeof c === 'string' && current ? current(c) : c))
+  // The old gate line fails every fresh worktree: it becomes the one that reads git alone.
+  const rewritten = was.map((c) => (c === OLD_VERIFY_LINE ? line : typeof c === 'string' && current ? current(c) : c))
   return { rewritten, stale: rewritten.filter((c, i) => c !== was[i]).length }
 }
 
 /** What the hooray install says when it may not write hooray.json. */
-function unwritten(has: boolean, stale: number): string[] {
-  return [...(has ? [] : [`add \`${VERIFY_LINE}\` to hooray.json verify.commands (or re-run with --write)`]), ...(stale ? [`hooray.json verify.commands has ${stale} line(s) with an old spelling; they still run, and --write rewrites them`] : [])]
+function unwritten(has: boolean, stale: number, line: string): string[] {
+  return [...(has ? [] : [`add \`${line}\` to hooray.json verify.commands (or re-run with --write)`]), ...(stale ? [`hooray.json verify.commands has ${stale} line(s) with an old spelling; they still run, and --write rewrites them`] : [])]
 }
 
 export function install(root: string, harness: Harness, opts: InstallOptions = {}): InstallResult {
@@ -448,7 +489,7 @@ function stripped(root: string, rel: string, manifest: Manifest, harness: Harnes
   }
   if (rel === 'hooray.json' && manifest[harness]?.verify) {
     const verify = data.verify as { commands?: unknown[] } | undefined
-    if (Array.isArray(verify?.commands)) verify.commands = verify.commands.filter((c) => c !== VERIFY_LINE)
+    if (Array.isArray(verify?.commands)) verify.commands = verify.commands.filter((c) => c !== OLD_VERIFY_LINE && !isVerifyLine(c))
   }
   return Object.keys(data).length ? json(data) : null
 }
@@ -558,6 +599,10 @@ export function installedChecks(root: string, stale: Stale, current: (command: s
     }
   }
   for (const cmd of gateLines(root)) {
+    if (cmd === OLD_VERIFY_LINE) {
+      out.push({ name: 'gate hooray.json', ok: true, warn: true, detail: `\`${cmd}\` needs a stored baseline, which a work run's fresh worktree has not, so it calls every old finding new there; \`bbyu harness install hooray --write\` rewrites it to \`${verifyLine(root)}\`` })
+      continue
+    }
     const now = current(cmd)
     if (now !== cmd) out.push({ name: 'gate hooray.json', ok: true, warn: true, detail: `old spelling \`${cmd}\` (now \`${now}\`); it still runs until 1.0, and \`bbyu harness install hooray --write\` rewrites it` })
   }
