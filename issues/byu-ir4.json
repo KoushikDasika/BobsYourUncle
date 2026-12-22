@@ -2,13 +2,14 @@
   "assignee": "Koushik Dasika",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-22T02:01:43Z",
   "created": "2026-12-22T01:58:35Z",
   "description": "### Why\nThe user wants to show the impact, test time saved over time (2026-12-21). The history lists runs and proven cuts, but no figure for time saved, and it starts empty for a repo bbyu has measured for weeks.\n\n### What\n- An impact section per suite: weekly medians of the whole-suite runs against the first week's, seconds saved a run, time saved over the runs recorded, and with --runs-per-day N what that is a day and a week.\n- bbyu suite history --import brings in the whole-suite runs and finished experiments this repo's .bbyu store already holds, once.\n- A clone whose origin is a local path is the repository it was cloned from.\n\n### Acceptance\nTests for the weekly figures (a slower suite shows as slower), the projection, import twice adding nothing new, and the origin rule.",
   "id": "byu-ir4",
   "labels": [],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "suite history shows impact: time saved by week, in total, and at a run rate; imports a repo's store",
   "type": "feature",
-  "updated_at": "2026-12-22T01:58:35Z"
+  "updated_at": "2026-12-22T02:01:43Z"
 }
