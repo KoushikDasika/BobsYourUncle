@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-22T17:43:20Z",
+  "description": "### Why\nReview feedback (2026-12-22): the README sells a CI gate and the repo has no CI; engines says Node 22.5 and the build needs 26.\n\n### What\n- .github/workflows/ci.yml: typecheck, the tests and the executable build on every push to main and every pull request.\n- Node 26 is the one supported version: engines, the start-up check, repo doctor, the README and mise.toml agree.\n- dependabot watches npm and the workflow's actions (it named mix, which this repo has none of).\n\n### Acceptance\nThe workflow's first run on main is green.",
+  "id": "byu-20q",
+  "labels": [],
+  "priority": 1,
+  "status": "open",
+  "title": "CI on the repo, and one supported Node version",
+  "type": "task",
+  "updated_at": "2026-12-22T17:43:20Z"
+}
