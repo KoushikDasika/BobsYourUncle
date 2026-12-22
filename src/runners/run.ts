@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, openSync, closeSync, readFileSync, statSync, wri
 import os from 'node:os'
 import path from 'node:path'
 import { CONTAINER_FULL, type BbyuConfig, type SuiteConfig, type VariantConfig } from '../core/config.js'
+import { recordHistory, repoName } from '../core/history.js'
 import { followOutput, note, span } from '../core/progress.js'
 import { gitDirty, gitHead, gitTreeHash } from '../core/git.js'
 import { isToolRunner, type ReportFormat, type RunEnvironment, type RunPurpose, type RunStatus, type ToolRunner } from '../core/model.js'
@@ -756,6 +757,19 @@ async function setUp(root: string, suite: SuiteConfig, name: string, p: Prepared
   writeFileSync(mark, '')
 }
 
+/**
+ * A run of the suite as it stands, for the history kept outside the repository:
+ * the whole suite, in the project itself, on full hardware. An experiment's
+ * arms, a mutant, a probe and a subset of files say nothing about what the
+ * suite costs.
+ */
+function wholeSuite(opts: RunOptions): boolean {
+  const purpose = purposeOf(opts)
+  return (purpose === 'suite' || purpose === 'triage') && !opts.tree && !opts.files && !opts.except?.length && opts.template === undefined && !opts.profile && !opts.wrap
+}
+
+const countTests = (results: readonly { file: string; case: string; project?: string }[]) => new Set(results.map((r) => `${r.file}\0${r.case}\0${r.project ?? ''}`)).size
+
 /** Run one suite once, record the conditions, ingest the report. */
 export async function runSuite(root: string, config: BbyuConfig, name: string, store: Store, opts: RunOptions = {}): Promise<RunOutcome> {
   const p = prepare(root, config, name, opts)
@@ -804,6 +818,9 @@ export async function runSuite(root: string, config: BbyuConfig, name: string, s
     },
     results,
   )
+  if (wholeSuite(opts)) {
+    recordHistory({ kind: 'run', at: startedAt, repo: repoName(root), suite: opts.variant ? `${name}@${opts.variant}` : name, commit: gitHead(tree), dirty: gitDirty(tree) ?? false, tests: countTests(results), wall: exec.wallSeconds, testSeconds: results.reduce((s, r) => s + r.seconds, 0), status })
+  }
   const load = config.load.sample_ms > 0 ? store.recordSamples(runId, config.load.sample_ms, samples, config.load.keep_runs) : undefined
   return {
     runId,

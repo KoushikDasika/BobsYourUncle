@@ -628,6 +628,39 @@ axis yet (run `bbyu probe pollution` on each arm).
 advise: { matrix_share: 0.1, shard_factor: 1.25 }   # the defaults
 ```
 
+## `bbyu suite history`
+
+What the suite cost over time, and what `bbyu ab` proved could be cut:
+
+```
+bbyu history (kept in ~/.local/share/bbyu/history.jsonl; nothing in it is sent anywhere)
+
+e2e
+  runs of the whole suite: 14, 4 shown
+    2026-12-01  7a7225b    621 tests    144.0 s wall    503.5 s of tests
+    2026-12-21  dfbb3a7    428 tests    116.2 s wall    400.6 s of tests
+    over 20 days: wall −27.8 s, test time −102.9 s, −193 tests
+  cuts bbyu ab proved (same quality): 2
+    2026-12-21  19002d7  1.14× (1.13 to 1.17)  160.4 s → 140.3 s  20.1 s off a run, 96 tests removed
+    together: 32 s off a run, if each of them landed
+```
+
+- The history is one file in your data directory (`$XDG_DATA_HOME/bbyu`, by
+  default `~/.local/share/bbyu/history.jsonl`), outside every repository, so it
+  outlives a deleted checkout or worktree and holds all your repositories.
+  `BBYU_HISTORY` names another file; `BBYU_HISTORY=off` keeps none. bbyu never
+  sends it anywhere.
+- A **run** is recorded by `bbyu suite run`, `bbyu triage --run` and
+  `bbyu suite ingest` (a CI report: its tests' time, no wall time). Only whole
+  runs of the suite as it stands count: an experiment's arms, a mutant's run, a
+  probe, a subset of files and a reduced-hardware run are not recorded. A run of
+  a tree with uncommitted changes is recorded and left out of the report.
+- A **cut** is a `bbyu ab` that ended same-quality-faster. It says what the
+  change would save, not that it was merged: the runs above it show what the
+  suite costs now.
+- A repository is named by its `origin`, so every clone and worktree of it adds
+  to one history. `--all` shows every repository; `--json` prints the report.
+
 ## `bbyu suite ledger --json`
 
 With `--suite`, one object; without it, an array with one object per suite.

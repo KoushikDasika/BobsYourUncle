@@ -34,7 +34,7 @@ describe('the command table (PLAN 15)', () => {
     expect(groups).toEqual({
       repo: ['triage', 'init', 'doctor', 'status'],
       change: ['check', 'diff', 'ab'],
-      suite: ['run', 'ingest', 'sample', 'ledger', 'advise'],
+      suite: ['run', 'ingest', 'sample', 'ledger', 'history', 'advise'],
       quality: ['mutate', 'replay', 'claims'],
       flake: ['list', 'hunt', 'repro', 'verify', 'nominate'],
       probe: ['hardware', 'hermetic', 'order', 'pollution', 'display', 'memo'],

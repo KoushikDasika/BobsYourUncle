@@ -4,7 +4,7 @@
  * generated from TABLE; no other module declares a command.
  */
 import { GAP_KINDS } from '../core/gaps.js'
-import { abCommand, diffCommand, doctorCommand, flakesCommand, hookCommand, ingestCommand, initCommand, installCommand, ledgerCommand, mcpCommand, mutateCommand, primeCommand, runCommand, statusCommand, uninstallCommand } from './handlers.js'
+import { abCommand, diffCommand, doctorCommand, flakesCommand, historyCommand, hookCommand, ingestCommand, initCommand, installCommand, ledgerCommand, mcpCommand, mutateCommand, primeCommand, runCommand, statusCommand, uninstallCommand } from './handlers.js'
 import { ackCommand, baselineCommand, checkCommand, explainCommand, findingsCommand, lintCommand, scanCommand } from './lint.js'
 import { gapAddCommand, gapDismissCommand, gapsCommand } from './gaps.js'
 import { triageCommand } from './triage.js'
@@ -144,6 +144,13 @@ export const TABLE: readonly Command[] = [
     [['[--suite S] [--top N] [--last N] [--value] [--json]', 'measured cost: concentration, slowest, layers, sizes, generated groups;\n--value adds what each test is worth from the last kill matrix']],
     ledgerCommand,
     { old: 'ledger' },
+  ),
+  c(
+    'suite',
+    'history',
+    'suite time over time and the cuts bbyu ab proved',
+    [['[--suite S] [--all] [--json]', "this repository's whole-suite runs over time and the cuts bbyu ab proved,\nfrom the history bbyu keeps in your data directory, outside every repository;\n--all shows every repository's"]],
+    historyCommand,
   ),
   c(
     'suite',

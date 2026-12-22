@@ -114,7 +114,7 @@ command reports, its config and its JSON are in [docs/COMMANDS.md](docs/COMMANDS
 |---|---|---|
 | **repo** | triage, init, doctor, status | What is here, and is bbyu set up? |
 | **change** | check, diff, ab | Is this change good? |
-| **suite** | run, ingest, sample, ledger, advise | What does the suite cost, and what next? |
+| **suite** | run, ingest, sample, ledger, history, advise | What does the suite cost, and what next? |
 | **quality** | mutate, replay, claims | What do the tests catch? |
 | **flake** | list, hunt, repro, verify, nominate | Which tests flip, and why? |
 | **probe** | hardware, hermetic, order, pollution, display, memo | What does the suite depend on? |
@@ -142,6 +142,7 @@ Shortcuts: `bbyu triage`, `bbyu check`, `bbyu ab`, `bbyu lint`.
 | `bbyu suite ingest <report>... --suite S --format junit\|playwright-json\|playwright-list\|shard-times [--variant V] [--commit SHA] [--samples FILE]` | store a report as a run, or import a mutation report |
 | `bbyu suite sample --out <file> [--every MS] -- <command> [args...]` | sample the host's load around any command, for CI |
 | `bbyu suite ledger [--suite S] [--top N] [--last N] [--value] [--json]` | measured cost: concentration, slowest tests and files, layers |
+| `bbyu suite history [--suite S] [--all] [--json]` | suite time over time and the cuts bbyu ab proved |
 | `bbyu suite advise [--suite S] [--top N] [--last N] [--json]` | hot spots mapped to strategies, slowest stake first |
 | **quality** | What do the tests catch? |
 | `bbyu quality mutate [--suite S] [--since ref] [--cap N] [--json]` | the frozen mutant set and its kills; --matrix for the kill matrix |
@@ -195,6 +196,11 @@ Shortcuts: `bbyu triage`, `bbyu check`, `bbyu ab`, `bbyu lint`.
 | [FEEDBACK](docs/FEEDBACK.md) | Gaps, `bbyu gap report` and what is sent (nothing, unless you send it) |
 | [PILOT](docs/PILOT.md), [PILOT-FLAKES](docs/PILOT-FLAKES.md) | The first runs on two real repositories: ledgers, findings read by hand, false positives, experiments |
 | [READING](docs/READING.md) | The reading list behind the design |
+
+**Your history stays yours.** `bbyu suite history` shows a suite's time over
+time and the cuts `bbyu ab` proved. bbyu keeps it in
+`~/.local/share/bbyu/history.jsonl`, outside every repository, and sends it
+nowhere. `BBYU_HISTORY=off` keeps none.
 
 **No telemetry.** bbyu sends nothing on its own. Only `bbyu gap report --open`
 (a link in your browser) and `--send` (an issue filed with `gh`) send anything,

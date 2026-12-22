@@ -6,6 +6,8 @@ import { existsSync, readFileSync as readText } from 'node:fs'
 import path from 'node:path'
 import { loadConfig } from '../core/config.js'
 import { commitTreeHash } from '../core/git.js'
+import { recordHistory, repoName } from '../core/history.js'
+import { buildHistory, formatHistory } from '../engine/history.js'
 import { withProgress } from '../core/progress.js'
 import { REPORT_FORMATS, type ReportFormat } from '../core/model.js'
 import { initProject } from '../engine/init.js'
@@ -82,6 +84,8 @@ export function ingestCommand({ args, root, io }: Ctx): number {
       },
       checked.results,
     )
+    // A CI report read in is a run of the suite too: its tests' time counts, its wall time is not known.
+    recordHistory({ kind: 'run', at: sampled?.started_at ?? now, repo: repoName(root), suite: variant ? `${suite}@${variant}` : suite, commit: commit ?? null, dirty: false, tests: new Set(results.map((r) => `${r.file}\0${r.case}\0${r.project ?? ''}`)).size, wall: null, testSeconds: results.reduce((s, r) => s + r.seconds, 0), status: 'ingested' })
     const from = files.length > 1 ? ` from ${files.length} reports` : ''
     line(io, `run #${id}: ${results.length} results${from} into suite ${suite} (${store.countTests(suite)} tests known)`)
     if (sampled) {
@@ -145,6 +149,17 @@ function runLines(r: Awaited<ReturnType<typeof runSuite>>, label: string, root: 
   if (r.unreached) L.push(`  discarded: condition not reached: ${r.unreached}`)
   else if (r.reportError) L.push(`  report: ${r.reportError} (output in ${path.relative(root, r.reportDir)}/output.log)`)
   return L
+}
+
+/** `bbyu suite history`: suite time over time and the cuts bbyu ab proved, from the history kept outside the repository. */
+export function historyCommand({ args, root, io }: Ctx): number {
+  const suite = args.opt('--suite')
+  const all = args.flag('--all')
+  const json = args.flag('--json')
+  args.done()
+  const report = buildHistory({ repo: all ? null : repoName(root), ...(suite ? { suite } : {}) })
+  io.out(json ? JSON.stringify(report, null, 2) + '\n' : formatHistory(report, { all }))
+  return 0
 }
 
 export async function abCommand({ args, root, io }: Ctx): Promise<number> {

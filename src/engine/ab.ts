@@ -1,3 +1,4 @@
+import { recordHistory, repoName, type ExperimentEvent } from '../core/history.js'
 import { note, timeLeft } from '../core/progress.js'
 import { noteGap } from '../core/gaps.js'
 import os from 'node:os'
@@ -474,6 +475,7 @@ export async function runExperiment(root: string, store: Store, opts: AbOptions)
     reps: run.records.map(repEntry),
   }
   saveRecord(store, record)
+  recordHistory(historyEvent(root, record))
   return record
 }
 
@@ -567,6 +569,30 @@ async function replayAxis(root: string, store: Store, suite: string, expId: numb
   } catch (e) {
     if (!(e instanceof ReplayError)) throw e
     return unmeasuredAxis('R', true, `not measured: ${e.message}`, 'replay-error')
+  }
+}
+
+/** The experiment as the history outside the repository keeps it. */
+function historyEvent(root: string, r: ExperimentRecord): ExperimentEvent {
+  const outcomes = r.axes.find((a) => a.axis === 'O')?.data as { added?: unknown[]; removed?: unknown[] } | undefined
+  const e = r.speed.estimate
+  return {
+    kind: 'experiment',
+    at: Date.now(),
+    repo: repoName(root),
+    suite: r.suite,
+    verdict: r.verdict,
+    speedup: e?.ratio ?? null,
+    low: e?.low ?? null,
+    high: e?.high ?? null,
+    wallA: r.speed.A.medianWall,
+    wallB: r.speed.B.medianWall,
+    testSecondsA: r.speed.A.medianTestSeconds,
+    testSecondsB: r.speed.B.medianTestSeconds,
+    removed: outcomes?.removed?.length ?? null,
+    added: outcomes?.added?.length ?? null,
+    commitA: r.arms.A.commit,
+    commitB: r.arms.B.ref === null ? null : r.arms.B.commit,
   }
 }
 
