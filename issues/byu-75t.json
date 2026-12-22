@@ -2,13 +2,14 @@
   "assignee": "Koushik Dasika",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-22T01:41:34Z",
   "created": "2026-12-22T01:30:36Z",
   "description": "### Why\nThe user wants stats over time of the test time cut, kept outside the repo (2026-12-21). Today each run and experiment lives in the repo's .bbyu/ store, which a deleted worktree takes with it.\n\n### What\n- A history file in the user's data directory (~/.local/share/bbyu/history.jsonl; BBYU_HISTORY names another file, or off).\n- bbyu appends to it: every whole-suite run (date, repo, suite, commit, tests, wall and test seconds) and every finished bbyu ab (verdict, speed-up, wall before and after, tests removed).\n- bbyu suite history shows, for this repo or --all: the suite's time over time, and the cuts bbyu ab proved, with totals.\n- Local only: nothing is sent. Tests never write to the real file.\n\n### Acceptance\nTests for what is recorded and what is not (arms, mutants and subsets are not runs of the suite), the report and --json; checked on a real ab.",
   "id": "byu-75t",
   "labels": [],
   "priority": 1,
-  "status": "in_progress",
+  "status": "closed",
   "title": "bbyu keeps a history of suite time and proven cuts, outside the repo",
   "type": "feature",
-  "updated_at": "2026-12-22T01:30:37Z"
+  "updated_at": "2026-12-22T01:41:34Z"
 }
