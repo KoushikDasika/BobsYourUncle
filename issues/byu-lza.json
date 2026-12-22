@@ -1,0 +1,14 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-22T02:02:42Z",
+  "description": "### Why\nTrying --import on the pilot stores (2026-12-21): every CI report read in was dated the day it was read, so nothing was over time; a run with no commit read working tree; and impact showed nothing until runs fell in two weeks.\n\n### What\n- A report read in is dated by its commit's date when the commit is known here, live and on import.\n- Two reports of one commit are two runs, not one.\n- Impact compares days until the runs span two weeks.\n- A run with no commit says so.\n\n### Acceptance\nTests for each; the pilot stores read sensibly.",
+  "id": "byu-lza",
+  "labels": [],
+  "priority": 1,
+  "status": "open",
+  "title": "suite history: a report read in is dated by its commit; impact by day until there are two weeks",
+  "type": "bug",
+  "updated_at": "2026-12-22T02:02:42Z"
+}
