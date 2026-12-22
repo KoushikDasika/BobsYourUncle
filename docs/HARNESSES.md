@@ -70,4 +70,4 @@ Checked 2026-12-20 against the source: `lib/hooray_harness/agent/skills/plugins/
 
 ## Anything else, and CI
 
-Use the `AGENTS.md` section, `bbyu check --new` in the gate, and `bbyu harness mcp`.
+Use the `AGENTS.md` section, `bbyu check --base origin/main` in the gate, and `bbyu harness mcp`. The gate reads git alone, so it works in a fresh checkout; CI needs the history to find the merge base (`fetch-depth: 0` with `actions/checkout`), and without it the check exits 2 and never passes.

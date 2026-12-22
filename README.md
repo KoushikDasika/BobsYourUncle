@@ -140,7 +140,7 @@ bbyu repo init                                # write bbyu.config.yaml from what
 bbyu suite run unit                           # measure a suite
 bbyu lint                                     # findings in the test code
 bbyu ab --suite unit --a HEAD --b WORKTREE    # is my change faster at the same quality?
-bbyu check --new                              # the gate: exit 1 on new high or medium findings
+bbyu check --base origin/main                 # the gate: exit 1 on what your branch adds
 ```
 
 `bbyu triage` needs no config and starts no test. State lives in `.bbyu/`
@@ -177,7 +177,7 @@ Shortcuts: `bbyu triage`, `bbyu check`, `bbyu ab`, `bbyu lint`.
 | `bbyu repo doctor` | check Node, config, store, each suite's cwd and the installed files |
 | `bbyu repo status` | one-line summary, with the open gap count |
 | **change** | Is this change good? |
-| `bbyu change check [--new] [--json]` (shortcut `bbyu check`) | exit 1 on (new) high or medium findings: the command for a gate |
+| `bbyu change check [--base <ref> [--weakened]] [--new] [--json]` (shortcut `bbyu check`) | exit 1 on high or medium findings a branch adds: the command for a gate |
 | `bbyu change diff [ref] [--json]` | verdict on a change: seconds added, new findings, weakened tests |
 | `bbyu change ab --suite S [--a ref[@variant]] [--b ref[@variant]] [--reps N] [--flake-reps N] [--seed N] [--speed-only] [--allow-code-diff] [--keep] [--timeout S] [--profile P] [--image I] [--json]` (shortcut `bbyu ab`) | A/B experiment: speed-up with a 95% CI and the quality axes |
 | **suite** | What does the suite cost, and what next? |

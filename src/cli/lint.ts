@@ -1,4 +1,8 @@
+import { existsSync } from 'node:fs'
+import path from 'node:path'
 import { loadConfig, type BbyuConfig } from '../core/config.js'
+import { gitHead, mergeBaseWith, upstreamDefault } from '../core/git.js'
+import { gate } from '../engine/diff.js'
 import { blocking } from '../core/findings.js'
 import { ack, FindingError, formatFindings, isNew, scan, storedFindings, visible, writeBaseline } from '../engine/baseline.js'
 import { lintProject, LintError, projectFiles } from '../engine/lint.js'
@@ -97,11 +101,68 @@ export async function findingsCommand({ args, root, io }: LintCtx): Promise<numb
   return 0
 }
 
+/** True when this repository has a baseline to be new against: `bbyu finding baseline` wrote one to its store. */
+function hasBaseline(root: string): boolean {
+  if (!existsSync(path.join(root, '.bbyu', 'bbyu.db'))) return false
+  const store = new Store(root)
+  try {
+    return Number((store.db.prepare('SELECT count(*) AS n FROM baselines').get() as { n: number }).n) > 0
+  } finally {
+    store.close()
+  }
+}
+
+const isBlocking = (severity: string) => severity === 'high' || severity === 'medium'
+
+/**
+ * `bbyu check --base <ref>`: what the branch added since its merge base with
+ * the ref. No store is read or written, so it gives the same answer in a fresh
+ * clone, a linked worktree and CI. A missing ref or history is exit 2: a gate
+ * that cannot compare must not pass.
+ */
+async function checkBase(root: string, io: LintCtx['io'], ref: string, o: { json: boolean; weakened: boolean; note?: string }): Promise<number> {
+  const base = mergeBaseWith(root, ref)
+  if ('why' in base) throw new UsageError(`cannot compare with ${ref}: ${base.why}`)
+  const r = await gate(root, config(root), base.commit)
+  const findings = r.findings.filter((f) => isBlocking(f.severity))
+  const weak = r.weakened.filter((e) => isBlocking(e.severity))
+  const failing = findings.length + (o.weakened ? weak.length : 0)
+  const since = `${ref} (merge base ${base.commit.slice(0, 7)})`
+  if (o.json) {
+    io.out(JSON.stringify({ ok: !failing, base: ref, commit: base.commit, tests: r.tests, findings, weakened: weak, weakenedBlocks: o.weakened }, null, 2) + '\n')
+    return failing ? 1 : 0
+  }
+  if (o.note) io.out(`${o.note}\n`)
+  for (const f of findings) io.out(`${f.file}:${f.line}  ${f.severity}  ${f.rule}  ${f.message}${f.was === null ? '' : ` (worse: ${f.was} before, ${f.value} now)`}\n    fix: ${f.fix}\n`)
+  for (const e of weak) io.out(`${e.file}:${e.line}  ${e.severity}  weakened (${e.kind})  ${e.message}\n    fix: ${e.fix}\n`)
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
+  const listed = weak.length && !o.weakened ? `; ${plural(weak.length, 'weakened test')} listed, not blocking (--weakened makes them)` : ''
+  if (!failing) {
+    io.out(`bbyu check: ok (nothing high or medium added since ${since}; ${plural(r.tests.length, 'test file')} changed${listed})\n`)
+    return 0
+  }
+  const parts = [...(findings.length ? [plural(findings.length, 'high or medium finding')] : []), ...(o.weakened && weak.length ? [plural(weak.length, 'weakened test')] : [])]
+  io.out(`bbyu check: ${parts.join(' and ')} added since ${since}${listed}\n`)
+  return 1
+}
+
 export async function checkCommand({ args, root, io }: LintCtx): Promise<number> {
   const onlyNew = args.flag('--new')
   const json = args.flag('--json')
+  const baseRef = args.opt('--base')
+  const weakenedBlocks = args.flag('--weakened')
   const native = nativeFor(args, root)
   args.done()
+  if (baseRef !== undefined) return checkBase(root, io, baseRef, { json, weakened: weakenedBlocks })
+  if (weakenedBlocks) throw new UsageError('--weakened goes with --base <ref>: a weakened test is a change, and needs something to compare with')
+  // "New" needs something to be new against. Without a stored baseline (a fresh clone, a worktree, CI: the store is not in git)
+  // the whole backlog would read as new, so the branch is compared with the default branch instead.
+  // With no history at all (not a repository, or no commit yet) nothing is old: every finding is new, as before.
+  if (onlyNew && !hasBaseline(root) && gitHead(root) !== null) {
+    const ref = upstreamDefault(root)
+    if (!ref) throw new UsageError('--new has no stored baseline here and no main or master to compare with: name a ref with --base <ref>')
+    return checkBase(root, io, ref, { json, weakened: false, note: `bbyu check --new: no stored baseline here (it lives in .bbyu/, which git ignores): comparing with ${ref}` })
+  }
   const c = config(root)
   const r = await withStoreAsync(root, (s) => scan(root, s, c, Date.now(), { native: native(c) }))
   warnings(io, r.native)

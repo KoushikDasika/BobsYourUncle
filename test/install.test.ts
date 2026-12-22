@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { HARNESSES } from '../src/cli/hook.js'
-import { AGENTS_SECTION, claudeHooks, install, isBbyuHook, GITHUB_REPO, MISE_TOOL, PLUGIN_DIR, pluginHooks, pluginMcp, setBlock, uninstall, VERIFY_LINE } from '../src/cli/install.js'
+import { AGENTS_SECTION, claudeHooks, install, isBbyuHook, GITHUB_REPO, MISE_TOOL, PLUGIN_DIR, pluginHooks, pluginMcp, setBlock, uninstall, OLD_VERIFY_LINE, verifyLine } from '../src/cli/install.js'
 import { TOOLS } from '../src/mcp/server.js'
 import { bbyu } from './helpers/cli.js'
 import { tempDir, tempRepo } from './helpers/tmp.js'
@@ -148,15 +148,24 @@ describe('bbyu install and uninstall', () => {
     expect(dry.stdout).toContain(`  hooray plugin marketplace add ${GITHUB_REPO} `)
     expect(dry.stdout).toContain('  hooray plugin install bbyu@bobsyouruncle --yes\n')
     expect(dry.stdout).toContain(`  mise use ${MISE_TOOL} `)
-    expect(dry.stdout).toContain(`\nadd \`${VERIFY_LINE}\` to hooray.json verify.commands (or re-run with --write)\n`)
+    expect(dry.stdout).toContain(`\nadd \`${verifyLine(root)}\` to hooray.json verify.commands (or re-run with --write)\n`)
     expect(readFileSync(path.join(root, 'hooray.json'), 'utf8')).toBe(config)
     await bbyu(root, 'install', 'hooray', '--write')
     const once = readFileSync(path.join(root, 'hooray.json'), 'utf8')
-    expect(JSON.parse(once).verify).toEqual({ commands: ['mix test {test_files}', VERIFY_LINE], e2e_gate: true })
-    expect((await bbyu(root, 'install', 'hooray', '--write')).stdout).toContain(`hooray.json verify.commands already runs \`${VERIFY_LINE}\``)
+    expect(JSON.parse(once).verify).toEqual({ commands: ['mix test {test_files}', verifyLine(root)], e2e_gate: true })
+    expect((await bbyu(root, 'install', 'hooray', '--write')).stdout).toContain(`hooray.json verify.commands already runs \`${verifyLine(root)}\``)
     expect(readFileSync(path.join(root, 'hooray.json'), 'utf8')).toBe(once)
     await bbyu(root, 'uninstall', 'hooray')
     expect(readFileSync(path.join(root, 'hooray.json'), 'utf8')).toBe(config)
+  })
+
+  it('hooray: the gate line reads git alone, and --write replaces the old one that needed a stored baseline', async () => {
+    const root = tempRepo()
+    expect(verifyLine(root)).toMatch(/^bbyu check --base (origin\/)?(main|master)$/)
+    write(root, { 'hooray.json': JSON.stringify({ verify: { commands: ['mix test', OLD_VERIFY_LINE] } }, null, 2) + '\n' })
+    const r = await bbyu(root, 'install', 'hooray', '--write')
+    expect(r.stdout).toContain('rewrote 1 hooray.json verify line(s)')
+    expect(JSON.parse(readFileSync(path.join(root, 'hooray.json'), 'utf8')).verify.commands).toEqual(['mix test', verifyLine(root)])
   })
 
   it('uninstall says so when nothing was installed, and the CLI rejects an unknown harness', async () => {
