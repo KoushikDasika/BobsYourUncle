@@ -7,9 +7,15 @@
   "id": "byu-2ef.39",
   "labels": [],
   "parent": "byu-2ef",
+  "comments": [
+    {
+      "text": "Landed as 9bb7d9d on main; tag v0.1.0 built by the release workflow (run 51129994079): four archives and SHA256SUMS on the release. Checked: launcher from an empty home downloads from the real release; plugin installed with the Claude CLI from GitHub into a throwaway config, its MCP command and each hook command run as written; mise install of github:KoushikDasika/BobsYourUncle@0.1.0; hooray plugin install at user scope into a throwaway store; the installed hook run with the harness's command shape unconfined and behind a read-only root without network; an agent command behind a simulated wall through mise exec with the project's mise.toml pin. Not checked: a live Claude Code or HoorayHarness session, macOS. Found on the way: hooray 3.12.0 'plugin list' and 'plugin install --scope project' stop with 'could not lookup Ecto repo' (the harness's own bug, its docs/plans/fix-hooray-plugin-list.md).",
+      "timestamp": "2026-12-22T18:07:39Z"
+    }
+  ],
   "priority": 1,
   "status": "in_progress",
   "title": "The plugin brings its own bbyu: launcher, release binaries and a mise install",
   "type": "task",
-  "updated_at": "2026-12-22T17:42:13Z"
+  "updated_at": "2026-12-22T18:07:39Z"
 }
